@@ -80,20 +80,21 @@ test('airside and waterside windows draw from the model with live particles, rot
   const { rows } = officeRecords();
   const model = OV.summarize(rows, { source: 'sim' });
   assert.equal(model.plants.length, 1);
-  assert.ok(model.plants[0].design && model.plants[0].design.flowLs === 2.5, 'pump nameplate read from the equipment');
+  assert.ok(model.plants[0].design && model.plants[0].design.flowLs === 3, 'pump nameplate read from the equipment');
   const { air, water, airHost, waterHost } = mountBoth(g, model);
   const a = air.counts();
   const w = water.counts();
   assert.ok(a.streams > 10 && a.dots > 50, `airside streams ${JSON.stringify(a)}`);
-  assert.ok(a.rotors >= 1 && a.blades >= model.vavs.length, 'fan rotor and a damper blade per box');
+  // 36 boxes on two floors: each floor is drawn as its three zone groups, one damper and one reheat valve per group.
+  assert.ok(a.rotors >= 1 && a.blades >= 6 + 2, 'fan rotor, OA/RA dampers and a damper per zone group');
   assert.ok(w.streams > 10 && w.rotors === 1, `waterside streams ${JSON.stringify(w)}`);
-  assert.ok(w.blades >= model.vavs.length, 'a reheat valve stem per served box');
+  assert.ok(w.blades >= 6, 'a reheat valve stem per zone group');
   assert.match(airHost.textContent, /Airside/);
   assert.match(waterHost.textContent, /Waterside/);
   for (const n of [...airHost.all(), ...waterHost.all()]) assert.ok(!('style' in n.attrs));
   // Every stroked valve disc sits between shut (90°) and open (0°).
   const stems = waterHost.all().filter((n) => n.attrs.class === 'fa-disc' && n.attrs.transform);
-  assert.ok(stems.length >= model.vavs.length);
+  assert.ok(stems.length >= 6);
   for (const s of stems) {
     const deg = Number(/rotate\((-?[0-9.]+)/.exec(s.attrs.transform)[1]);
     assert.ok(deg >= 0 && deg <= 90, s.attrs.transform);
@@ -132,7 +133,7 @@ test('schematics are orthogonal and on a 10 px grid; pipes end on equipment port
   const { airHost, waterHost } = mountBoth(g, model);
   for (const host of [airHost, waterHost]) {
     const pipes = host.all().filter((n) => /\bfa-p-o\b/.test(n.attrs.class || ''));
-    assert.ok(pipes.length > 30);
+    assert.ok(pipes.length > 20);
     for (const p of pipes) {
       const pts = [...p.attrs.d.matchAll(/[ML] (-?[0-9.]+) (-?[0-9.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
       assert.doesNotThrow(() => g.NfftSchem.assertOrtho(pts), p.attrs.d);
@@ -148,4 +149,62 @@ test('schematics are orthogonal and on a 10 px grid; pipes end on equipment port
   // The OA damper's ports meet the OA ducts exactly: ports (70,130) and (90,130) on the supply line.
   const d = g.NfftSchem.damper((t, a) => ({ tag: t, attrs: a, appendChild() {} }), 80, 130, 50, false);
   assert.deepEqual([d.ports.a, d.ports.b], [[70, 130], [90, 130]]);
+});
+
+const click = (n) => n.listeners.click({ stopPropagation() {}, preventDefault() {} });
+/** Nodes carrying one exact class (fa-group, not fa-group-t). */
+const byClass = (host, re) => host.all().filter((n) => String(n.attrs.class || '').split(/\s+/).some((c) => re.test(c)));
+
+test('36 boxes stay readable: zone groups by default, one group or one floor opens on a click, a box shows its detail', () => {
+  const g = browser();
+  const { rows } = officeRecords();
+  const model = OV.summarize(rows, { source: 'sim' });
+  assert.equal(model.vavs.length, 36);
+  const { air, water, airHost, waterHost } = mountBoth(g, model);
+  // Default: six group nodes (3 per floor), no per-box tiles, and the drawing keeps its base width.
+  assert.equal(byClass(airHost, /^fa-group$/).length, 6);
+  assert.equal(byClass(airHost, /^fa-zone$/).length, 0);
+  assert.equal(byClass(waterHost, /^fa-group$/).length, 6);
+  assert.match(airHost.all().find((n) => n.tag === 'svg').attrs.viewBox, /^0 0 1240 /);
+  const chips = byClass(airHost, /^fa-chip$/);
+  assert.equal(chips.length, 36, 'a status chip per box inside the group nodes');
+  const labels = airHost.all().filter((n) => n.tag === 'text').map((n) => n.text);
+  for (const t of ['Perimeter north', 'Perimeter east', 'Core']) assert.ok(labels.includes(t), t);
+  // Open the first group: its six boxes are drawn in full, the other five groups stay closed.
+  click(byClass(airHost, /^fa-group-hit$/)[0]);
+  assert.equal(byClass(airHost, /^fa-zone$/).length, 6);
+  assert.equal(byClass(airHost, /^fa-group$/).length, 5);
+  assert.ok(air.counts().blades >= 6 + 5 + 2);
+  // A box click shows its detail card; Close hides it.
+  click(byClass(airHost, /^fa-hit$/).find((n) => n.children.some((c) => String(c.attrs.class || '').split(/\s+/).includes('fa-zone'))));
+  const card = byClass(airHost, /^fa-detail$/)[0];
+  assert.ok(card, 'detail card');
+  assert.match(card.textContent, /VAV-1-01/);
+  assert.match(card.textContent, /Max-cool strategy/);
+  // The floor name opens the whole floor (18 boxes), and again goes back to groups.
+  const floor1 = byClass(airHost, /^fa-floor-hit$/)[0];
+  click(floor1);
+  assert.equal(byClass(airHost, /^fa-zone$/).length, 18);
+  click(byClass(airHost, /^fa-floor-hit$/)[0]);
+  assert.equal(byClass(airHost, /^fa-zone$/).length, 0);
+  // Waterside opens the same way.
+  click(byClass(waterHost, /^fa-group-hit$/)[2]);
+  assert.equal(byClass(waterHost, /^fa-zone$/).length, 6);
+  assert.ok(water.counts().blades >= 6 + 5);
+  // Every pipe stays on the 10 px grid in the opened layouts too.
+  for (const host of [airHost, waterHost]) {
+    for (const p of byClass(host, /^fa-p-o$/)) {
+      const pts = [...p.attrs.d.matchAll(/[ML] (-?[0-9.]+) (-?[0-9.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+      assert.doesNotThrow(() => g.NfftSchem.assertOrtho(pts), p.attrs.d);
+    }
+  }
+});
+
+test('terminal groups come from the model zoneGroup, else runs of six; small floors are not grouped', () => {
+  const box = (id, zoneGroup) => ({ id, zoneGroup });
+  const tagged = OV.terminalGroups([box('a', 'core'), box('b', 'perimeter-north'), box('c', 'core')]);
+  assert.deepEqual(tagged.map((t) => [t.key, t.label, t.boxes.length]), [['core', 'Core', 2], ['perimeter-north', 'Perimeter north', 1]]);
+  const plain = OV.terminalGroups(Array.from({ length: 14 }, (_, i) => box(`v${i}`, '')));
+  assert.deepEqual(plain.map((t) => [t.label, t.boxes.length]), [['Boxes 1–6', 6], ['Boxes 7–12', 6], ['Boxes 13–14', 2]]);
+  assert.equal(OV.GROUP_AT, 8);
 });

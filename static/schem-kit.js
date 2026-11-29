@@ -123,5 +123,46 @@
     return { el: s('g', { class: `fa-valve ${cls || ''}` }, body, disc), disc, target: angleFor(pos), ports, cx: x, cy: y };
   }
 
-  g.NfftSchem = { G, SIZES, snap, assertOrtho, pathOf, create, label, badge, damper, valve, angleFor };
+  /**
+   * One floor of terminals laid out left to right: a closed group takes one node slot of width nodeW, an open group
+   * one slot of width pitch per box. Returns each slot's left edge, width, centre and (open) box centres.
+   * @param {{ key: string, label: string, boxes: any[] }[]} groups @param {(key: string) => boolean} isOpen
+   * @param {number} x0 left edge @param {number} pitch box pitch @param {number} nodeW closed group width
+   */
+  function groupRow(groups, isOpen, x0, pitch, nodeW) {
+    let x = x0;
+    const slots = groups.map((gr) => {
+      const open = isOpen(gr.key);
+      const w = open ? gr.boxes.length * pitch : nodeW;
+      const slot = { ...gr, open, x, w, cx: x + w / 2, xs: open ? gr.boxes.map((/** @type {any} */ _b, /** @type {number} */ i) => x + pitch * i + pitch / 2) : [] };
+      x += w;
+      return slot;
+    });
+    const firstCx = slots.length ? (slots[0].open ? slots[0].xs[0] : slots[0].cx) : x0;
+    const last = slots[slots.length - 1];
+    const lastCx = last ? (last.open ? last.xs[last.xs.length - 1] : last.cx) : x0;
+    return { slots, end: x, firstCx, lastCx };
+  }
+
+  /**
+   * Status chips: one 10 px square per terminal, `perRow` to a row, each with its own class and tooltip.
+   * @param {any} s @param {number} x @param {number} y @param {{ cls: string, title: string }[]} items @param {number} perRow
+   */
+  function chips(s, x, y, items, perRow) {
+    return s('g', { class: 'fa-chips' }, ...items.map((it, i) => s('rect', { x: x + (i % perRow) * 12, y: y + Math.floor(i / perRow) * 12, width: 10, height: 10, rx: 2, class: `fa-chip ${it.cls}` }, s('title', { text: it.title }))));
+  }
+
+  /**
+   * A clickable SVG group (mouse, touch and keyboard): role button, focusable, Enter or Space acts like a click.
+   * @param {any} s @param {string} cls @param {string} label @param {() => void} act @param {...any} kids
+   */
+  function hit(s, cls, label, act, ...kids) {
+    return s('g', {
+      class: `fa-hit ${cls || ''}`, role: 'button', tabindex: '0', 'aria-label': label,
+      onclick: (/** @type {Event} */ e) => { e.stopPropagation(); act(); },
+      onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } },
+    }, s('title', { text: label }), ...kids);
+  }
+
+  g.NfftSchem = { G, SIZES, snap, assertOrtho, pathOf, create, label, badge, damper, valve, angleFor, groupRow, chips, hit };
 })(globalThis);

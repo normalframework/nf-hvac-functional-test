@@ -57,31 +57,46 @@ Tracked as part of the functional test graphic work in the repository issues (de
 
 ## ACME building layout (default)
 
-`simulatorLayout: office` (the default) builds the **ACME building**: a generic, one-to-one mirror of a real
-two-floor office site's NF model. ACME is a public placeholder name; no real names, addresses or hosts are used.
+`simulatorLayout: office` (the default) builds the **ACME building**: a generic two-floor office with the same
+shape as the ACME reference model tagged for Open-FDD 5.0.22 (one rooftop unit, a hot-water boiler plant, 36 VAV
+boxes). Point roles and controller families mirror a real office site's NF model. ACME is a public placeholder name;
+no real names, addresses or hosts are used.
 
 | Equipment | Count | Notes |
 |---|---|---|
-| Packaged rooftop VAV unit `rtu-1` | 1 | DX cooling (capacity %), staged gas heat, OA damper, VFD supply fan; serves all 30 boxes |
+| Packaged rooftop VAV unit `rtu-1` | 1 | DX cooling (capacity %), staged gas heat, OA damper, VFD supply fan; serves all 36 boxes |
 | Hot-water plant `hw-plant-1` | 1 | one boiler, one VFD pump |
-| Single-duct VAV with hot-water reheat | 30 | 17 on floor 1, 13 on floor 2; two controller families tag reheat differently, as on the real site |
+| Single-duct VAV with hot-water reheat | 36 | 18 per floor in three zone groups (perimeter north, perimeter east, core, tagged `zoneGroup`); two controller families tag reheat differently, as on the real site |
 
-The layout is `hooks/lib/sim_layout_office.json`; points are built by `hooks/lib/sim_office.js` (310 objects,
+The layout is `hooks/lib/sim_layout_office.json`; points are built by `hooks/lib/sim_office.js` (364 objects,
 names `nfft-sim.<equip>.<point>`). Points the functional tests need but the real site does not have (fan status and
 speed feedback, damper feedback, modulating cooling/heating valve commands, writable airflow setpoints on vendor-a
 boxes, box maximum airflow, purge points on five vendor-b boxes) carry `nfftSimOnly: "true"` and are marked "sim"
 in the page. Vendor-b boxes keep the real site's read-only airflow setpoint, so one max-cooling run picks a different
-strategy per box: `airflow_setpoint` (22 boxes), `flush_point` / toggle_boolean (5) and unsupported (3).
+strategy per box: `airflow_setpoint` (28 boxes), `flush_point` / toggle_boolean (5) and unsupported (3).
 
-**Physics** (one step per sim hook run, every minute): fan law fan (`p = s² p0 − a Q²`, 750 Pa at 10 m³/s and full
+**Physics** (one step per sim hook run, every minute): fan law fan (`p = s² p0 − a Q²`, 750 Pa at 12.5 m³/s and full
 speed) with a built-in duct static loop that plays the BAS; box capacity from duct static; OA/RA mixing with a 0.2 K
 mixed-air sensor offset; fan heat `ΔT = Δp / (η ρ cp)`; DX and gas heat on the supply air; zone drift; plant ΔP,
 boiler firing and HW return. This is an illustrative teaching plant, labelled as such in the page and in evidence
 reports, not an EnergyPlus run. `simulatorFaults: starved_box` turns on the far-box starvation deficiency.
 
+The six boxes added to reach 36 (`vav-1-18`, `vav-2-14` to `vav-2-18`) are marked `appended` in the layout: their
+points come after the plant test points, so a BACnet sim device built before them keeps its object instances. Re-run
+the unicast object scan of the sim device to pick up the new objects.
+
+**Many boxes on the page.** With more than 8 boxes per air handler or plant, the Airside, Waterside and Simulator
+schematics draw each floor's zone groups as one node (box count, roll-up airflow or valve position, cold/warm and
+under-test counts, a chip per box). Click a group to open it, a floor name to open the floor, a box for its detail card.
+
+![ACME, 36 VAV boxes, airside](screenshots/acme_36_vav_airside_light.gif)
+
+Dark and waterside captures: `docs/screenshots/acme_36_vav_{airside,waterside}_{light,dark}.gif` (page in `?demo=1`
+mode, simulated values).
+
 **Open-FDD roles.** Every point also gets `roleRef`, the Open-FDD role id (catalog pinned in
 `vendor/roles/openfdd-roles.json`, Open-FDD 5.0.22) matched from the same Haystack tags Open-FDD binds on
-(`hooks/lib/openfdd_roles.js`). 278 of 310 points carry an Open-FDD role (a few through Open-FDD extension roles where
+(`hooks/lib/openfdd_roles.js`). 326 of 364 points carry an Open-FDD role (a few through Open-FDD extension roles where
 223P has no class yet). Gaps: supply fan speed feedback, cooling capacity, heating stage command, HW pump speed
 command and boiler firing rate have no Open-FDD role; vendor-a reheat (`heat,cmd`) only matches the catch-all; the HW
 differential pressure would bind as `hot_water_reset_request_count` (no hot-water pressure role in the catalog yet).
@@ -130,9 +145,9 @@ machine and evidence report, run on the plant (equipment type `plant`):
   and firing rate, VAV reheat valve) are an nfft extension in `hooks/lib/model/water_roles.js`; the vendored Open-FDD
   role file is unchanged. One controller family tags reheat `heat,cmd`; those boxes bind through fallback tags
   (`bound_by: fallback_tags`) and the report says so per box.
-- The ACME building adds eight sim-only plant points after every other point (device instances 303–310, so nothing
+- The ACME building adds eight sim-only plant points after the original 30 boxes (device instances 303–310, so nothing
   already scanned moves): pump command, status and speed feedback, DP setpoint, HW flow, HWS setpoint, boiler enable
-  and status. The plant equipment carries its pump nameplate (`designFlow`, `designHead`), and the RTU its fan
+  and status. The six appended boxes follow (311–364). The plant equipment carries its pump nameplate (`designFlow`, `designHead`), and the RTU its fan
   nameplate, which the page and the reports use for the design point.
 - **Physics:** a closed-form loop (`dp = h0 s² / (1 + (a + k) C²)`, C the summed valve conductance plus bypass) with
   a built-in DP loop that sets pump speed, the boiler firing to hold HWS when enabled and flow is proven, and box
@@ -147,7 +162,7 @@ small BACnet/IP device (below); NF scans it like any controller and the unchange
 
 ## BACnet/IP sim device (`sim-device/`)
 
-`sim-device/` is a BACpypes3 container that serves the same 310 office points as real BACnet objects, with the same
+`sim-device/` is a BACpypes3 container that serves the same 364 office points as real BACnet objects, with the same
 names (`nfft-sim.*`), and runs the same physics (`hooks/lib/sim.js`, through `sim-device/step.js`) every 60 s.
 
 - Points the plan may write (OA damper, valves, VAV airflow setpoints, purge commands, ...) are **commandable**

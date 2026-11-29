@@ -1,10 +1,8 @@
-// Apply the saved light/dark theme before first paint. Same storage key as Open-FDD, so one choice covers both apps.
+// GENERATED COPY of shared/static/theme-init.js by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+// Runs before first paint (plain <script> in <head>): apply the saved UI theme so the
+// page never flashes the wrong colors. Light ("blueprint") is the default.
 (function () {
-  'use strict';
-  try {
-    const saved = localStorage.getItem('openfdd-ui-theme');
-    if (saved === 'dark' || saved === 'light') document.documentElement.dataset.theme = saved;
-  } catch {
-    // storage blocked: keep the default light theme
-  }
+  let t = "light";
+  try { t = localStorage.getItem("openfdd-ui-theme") === "dark" ? "dark" : "light"; } catch { /* storage blocked */ }
+  document.documentElement.dataset.theme = t;
 })();

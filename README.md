@@ -19,7 +19,17 @@ A Normal Framework (NF) app that runs automated HVAC functional tests on air han
    - **State machine**: an Airside | Waterside switch; each sequence (`ahu.recirc`, `vav.max_cool`, `hw.*`) as a state diagram with the live state highlighted, what the step writes and the evidence checks, a read-only viewer of the deployed hook source behind each state, and the run details (countdowns, step timeline, active NF commands).
    - **Schedule** and **Run history**.
 
-   Open it with `?demo=1` to run it on fixture data with no station.
+   Open it with `?demo=1` to run it on fixture data with no station: the Simulator, Airside and Waterside windows then show the ACME building sim (1 air handler, 36 VAV boxes on 2 floors, 1 hot-water plant) from `static/demo-acme.json`. Add `&frame=N` to hold one frame.
+
+   **Many boxes stay readable.** With more than 8 boxes on an air handler or plant, each floor draws its zone groups (the `zoneGroup` attribute on each box, or "Boxes 1–6" chunks when the model has none) as one node with a box count, roll-up airflow (or valve position), how many boxes are cold/warm or under test, and a chip per box. Click a group to open its boxes, a floor name to open the whole floor, and a box for its detail card (zone temperature and setpoint, airflow against setpoint, damper, reheat, discharge air, max-cool strategy). On a phone the test-window schematics keep a readable size and scroll sideways.
+
+   ![ACME, 36 VAV boxes, airside (light)](docs/screenshots/acme_36_vav_airside_light.gif)
+
+   ![ACME, 36 VAV boxes, airside (dark)](docs/screenshots/acme_36_vav_airside_dark.gif)
+
+   Waterside: [light](docs/screenshots/acme_36_vav_waterside_light.gif) · [dark](docs/screenshots/acme_36_vav_waterside_dark.gif). Captured from the page in `?demo=1` mode (simulated values, no station).
+
+   **Units and theme follow Open-FDD 5.0.22.** The page loads Open-FDD's `units.js`, `theme.js`, `base.css`, `theme-init.js` and the ECharts 5.5.1 ESM build unmodified (pinned in `tests/openfdd-sync.test.mjs`). Values are stored and checked in SI; the header units button switches display only (°C · SI default, °F · IP), and the hooks convert BACnet units with the same Open-FDD table (`vendor/open-fdd/units.js`). The light/dark button is Open-FDD's.
 7. **What can be tested, and a VAV max-cooling test.** Each VAV box gets an override strategy (writable airflow setpoint, boolean flush / max-flow, or enumerated box mode), or is reported with what is missing. The VAV max-cooling test commands every testable box to its cooling maximum, then flags deficiencies (starved box, damper open but low flow, duct static not maintained, fan at 100%). A prominent **Functional test ACTIVE** banner with per-system and site-wide Abort-and-release is shown while a run is in progress.
 8. **Optional bench simulator.** A `sim` hook can create new local BACnet objects on a bench station so the graphic has fake AHU / VAV / reheat data to display. It is off by default and stays a no-op until `enableSimulator` is true and `simulatorConfirm` is the phrase `CREATE_LOCAL_SIM`. See [docs/SIMULATOR.md](docs/SIMULATOR.md).
 
@@ -51,7 +61,7 @@ A vendor-neutral example (vendor A = writable setpoint, vendor B = boolean flush
 
 ## Development
 
-Requires Node.js 20 or newer (CI runs 20 and 22). Tests use `node:test` (`tests/*.test.mjs`) and do not open network connections. The layout follows the Open-FDD NF app: `hooks/*.js` with `hooks/lib/`, a flat `static/` page with `static/vendor/` (ECharts, Oxigraph 0.5.13, Open-FDD's `model.js` and `paging.js`), `tests/` with `tests/fixtures/`, and `types/`.
+Requires Node.js 20 or newer (CI runs 20 and 22). Tests use `node:test` (`tests/*.test.mjs`) and do not open network connections. The layout follows the Open-FDD NF app: `hooks/*.js` with `hooks/lib/`, a flat `static/` page with `static/vendor/` (ECharts 5.5.1, Oxigraph 0.5.13, Open-FDD's `units.js`, `theme.js`, `model.js` and `paging.js`), `tests/` with `tests/fixtures/`, and `types/`.
 
 ```bash
 npm ci

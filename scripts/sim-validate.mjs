@@ -251,14 +251,14 @@ async function runSequence(testId, config, keys, extra) {
     const tail = rows.filter((s) => s.t >= stepEnd - 3 * 60000);
     const wc = E.waterChecks(testId, tail.length ? tail : rows, {
       plant, ahu, boxes: boxesPlanned,
-      curve: { ...sim.OFFICE_PUMP, source: 'illustrative teaching pump sized to the 30 reheat coils (not an EnergyPlus run)' },
+      curve: { ...sim.OFFICE_PUMP, source: 'illustrative teaching pump sized to the 36 reheat coils (not an EnergyPlus run)' },
       tol: { dpFrac: config.water_test ? config.water_test.dp_tolerance_frac : 0.1, hwsK: config.water_test ? config.water_test.hws_tolerance_k : 3 },
     });
     checks = wc.checks;
     extraOut = { boxes: wc.boxes, strategies: wc.strategies, operating_point: wc.operating_point };
   } else {
     const tail = rows.filter((s) => s.t >= stepEnd - 3 * 60000);
-    const mc = E.maxCoolChecks(tail.length ? tail : rows, { ahu, boxes: boxesPlanned, curve: { ...sim.OFFICE_FAN, source: 'illustrative teaching fan sized to the 30 boxes (not an EnergyPlus run)' } });
+    const mc = E.maxCoolChecks(tail.length ? tail : rows, { ahu, boxes: boxesPlanned, curve: { ...sim.OFFICE_FAN, source: 'illustrative teaching fan sized to the 36 boxes (not an EnergyPlus run)' } });
     checks = mc.checks;
     extraOut = { boxes: mc.boxes, strategies: mc.strategies, operating_point: mc.operating_point };
   }
@@ -304,7 +304,7 @@ async function main() {
   const report = {
     schema: E.SCHEMA, generated_at: new Date().toISOString(), target: 'simulation', nf: 'local NF (localhost)',
     suite: SUITE, title: SUITE === 'waterside' ? 'Waterside functional test evidence' : 'Airside functional test evidence',
-    building: 'ACME building (sim mirror of a real two-floor office: 1 rooftop unit, 30 VAV boxes with hot-water reheat, 1 hot-water plant)',
+    building: 'ACME building (sim mirror of a real two-floor office: 1 rooftop unit, 36 VAV boxes with hot-water reheat, 1 hot-water plant)',
     backend: BACKEND === 'device' ? 'BACnet/IP sim device (nfft-sim-device) imported and polled by NF; the hooks write NF commands to it' : 'NF local objects',
     sim_step: '1 minute (the physics steps every minute)', physics: SUITE === 'waterside' ? 'illustrative teaching loop (pump curve, linear reheat valves, differential pressure loop, boiler first-order supply); not an EnergyPlus run' : 'illustrative teaching plant (fan law, box capacity, mixing, fan heat); not an EnergyPlus run',
     plan_hash: planHash(config), run_ids: sequences.map((s) => s.run_id), bound_points: built.bound,

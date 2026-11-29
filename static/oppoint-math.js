@@ -5,19 +5,26 @@
  * Browser global NfftOpMath; CommonJS for tests.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else /** @type {any} */ (root).NfftOpMath = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./vendor/open-fdd/units.js'));
+  else /** @type {any} */ (root).NfftOpMath = factory(/** @type {any} */ (root).ofddUnits);
+})(typeof self !== 'undefined' ? self : this, function (/** @type {any} */ U) {
   'use strict';
 
   const G = 9.80665; // m/s2
   const RHO_WATER = 998; // kg/m3, chilled and hot water near 10..60 C (display-grade)
   const RHO_AIR = 1.2; // kg/m3
 
+  // US customary factors come from Open-FDD's units.js (static/vendor/open-fdd/units.js, v5.0.22): one table for
+  // both apps. Open-FDD's table is in L/s, Pa and kW; this file works in m3/s, Pa and W. Feet and metres of water
+  // head are not in Open-FDD's table and stay here (standard gravity, 4 °C water).
+  const lps = (/** @type {string} */ u) => U.toSI(1, u).value / 1000; // m3/s per unit
+  const pa = (/** @type {string} */ u) => U.toSI(1, u).value; // Pa per unit
+  const kw = (/** @type {string} */ u) => U.toSI(1, u).value * 1000; // W per unit
+
   /** Unit tables: multiplier to the SI base (m3/s, Pa, W). Keys are compared lower case without spaces. */
-  const FLOW = { 'm3/s': 1, 'm³/s': 1, 'l/s': 1e-3, 'lps': 1e-3, 'l/min': 1e-3 / 60, 'm3/h': 1 / 3600, 'm³/h': 1 / 3600, 'gpm': 6.30901964e-5, 'cfm': 4.71947443e-4 };
-  const PRESSURE = { 'pa': 1, 'kpa': 1000, 'bar': 1e5, 'psi': 6894.757293, 'inh2o': 249.08891, 'inwc': 249.08891, 'inh₂o': 249.08891, 'fth2o': 2989.06692, 'ftwc': 2989.06692, 'mh2o': 9806.65 };
-  const POWER = { 'w': 1, 'kw': 1000, 'hp': 745.699872 };
+  const FLOW = { 'm3/s': 1, 'm³/s': 1, 'l/s': 1e-3, 'lps': 1e-3, 'l/min': 1e-3 / 60, 'm3/h': 1 / 3600, 'm³/h': 1 / 3600, 'gpm': lps('gpm'), 'cfm': lps('cfm') };
+  const PRESSURE = { 'pa': 1, 'kpa': 1000, 'bar': 1e5, 'psi': pa('psi'), 'inh2o': pa('inH2O'), 'inwc': pa('inH2O'), 'inh₂o': pa('inH2O'), 'fth2o': 2989.06692, 'ftwc': 2989.06692, 'mh2o': 9806.65 };
+  const POWER = { 'w': 1, 'kw': 1000, 'hp': kw('hp') };
   const TABLES = /** @type {Record<string, Record<string, number>>} */ ({ flow: FLOW, pressure: PRESSURE, power: POWER });
 
   /**

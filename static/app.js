@@ -1,12 +1,12 @@
 // Page controller: picks live or demo data, polls status and commands, and drives the views.
 // Demo mode only with ?demo=1. If the hooks cannot be reached the page says STATUS UNKNOWN; it never
 // falls back to fixture data on its own.
+/* global onThemeChange */ // Open-FDD theme.js (static/vendor/open-fdd/theme.js)
 (function (root) {
   'use strict';
 
   const g = /** @type {any} */ (root);
   const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
-  const THEME_KEY = 'openfdd-ui-theme';
 
   function start() {
     const d = g.NfftDom;
@@ -54,17 +54,16 @@
     }
     for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => showTab(/** @type {HTMLElement} */ (b).dataset.tab || 'sim'));
 
-    // Theme.
-    $('themeBtn').addEventListener('click', () => {
-      const next = d.themeName() === 'dark' ? 'light' : 'dark';
-      document.documentElement.setAttribute('data-theme', next);
-      try { root.localStorage.setItem(THEME_KEY, next); } catch { /* private mode */ }
-      lastStepChart = '';
-      renderTab();
-    });
+    // Theme: Open-FDD's theme.js owns the #themeToggle button, the storage key and html[data-theme]; redraw on a switch.
+    if (typeof onThemeChange === 'function') {
+      onThemeChange(() => {
+        lastStepChart = '';
+        renderTab();
+      });
+    }
 
     $('demoPill').hidden = !demo;
-    if (demo) $('footer').textContent = 'Demo mode: fixture data from examples/site-config.example.json on a 60x clock. Nothing is sent to any station.';
+    if (demo) $('footer').textContent = 'Demo mode: the ACME building sim (36 VAV boxes, frames from static/demo-acme.json) and fixture data from examples/site-config.example.json on a 60x clock. Nothing is sent to any station.';
 
     const machine = g.NfftMachineView.mount($('machineSvg'));
     /** @type {any} */
@@ -91,6 +90,19 @@
       host.id = name;
       simulator.embed(host, View.mount({ api, host, feed, compact: true, status: () => (statusOk ? status : null), preview: pv, units: () => simulator.units() }));
     }
+    // Display units: one header button, same text and behaviour as Open-FDD's #unitsToggle. Values and every check stay
+    // SI; imperial is display only. SI is this app's default (stored under nfft-units).
+    const syncUnits = () => {
+      const si = simulator.units() === 'si';
+      $('unitsToggle').textContent = si ? '°C · SI' : '°F · imperial';
+      $('unitsToggle').title = `Showing ${si ? 'SI (°C, Pa, L/s)' : 'imperial (°F, inH₂O, cfm)'} · click for ${si ? 'imperial' : 'SI'}. Calculations are always SI.`;
+    };
+    syncUnits();
+    $('unitsToggle').addEventListener('click', () => {
+      simulator.setUnits(simulator.units() === 'si' ? 'imperial' : 'si');
+      syncUnits();
+      renderTab();
+    });
     const live = () => (statusOk ? status : null);
     const sequence = g.NfftSequenceView.mount({ api, demo, host: $('seqView'), status: live, preview: () => preview, suite: 'airside' });
     const sequenceW = g.NfftSequenceView.mount({ api, demo, host: $('seqViewW'), status: live, preview: () => waterPreview, suite: 'waterside' });

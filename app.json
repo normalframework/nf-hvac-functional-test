@@ -97,7 +97,7 @@
     },
     {
       "name": "simulatorLayout",
-      "description": "Simulator layout: office (default; one rooftop unit, a hot-water plant and 30 VAV boxes with hot-water reheat on two floors) or demo (the small two-AHU fixture).",
+      "description": "Simulator layout: office (default; one rooftop unit, a hot-water plant and 36 VAV boxes with hot-water reheat on two floors) or demo (the small two-AHU fixture).",
       "optionType": "TYPE_STRING",
       "choices": [
         {

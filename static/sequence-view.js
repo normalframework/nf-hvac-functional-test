@@ -205,8 +205,8 @@
       const counts = boxes.reduce((/** @type {Record<string, number>} */ a, /** @type {any} */ b) => { const k = b.strategy || `unsupported${b.reason ? ` (${b.reason})` : ''}`; a[k] = (a[k] || 0) + 1; return a; }, {});
       return d.el('div', {},
         d.el('p', { class: 'hint', text: `hold ${d.duration(step.hold_ms)}${step.settle_ms ? `, of which settle ${d.duration(step.settle_ms)}` : ''} · ${writes.length} unit write${writes.length === 1 ? '' : 's'}${boxes.length ? ` · ${boxes.length} boxes` : ''}` }),
-        writes.length ? d.el('table', { class: 'bac' }, d.el('thead', {}, d.el('tr', {}, d.el('th', { text: 'Equipment' }), d.el('th', { text: 'Role' }), d.el('th', { text: 'Value' }))),
-          d.el('tbody', {}, ...writes.map((/** @type {any} */ w) => d.el('tr', {}, d.el('td', { class: 'mono', text: w.equipment_id }), d.el('td', { class: 'mono', text: w.role }), d.el('td', { class: 'num', text: String(w.value) }))))) : null,
+        writes.length ? d.el('div', { class: 'tablewrap' }, d.el('table', { class: 'bac' }, d.el('thead', {}, d.el('tr', {}, d.el('th', { text: 'Equipment' }), d.el('th', { text: 'Role' }), d.el('th', { text: 'Value' }))),
+          d.el('tbody', {}, ...writes.map((/** @type {any} */ w) => d.el('tr', {}, d.el('td', { class: 'mono', text: w.equipment_id }), d.el('td', { class: 'mono', text: w.role }), d.el('td', { class: 'num', text: String(w.value) })))))) : null,
         boxes.length ? d.el('div', { class: 'sm-strats' }, ...Object.entries(counts).map(([k, n]) => d.el('span', { class: `pill ${/unsupported/.test(k) ? 'op-warn' : 'ok'}`, text: `${n} × ${k}` }))) : null);
     }
 

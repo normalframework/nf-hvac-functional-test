@@ -576,3 +576,31 @@ details.legacy > summary { cursor: pointer; font-weight: 700; padding: 4px 0; }
 .fa-embed { margin: 4px 0 14px; }
 .fa-embed-h { margin: 6px 4px; font-size: 14px; color: var(--fa-ink, inherit); }
 .sim-embeds { display: block; }
+/* Terminal groups: a floor with many boxes is drawn as its zone groups; one opens at a time (airside and waterside). */
+.fa-group { fill: var(--fa-fill); stroke: var(--fa-ink); stroke-width: 1.4; }
+.fa-group-t { fill: var(--fa-ink); font-size: 12px; font-weight: 700; }
+.fa-group-t.open { font-size: 11px; paint-order: stroke; stroke: var(--fa-halo); stroke-width: 4px; }
+.fa-group-s { fill: var(--muted); font-size: 10.5px; }
+.fa-group-s.hot { fill: var(--fa-test); font-weight: 700; }
+.fa-bar-bg { fill: var(--fa-duct-i); }
+.fa-chip { stroke: var(--fa-ink); stroke-width: .6; }
+.fa-chip.ok { fill: #bbf7d0; } .fa-chip.warm { fill: #fed7aa; } .fa-chip.cold { fill: #bfdbfe; } .fa-chip.unknown { fill: var(--fa-fill); }
+[data-theme="dark"] .fa-chip.ok { fill: #14532d; } [data-theme="dark"] .fa-chip.warm { fill: #7c2d12; } [data-theme="dark"] .fa-chip.cold { fill: #1e3a8a; }
+.fa-chip.fa-test { stroke-width: 2 !important; }
+.fa-hint { fill: var(--muted); font-size: 10.5px; }
+.fa-hit { cursor: pointer; }
+.fa-hit:focus { outline: none; }
+.fa-hit:focus-visible > rect:first-of-type, .fa-hit:hover > rect:first-of-type { stroke: var(--accent); stroke-width: 2.4; }
+.fa-hit.fa-floor-hit:hover .fa-floor, .fa-hit.fa-group-head:hover text { fill: var(--accent); }
+.fa-focus > rect:first-of-type { stroke: var(--accent); stroke-width: 3; }
+.fa-detail { border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); padding: 10px 12px; }
+.fa-detail-h { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.fa-detail .ov-readings { margin: 0; }
+
+/* Phone: the test-window schematics keep a readable size and scroll sideways; the Simulator overview stays fitted. */
+@media (max-width: 600px) {
+  .fa-wrap:not(.solo) .fa-stage { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .fa-wrap:not(.solo) .fa-svg { min-width: 760px; }
+  .fa-detail { max-width: 100%; }
+  .op-grid svg { max-width: 100%; }
+}

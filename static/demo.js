@@ -143,6 +143,24 @@
       return records;
     };
 
+    /** @type {Promise<any>|null} */
+    let acme = null;
+    // ACME building frames (static/demo-acme.json, built from the office sim): the Simulator, Airside and Waterside
+    // windows read them as the sim hook's rows in the NF model layer. One frame every 5 s, or a fixed ?frame=N.
+    const acmeRows = async () => {
+      if (!acme) acme = fetch('demo-acme.json', { credentials: 'same-origin' }).then((r) => r.json()).catch(() => null);
+      const a = await acme;
+      if (!a || !a.frames || !a.frames.length) return [];
+      const param = new URLSearchParams((root.location && root.location.search) || '').get('frame');
+      const fixed = param === null || param === '' ? NaN : Number(param);
+      const i = Number.isInteger(fixed) && fixed >= 0 ? fixed % a.frames.length : Math.floor(Date.now() / 5000) % a.frames.length;
+      // Stamped on the demo clock (60x) plus 15 demo minutes: the page re-reads the model every 15 s, which is 15 demo minutes, so
+      // a plain stamp would read as stale between reads.
+      const ts = new Date(simNow() + 15 * 60000).toISOString();
+      const values = a.frames[i].values;
+      return [...a.model, ...a.points.map((/** @type {any} */ p, /** @type {number} */ k) => ({ ...p, latestValue: { value: values[k], ts } }))];
+    };
+
     const MIXED_VENDOR_CONFIG = {
       version: 1,
       dry_run: true,
@@ -186,7 +204,7 @@
       demoRecords,
       async queryAll(/** @type {any} */ body) {
         const r = await demoRecords();
-        const list = body.layer === 'model' ? r.model : r.points;
+        const list = body.layer === 'model' ? [...await acmeRows(), ...r.model] : r.points;
         const f = body.structuredQuery && body.structuredQuery.field;
         return f ? list.filter((/** @type {any} */ x) => (x.attrs || {})[f.property] === f.text) : list;
       },

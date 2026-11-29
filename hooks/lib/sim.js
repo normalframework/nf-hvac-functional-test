@@ -189,6 +189,7 @@ function catalog(rec, opts) {
       if (attrs.feeds) out.feeds = simId(attrs.feeds);
       if (attrs.isFedBy) out.isFedBy = simId(attrs.isFedBy);
       if (attrs.floor) out.floor = String(attrs.floor);
+      if (attrs.zoneGroup) out.zoneGroup = String(attrs.zoneGroup);
       const plate = Object.fromEntries(['designFlow', 'designPressure', 'designHead'].filter((k) => attrs[k]).map((k) => [k, attrs[k]]));
       if (Object.keys(plate).length) /** @type {any} */ (out).extra = plate;
       if (withExtras && /** @type {any} */ (opoint.EQUIPMENT_ATTRS)[attrs.id]) out.extra = /** @type {any} */ (opoint.EQUIPMENT_ATTRS)[attrs.id];
@@ -442,16 +443,16 @@ function stepPhysics(values, opts) {
 }
 
 /**
- * Illustrative teaching fan for the office rooftop unit, sized to the 30 boxes' summed maximum (10.05 m3/s):
- * fan total pressure = speed^2 * p0 - a * Q^2 (Pa, m3/s), so 750 Pa at 10 m3/s and full speed; duct static at the
- * sensor = fan pressure - b * Q^2. Replaced by EnergyPlus design values when a design file is loaded in the page.
+ * Illustrative teaching fan for the office rooftop unit, sized to the 36 boxes' summed maximum (12.43 m3/s):
+ * fan total pressure = speed^2 * p0 - a * Q^2 (Pa, m3/s), so 750 Pa at 12.5 m3/s and full speed; duct static at the
+ * sensor = fan pressure - b * Q^2 (400 Pa at the design point, the same headroom the 30-box fan had). Replaced by EnergyPlus design values when a design file is loaded in the page.
  */
-const OFFICE_FAN = Object.freeze({ p0: 1000, a: 2.5, b: 3.5, eta: 0.65, minSpeed: 0.25, designFlowM3s: 10.0, designPressurePa: 750 });
+const OFFICE_FAN = Object.freeze({ p0: 1000, a: 1.6, b: 2.24, eta: 0.65, minSpeed: 0.25, designFlowM3s: 12.5, designPressurePa: 750 });
 /**
- * Illustrative hot-water pump sized to the 30 reheat coils: shutoff head h0 (kPa) at full speed, curve droop a and
+ * Illustrative hot-water pump sized to the 36 reheat coils: shutoff head h0 (kPa) at full speed, curve droop a and
  * main piping loss k (kPa per (L/s)^2), branch design differential pressure, bypass flow and the design point.
  */
-const OFFICE_PUMP = Object.freeze({ h0: 180, a: 6.7, k: 4, branchDpKpa: 40, bypassLs: 0.3, minSpeed: 0.3, designFlowLs: 2.5, designHeadKpa: 140 });
+const OFFICE_PUMP = Object.freeze({ h0: 180, a: 6.7, k: 4, branchDpKpa: 40, bypassLs: 0.3, minSpeed: 0.3, designFlowLs: 3.0, designHeadKpa: 140 });
 
 const clamp = (/** @type {number} */ v, /** @type {number} */ lo, /** @type {number} */ hi) => Math.max(lo, Math.min(hi, v));
 const r1 = (/** @type {number} */ v) => Math.round(v * 10) / 10;
@@ -922,6 +923,7 @@ function tagPayload(cat, listing, planned, createdThisTick) {
     if (e.feeds) attrs.feeds = e.feeds;
     if (e.isFedBy) attrs.isFedBy = e.isFedBy;
     if (e.floor) attrs.floor = e.floor;
+    if (e.zoneGroup) attrs.zoneGroup = e.zoneGroup;
     if (e.extra) Object.assign(attrs, e.extra);
     out.push({
       uuid: stableUuid(`equip:${e.id}`),

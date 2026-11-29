@@ -5,10 +5,14 @@
  * in, display conversion to imperial on request. No DOM. Browser global NfftOverviewModel; CommonJS for tests.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else /** @type {any} */ (root).NfftOverviewModel = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./vendor/open-fdd/units.js'));
+  else /** @type {any} */ (root).NfftOverviewModel = factory(/** @type {any} */ (root).ofddUnits);
+})(typeof self !== 'undefined' ? self : this, function (/** @type {any} */ U) {
   'use strict';
+
+  // Unit factors: Open-FDD's units.js (static/vendor/open-fdd/units.js, v5.0.22), the same table the Open-FDD app
+  // uses. Values are SI inside; imperial is display only.
+  const per = (/** @type {string} */ unit) => U.toSI(1, unit).value;
 
   const markersOf = (/** @type {any} */ t) => String(t || '').split(/[,\s]+/).map((m) => m.trim()).filter(Boolean);
   const has = (/** @type {string[]} */ m, /** @type {string[]} */ need) => need.every((x) => m.includes(x));
@@ -78,12 +82,12 @@
   /** Input values are converted to SI from the point's own unit. */
   function toSI(/** @type {string} */ q, /** @type {number} */ v, /** @type {string} */ unit) {
     const u = String(unit || '').trim();
-    if (q === 'temp' && /°?F$|degF|fahrenheit/i.test(u)) return (v - 32) / 1.8;
-    if (q === 'flow' && /cfm|ft³\/min|ft3\/min/i.test(u)) return v * 0.471947;
-    if (q === 'pa' && /in\s*h|inH2O|inwc/i.test(u)) return v * 249.0889;
-    if (q === 'kpa' && /psi|lbf/i.test(u)) return v * 6.894757;
-    if (q === 'kpa' && /^Pa$/.test(u)) return v / 1000;
-    if (q === 'lps' && /gpm|gal/i.test(u)) return v / 15.850323;
+    const si = U.toSI(v, u);
+    if (!si) return v;
+    if (q === 'temp' && si.quantity === 'temperature') return si.value;
+    if ((q === 'flow' || q === 'lps') && si.quantity === 'flow') return si.value;
+    if (q === 'pa' && si.quantity === 'pressure') return si.value;
+    if (q === 'kpa' && si.quantity === 'pressure') return /^kPa$/i.test(u) ? v : si.value / 1000;
     return v;
   }
 
@@ -92,12 +96,12 @@
     if (v === null || v === undefined || !Number.isFinite(v)) return '—';
     const imp = units === 'imperial';
     switch (q) {
-      case 'temp': return imp ? `${(v * 1.8 + 32).toFixed(1)} °F` : `${v.toFixed(1)} °C`;
-      case 'flow': return imp ? `${Math.round(v / 0.471947)} cfm` : `${Math.round(v)} L/s`;
-      case 'pa': return imp ? `${(v / 249.0889).toFixed(2)} in. w.c.` : `${Math.round(v)} Pa`;
-      case 'kpa': return imp ? `${(v / 6.894757).toFixed(1)} psi` : `${v.toFixed(1)} kPa`;
+      case 'temp': return imp ? `${U.fromSI(v, '°C', 'imperial').value.toFixed(1)} °F` : `${v.toFixed(1)} °C`;
+      case 'flow': return imp ? `${Math.round(U.fromSI(v, 'L/s', 'imperial').value)} cfm` : `${Math.round(v)} L/s`;
+      case 'pa': return imp ? `${U.fromSI(v, 'Pa', 'imperial').value.toFixed(2)} in. w.c.` : `${Math.round(v)} Pa`;
+      case 'kpa': return imp ? `${((v * 1000) / per('psi')).toFixed(1)} psi` : `${v.toFixed(1)} kPa`;
       case 'pct': return `${Math.round(v)} %`;
-      case 'lps': return imp ? `${(v * 15.850323).toFixed(1)} gpm` : `${v.toFixed(2)} L/s`;
+      case 'lps': return imp ? `${(v / per('gpm')).toFixed(1)} gpm` : `${v.toFixed(2)} L/s`;
       case 'bool': return v >= 0.5 ? 'On' : 'Off';
       default: return String(v);
     }
@@ -164,7 +168,8 @@
     const f = num(a.designFlow);
     const h = num(a.designHead);
     const p = num(a.designPressure);
-    const flowLs = f ? (/cfm|ft/i.test(f.u) ? f.v * 0.471947 : /gpm|gal/i.test(f.u) ? f.v / 15.850323 : /m3\/s|m³\/s/i.test(f.u) ? f.v * 1000 : f.v) : null;
+    const fSI = f ? U.toSI(f.v, f.u.trim()) : null;
+    const flowLs = f ? (fSI && fSI.quantity === 'flow' ? fSI.value : f.v) : null;
     const headKpa = h ? toSI('kpa', h.v, h.u) : null;
     const pressurePa = p ? toSI('pa', p.v, p.u) : null;
     return flowLs === null && headKpa === null && pressurePa === null ? null : { flowLs, headKpa, pressurePa };
@@ -189,7 +194,7 @@
       if (r.pointType === 'SITE') { site = site || a.dis || r.name || ''; continue; }
       if (r.pointType === 'EQUIPMENT' || (m.includes('equip') && !a.equipRef)) {
         const id = a.id || r.name;
-        equips.set(id, { id, label: a.dis || r.name || id, markers: m, kind: kindOf(m), airRef: a.airRef || a.isFedBy || '', floor: a.floor || '', site: a.siteRef || '', sim: String(id).startsWith('nfft-sim-'), design: nameplate(a) });
+        equips.set(id, { id, label: a.dis || r.name || id, markers: m, kind: kindOf(m), airRef: a.airRef || a.isFedBy || '', floor: a.floor || '', zoneGroup: a.zoneGroup || '', site: a.siteRef || '', sim: String(id).startsWith('nfft-sim-'), design: nameplate(a) });
         continue;
       }
       if (!a.equipRef || m.includes('fdd') || m.includes('fault') || a.application_id === 'open-fdd' || a.type === 'fdd-result') continue;
@@ -236,6 +241,36 @@
     };
   }
 
+  /** Boxes per terminal group before a floor is drawn as groups instead of one box per slot. */
+  const GROUP_AT = 8;
+
+  /** Display label for a zone group id ("perimeter-north" -> "Perimeter north"). @param {string} key */
+  const groupLabel = (key) => {
+    const t = String(key || '').replace(/[-_]+/g, ' ').trim();
+    return t ? t[0].toUpperCase() + t.slice(1) : '';
+  };
+
+  /**
+   * Terminal groups for the boxes of one floor, from the model: each box's zoneGroup attribute when every box has one,
+   * else runs of `size` boxes in id order ("Boxes 1-6"). Order follows the boxes (already sorted by id).
+   * @param {any[]} list @param {number} [size]
+   * @returns {{ key: string, label: string, boxes: any[] }[]}
+   */
+  function terminalGroups(list, size) {
+    const n = size || 6;
+    const boxes = list || [];
+    /** @type {Map<string, { key: string, label: string, boxes: any[] }>} */
+    const by = new Map();
+    const tagged = boxes.length > 0 && boxes.every((b) => b.zoneGroup);
+    boxes.forEach((b, i) => {
+      const key = tagged ? String(b.zoneGroup) : `boxes-${Math.floor(i / n) + 1}`;
+      const label = tagged ? groupLabel(key) : `Boxes ${Math.floor(i / n) * n + 1}–${Math.min(boxes.length, Math.floor(i / n) * n + n)}`;
+      if (!by.has(key)) by.set(key, { key, label, boxes: [] });
+      /** @type {any} */ (by.get(key)).boxes.push(b);
+    });
+    return [...by.values()];
+  }
+
   /** Zone temperature state for colouring: cold / ok / warm, 1 K band. @param {any} card */
   function zoneState(card) {
     const r = Object.fromEntries(card.readings.map((/** @type {any} */ x) => [x.key, x.value]));
@@ -249,5 +284,5 @@
   /** Readings of a card by key. @param {any} card */
   const byKey = (card) => Object.fromEntries((card.readings || []).map((/** @type {any} */ x) => [x.key, x]));
 
-  return { READINGS, summarize, readiness, format, toSI, scalar, zoneState, byKey, markersOf, nameplate };
+  return { READINGS, summarize, readiness, format, toSI, scalar, zoneState, byKey, markersOf, nameplate, terminalGroups, groupLabel, GROUP_AT };
 });

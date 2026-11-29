@@ -1,6 +1,9 @@
 // Airside window: the airside functional test (ahu.recirc, then vav.max_cool), drawn from the NF model. Per air
 // handler: outdoor air louver and damper, return damper, mixing box, filter, coils, supply fan, supply duct, the
-// risers and floor branches, and every VAV box it serves with its damper and zone. Particles move through the ducts
+// risers and floor branches, and the VAV boxes it serves. A floor with more than OV.GROUP_AT boxes is drawn as its zone
+// groups (one terminal-group node each: box count, roll-up airflow, mean damper, a status chip per box); a click opens
+// one group, the floor name opens the whole floor, and a box click shows that box's detail, so a 36-box building stays
+// readable. Small models draw every box with its damper and zone. Particles move through the ducts
 // at the measured airflow and take the air temperature's colour; the fan spins with its speed; damper blades stroke to
 // their positions. Live checks run the same evidence functions as the report over the last minutes of values.
 // Nothing is laid out per site and nothing here writes. Browser global NfftAirsideView.
@@ -30,6 +33,11 @@
     const buffer = [];
     let pick = 'ahu.recirc';
     let lastErr = '';
+    /** Open terminal group: `${ahu}|${floor}|${group}`, or `${ahu}|${floor}|*` for a whole floor; '' keeps every floor grouped. */
+    let openKey = '';
+    /** Box shown in the detail card. */
+    let focus = '';
+    const NODE_W = 220;
 
     const val = (/** @type {any} */ card, /** @type {string} */ k) => {
       const r = OV.byKey(card)[k];
@@ -95,6 +103,23 @@
       return { checks: r.checks, extra: r };
     }
 
+    /** Detail card for the box picked in the drawing: readings, design flow, test strategy. Null when none is picked. */
+    function detail(/** @type {any} */ m) {
+      const b = focus ? m.vavs.find((/** @type {any} */ v) => v.id === focus) : null;
+      if (!b) return null;
+      const strat = touched('vav.max_cool').strat.get(norm(b.id));
+      const group = b.zoneGroup ? OV.groupLabel(b.zoneGroup) : '';
+      const rows = [
+        ['Zone', `${fmt(b, 'zat')} (setpoint ${fmt(b, 'zatSp')})`], ['Airflow', `${fmt(b, 'flow')} of ${fmt(b, 'flowMax')} max`],
+        ['Flow setpoint', fmt(b, 'flowSp')], ['Damper', fmt(b, 'damper')], ['Reheat', fmt(b, 'reheat')], ['Discharge air', fmt(b, 'dat')],
+        ['Max-cool strategy', strat || 'not in the plan'], ['Ready', b.ready && b.ready.ok ? 'yes' : `no${b.ready && b.ready.missing && b.ready.missing.length ? `: missing ${b.ready.missing.join(', ')}` : ''}`],
+      ];
+      return d.el('div', { class: 'fa-detail' },
+        d.el('div', { class: 'fa-detail-h' }, d.el('b', { text: b.label }), d.el('span', { class: 'muted', text: `floor ${b.floor || '—'}${group ? ` · ${group}` : ''}${b.stale ? ' · values stale' : ''}` }),
+          d.el('span', { class: 'spacer' }), d.el('button', { type: 'button', class: 'btn', text: 'Close', onclick: () => { focus = ''; render(); } })),
+        d.el('dl', { class: 'ov-readings' }, ...rows.flatMap(([k, v]) => [d.el('dt', { text: k }), d.el('dd', { text: v })])));
+    }
+
     function render() {
       const host = o.host;
       if (!host) return;
@@ -117,11 +142,20 @@
         const floors = {};
         for (const b of served) (floors[b.floor || '—'] = floors[b.floor || '—'] || []).push(b);
         const floorIds = Object.keys(floors).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-        const maxN = Math.max(1, ...floorIds.map((f) => floors[f].length));
-        // Grid: 10 px. Box pitch is 40 or 60 so every box centre is on the grid.
+        // Terminal groups per floor (model zoneGroup, else runs of six). Small floors keep one slot per box.
+        const rows = floorIds.map((f) => {
+          const list = floors[f];
+          const grouped = list.length > OV.GROUP_AT;
+          const groups = grouped ? OV.terminalGroups(list) : [{ key: '*', label: '', boxes: list }];
+          const isOpen = (/** @type {string} */ k) => !grouped || openKey === `${ahu.id}|${f}|*` || openKey === `${ahu.id}|${f}|${k}`;
+          return { f, list, grouped, groups, isOpen, nOpen: groups.filter((gr) => isOpen(gr.key)).reduce((t, gr) => t + gr.boxes.length, 0) };
+        });
+        const maxN = Math.max(1, ...rows.map((r) => r.nOpen));
+        // Grid: 10 px. Box pitch is 40 or 60 and a closed group is 220 wide, so every centre is on the grid.
         const x0 = 480;
         const pitch = maxN * 60 <= 740 ? 60 : 40;
-        const W = Math.max(1240, x0 + maxN * pitch + 80);
+        const lay = rows.map((r) => K.groupRow(r.groups, r.isOpen, x0, pitch, NODE_W));
+        const W = Math.max(1240, Math.max(x0, ...lay.map((l) => l.end)) + 80);
         const xRet = W - 30; // return riser
         const xSup = 420; // supply riser
         const yRet = 40; // return duct, above the unit
@@ -193,42 +227,89 @@
           K.badge(s, 500, 130, 'DAT', fmt(ahu, 'sat'), hot('ahu.recirc')), K.badge(s, 600, 130, 'STATIC', fmt(ahu, 'static'), hot('vav.max_cool')),
           K.badge(s, 700, 130, 'SP', fmt(ahu, 'staticSp')), K.badge(s, 800, 130, 'FLOW', OV.format('flow', fanOn ? sumFlow : 0, o.units()), hot('vav.max_cool')));
 
-        // Floors: a supply branch off the riser, boxes hanging under it, a return branch into the return riser.
-        floorIds.forEach((f, fi) => {
+        // Floors: a supply branch off the riser, terminals hanging under it, a return branch into the return riser.
+        /** One VAV box in full: inlet, damper, reheat, zone tile with airflow bar; a click shows its detail. @param {any} b @param {number} cx @param {number} fy */
+        const drawBox = (b, cx, fy) => {
+          const flow = val(b, 'flow'); const max = val(b, 'flowMax');
+          const frac = fanOn && flow !== null && max ? Math.min(1.2, flow / max) : 0;
+          const under = run.active && stepNow === 'vav.max_cool' && tc.ids.has(norm(b.id));
+          const strat = tc.strat.get(norm(b.id));
+          const skip = strat === 'unsupported' && stepNow === 'vav.max_cool';
+          const dpos = val(b, 'damper');
+          const bd = K.damper(s, cx, fy + 40, dpos, true, { n: 1, len: 18, across: 30 });
+          const rh = val(b, 'reheat');
+          const tw = pitch - 10;
+          duct(`${b.id}:in`, 'stub', [[cx, fy], [cx, fy + 30]], frac, sa);
+          duct(`${b.id}:out`, 'stub', [[cx, fy + 50], [cx, fy + 60]], frac, FA.tempColor(val(b, 'dat') !== null ? val(b, 'dat') : tSA));
+          duct(`${b.id}:ret`, 'stub', [[cx, fy + 90], [cx, fy + 110]], frac * 0.8, ra);
+          kit.tee(cx, fy, 'duct'); kit.tee(cx, fy + 110, 'duct');
+          kids.push(s('rect', { x: cx - 15, y: fy + 30, width: 30, height: 20, rx: 3, class: `fa-box${under ? ' fa-test' : ''}${skip ? ' fa-skip' : ''}` }), bd.el);
+          if (rh !== null && rh > 0) kids.push(s('rect', { x: cx + 9, y: fy + 32, width: 5, height: 5, class: 'fa-rh', 'fill-opacity': String(0.3 + 0.7 * Math.min(1, rh / 100)) }));
+          kids.push(K.hit(s, focus === b.id ? 'fa-focus' : '', `${b.label}: ${fmt(b, 'flow')} of ${fmt(b, 'flowMax')} · damper ${fmt(b, 'damper')}${strat ? ` · max-cool strategy ${strat}` : ''} · click for detail`, () => { focus = focus === b.id ? '' : b.id; render(); },
+            s('rect', { x: cx - tw / 2, y: fy + 60, width: tw, height: 30, rx: 4, class: `fa-zone ${OV.zoneState(b)}` }),
+            s('rect', { x: cx - tw / 2 + 3, y: fy + 63, width: Math.max(0, Math.min(1, frac)) * (tw - 6), height: 3, class: `fa-bar${frac >= 0.9 ? ' full' : ''}` }),
+            s('text', { x: cx, y: fy + 79, 'text-anchor': 'middle', class: 'fa-zone-t', text: fmt(b, 'zat').replace(' °C', '°').replace(' °F', '°') }),
+            s('text', { x: cx, y: fy + 88, 'text-anchor': 'middle', class: 'fa-zone-id', text: norm(b.id).replace(/^vav-/, '') })));
+          bd.blades.forEach(([el, bx, by], k) => anim.blade(`${b.id}:d${k}`, el, bx, by, bd.target));
+        };
+        /** One closed zone group: one inlet, the group's mean damper, and a node with count, roll-up airflow and a chip per box. @param {any} slot @param {string} f @param {number} fy */
+        const drawGroup = (slot, f, fy) => {
+          const gb = slot.boxes;
+          const gFlow = gb.reduce((/** @type {number} */ t, /** @type {any} */ b) => t + (val(b, 'flow') || 0), 0);
+          const gMax = gb.reduce((/** @type {number} */ t, /** @type {any} */ b) => t + (val(b, 'flowMax') || 0), 0) || 1;
+          const frac = fanOn ? Math.min(1.2, gFlow / gMax) : 0;
+          const dps = gb.map((/** @type {any} */ b) => val(b, 'damper')).filter((/** @type {any} */ v) => v !== null);
+          const dAvg = dps.length ? dps.reduce((/** @type {number} */ t, /** @type {number} */ v) => t + v, 0) / dps.length : null;
+          const underOf = (/** @type {any} */ b) => run.active && stepNow === 'vav.max_cool' && tc.ids.has(norm(b.id));
+          const skipOf = (/** @type {any} */ b) => stepNow === 'vav.max_cool' && tc.strat.get(norm(b.id)) === 'unsupported';
+          const under = gb.filter(underOf).length;
+          const skips = gb.filter(skipOf).length;
+          const warm = gb.filter((/** @type {any} */ b) => OV.zoneState(b) === 'warm').length;
+          const cold = gb.filter((/** @type {any} */ b) => OV.zoneState(b) === 'cold').length;
+          const status = under ? `${under} under test${skips ? ` · ${skips} skipped` : ''}` : warm || cold ? [warm ? `${warm} warm` : '', cold ? `${cold} cold` : ''].filter(Boolean).join(' · ') : 'in band';
+          const cx = slot.cx; const x = slot.x + 10; const w = slot.w - 20;
+          const gd = K.damper(s, cx, fy + 30, dAvg, true, { n: 1, len: 18, across: 30 });
+          duct(`g${f}-${slot.key}:in`, 'stub', [[cx, fy], [cx, fy + 20]], frac, sa);
+          duct(`g${f}-${slot.key}:out`, 'stub', [[cx, fy + 40], [cx, fy + 50]], frac, sa);
+          duct(`g${f}-${slot.key}:ret`, 'stub', [[cx, fy + 100], [cx, fy + 110]], frac * 0.8, ra);
+          kit.tee(cx, fy, 'duct'); kit.tee(cx, fy + 110, 'duct');
+          kids.push(gd.el, K.hit(s, `fa-group-hit${focus && gb.some((/** @type {any} */ b) => b.id === focus) ? ' fa-focus' : ''}`, `${slot.label}, floor ${f}: ${gb.length} boxes, ${OV.format('flow', gFlow, o.units())} of ${OV.format('flow', gMax, o.units())} design · ${status} · click to show the boxes`, () => { openKey = `${ahu.id}|${f}|${slot.key}`; render(); },
+            s('rect', { x, y: fy + 50, width: w, height: 50, rx: 6, class: `fa-group${under ? ' fa-test' : ''}` }),
+            s('text', { x: x + 8, y: fy + 63, class: 'fa-group-t', text: slot.label, 'text-anchor': 'start' }),
+            s('text', { x: x + w - 8, y: fy + 63, class: `fa-group-s${under ? ' hot' : ''}`, text: status, 'text-anchor': 'end' }),
+            s('text', { x: x + 8, y: fy + 75, class: 'fa-group-s', text: `${gb.length} boxes · ${OV.format('flow', fanOn ? gFlow : 0, o.units())}`, 'text-anchor': 'start' }),
+            s('rect', { x: x + 8, y: fy + 78, width: w - 16, height: 3, class: 'fa-bar-bg' }),
+            s('rect', { x: x + 8, y: fy + 78, width: Math.max(0, Math.min(1, frac)) * (w - 16), height: 3, class: `fa-bar${frac >= 0.9 ? ' full' : ''}` }),
+            K.chips(s, x + 8, fy + 85, gb.map((/** @type {any} */ b) => ({ cls: `${OV.zoneState(b)}${underOf(b) ? ' fa-test' : ''}${skipOf(b) ? ' fa-skip' : ''}`, title: `${b.label}: ${fmt(b, 'zat')} · ${fmt(b, 'flow')}` })), Math.max(1, Math.floor((w - 16) / 12)))));
+          gd.blades.forEach(([el, bx, by], k) => anim.blade(`${ahu.id}:g${f}-${slot.key}:d${k}`, el, bx, by, gd.target));
+        };
+        rows.forEach((r, fi) => {
+          const f = r.f;
           const fy = fy0 + fi * rowH;
-          const list = floors[f];
-          const xs = list.map((_, i) => x0 + pitch * i + pitch / 2);
+          const list = r.list;
+          const l = lay[fi];
           const fFlow = list.reduce((t, b) => t + (val(b, 'flow') || 0), 0);
           const fMax = list.reduce((t, b) => t + (val(b, 'flowMax') || 0), 0) || 1;
           const fr = fanOn ? Math.min(1.2, fFlow / fMax) : 0;
-          kids.push(s('text', { x: 20, y: fy + 4, class: 'fa-floor', text: `Floor ${f}`, 'text-anchor': 'start' }), K.label(s, 20, fy + 24, `${list.length} boxes · ${OV.format('flow', fFlow, o.units())}`, '', 'start'));
-          duct(`f${f}`, 'branch', [[xSup, fy], [xs[xs.length - 1], fy]], fr * 0.9, sa);
-          duct(`r${f}`, 'branch', [[xs[0], fy + 110], [xRet, fy + 110]], fr * 0.7, ra);
-          if (fi < floorIds.length - 1) kit.tee(xSup, fy, 'duct');
-          if (fi < floorIds.length - 1) kit.tee(xRet, fy + 110, 'duct');
-          list.forEach((b, i) => {
-            const cx = xs[i];
-            const flow = val(b, 'flow'); const max = val(b, 'flowMax');
-            const frac = fanOn && flow !== null && max ? Math.min(1.2, flow / max) : 0;
-            const under = run.active && stepNow === 'vav.max_cool' && tc.ids.has(norm(b.id));
-            const strat = tc.strat.get(norm(b.id));
-            const skip = strat === 'unsupported' && stepNow === 'vav.max_cool';
-            const dpos = val(b, 'damper');
-            const bd = K.damper(s, cx, fy + 40, dpos, true, { n: 1, len: 18, across: 30 });
-            const rh = val(b, 'reheat');
-            const tw = pitch - 10;
-            duct(`${b.id}:in`, 'stub', [[cx, fy], [cx, fy + 30]], frac, sa);
-            duct(`${b.id}:out`, 'stub', [[cx, fy + 50], [cx, fy + 60]], frac, FA.tempColor(val(b, 'dat') !== null ? val(b, 'dat') : tSA));
-            duct(`${b.id}:ret`, 'stub', [[cx, fy + 90], [cx, fy + 110]], frac * 0.8, ra);
-            kit.tee(cx, fy, 'duct'); kit.tee(cx, fy + 110, 'duct');
-            kids.push(s('rect', { x: cx - 15, y: fy + 30, width: 30, height: 20, rx: 3, class: `fa-box${under ? ' fa-test' : ''}${skip ? ' fa-skip' : ''}` }), bd.el);
-            if (rh !== null && rh > 0) kids.push(s('rect', { x: cx + 9, y: fy + 32, width: 5, height: 5, class: 'fa-rh', 'fill-opacity': String(0.3 + 0.7 * Math.min(1, rh / 100)) }));
-            kids.push(s('rect', { x: cx - tw / 2, y: fy + 60, width: tw, height: 30, rx: 4, class: `fa-zone ${OV.zoneState(b)}` }),
-              s('rect', { x: cx - tw / 2 + 3, y: fy + 63, width: Math.max(0, Math.min(1, frac)) * (tw - 6), height: 3, class: `fa-bar${frac >= 0.9 ? ' full' : ''}` }),
-              s('text', { x: cx, y: fy + 79, 'text-anchor': 'middle', class: 'fa-zone-t', text: fmt(b, 'zat').replace(' °C', '°').replace(' °F', '°') }),
-              s('text', { x: cx, y: fy + 88, 'text-anchor': 'middle', class: 'fa-zone-id', text: norm(b.id).replace(/^vav-/, '') }, s('title', { text: `${b.label}: ${fmt(b, 'flow')} of ${fmt(b, 'flowMax')} · damper ${fmt(b, 'damper')}${strat ? ` · max-cool strategy ${strat}` : ''}` })));
-            bd.blades.forEach(([el, bx, by], k) => anim.blade(`${b.id}:d${k}`, el, bx, by, bd.target));
-          });
+          const wholeOpen = openKey === `${ahu.id}|${f}|*`;
+          const floorText = s('text', { x: 20, y: fy + 4, class: 'fa-floor', text: `Floor ${f}`, 'text-anchor': 'start' });
+          kids.push(r.grouped
+            ? K.hit(s, 'fa-floor-hit', wholeOpen ? `Floor ${f}: show its zone groups` : `Floor ${f}: show all ${list.length} boxes`, () => { openKey = wholeOpen ? '' : `${ahu.id}|${f}|*`; render(); }, floorText)
+            : floorText,
+          K.label(s, 20, fy + 24, `${list.length} boxes · ${OV.format('flow', fFlow, o.units())}`, '', 'start'));
+          if (r.grouped) kids.push(K.label(s, 20, fy + 42, `${r.groups.length} zone groups · ${wholeOpen ? 'tap name to group' : 'tap a group or the name'}`, 'fa-hint', 'start'));
+          duct(`f${f}`, 'branch', [[xSup, fy], [l.lastCx, fy]], fr * 0.9, sa);
+          duct(`r${f}`, 'branch', [[l.firstCx, fy + 110], [xRet, fy + 110]], fr * 0.7, ra);
+          if (fi < rows.length - 1) kit.tee(xSup, fy, 'duct');
+          if (fi < rows.length - 1) kit.tee(xRet, fy + 110, 'duct');
+          for (const slot of l.slots) {
+            if (!slot.open) { drawGroup(slot, f, fy); continue; }
+            if (r.grouped) {
+              kids.push(K.hit(s, 'fa-group-head', `${slot.label}: show as one group`, () => { openKey = ''; render(); },
+                s('text', { x: slot.cx, y: fy - 12, class: 'fa-group-t open', 'text-anchor': 'middle', text: `${slot.label} ▾` })));
+            }
+            slot.boxes.forEach((/** @type {any} */ b, /** @type {number} */ i) => drawBox(b, slot.xs[i], fy));
+          }
         });
         oaD.blades.forEach(([el, x, y], k) => anim.blade(`${ahu.id}:oa${k}`, el, x, y, oaD.target));
         raD.blades.forEach(([el, x, y], k) => anim.blade(`${ahu.id}:ra${k}`, el, x, y, raD.target));
@@ -254,9 +335,9 @@
           live.extra && live.extra.strategies ? d.el('div', { class: 'sm-strats' }, ...Object.entries(live.extra.strategies).map(([k, n]) => d.el('span', { class: `pill ${k === 'unsupported' ? 'op-warn' : 'ok'}`, text: `${n} × ${k}` }))) : null,
           d.el('div', { class: 'fa-legend' }, d.el('span', {}, d.el('i', { class: 'lg-cool' }), 'cold air'), d.el('span', {}, d.el('i', { class: 'lg-ok' }), 'neutral'), d.el('span', {}, d.el('i', { class: 'lg-warm' }), 'warm air'), d.el('span', {}, d.el('i', { class: 'lg-amber' }), 'under test')));
       }
-      const stage = d.el('div', { class: 'fa-stage' }, ...blocks.map((b) => b.svg));
+      const stage = d.el('div', { class: 'fa-stage' }, ...blocks.map((b) => b.svg), detail(m));
       d.fill(host, d.el('div', { class: compact ? 'fa-embed' : 'panel' },
-        compact ? d.el('h3', { class: 'fa-embed-h', text: 'Airside' }) : d.el('h2', {}, 'Airside', d.el('span', { class: 'hint', text: `test 1 of 2 (test and balance order: airside first, then waterside) · ${m.ahus.length} air handler${m.ahus.length === 1 ? '' : 's'} · ${m.vavs.length} boxes · particles at measured airflow, coloured by air temperature · read only` })),
+        compact ? d.el('h3', { class: 'fa-embed-h', text: 'Airside' }) : d.el('h2', {}, 'Airside', d.el('span', { class: 'hint', text: `test 1 of 2 (test and balance order: airside first, then waterside) · ${m.ahus.length} air handler${m.ahus.length === 1 ? '' : 's'} · ${m.vavs.length} boxes${m.vavs.length > OV.GROUP_AT ? ' in zone groups (tap a group to open it, a box for its detail)' : ''} · particles at measured airflow, coloured by air temperature · read only` })),
         m.ahus.length ? d.el('div', { class: compact ? 'fa-wrap solo' : 'fa-wrap' }, stage, side) : d.el('p', { class: 'muted', text: 'No air handler in this model (equipment with the ahu marker).' })));
       // Particles need the SVG attached to measure paths.
       for (const b of blocks) {

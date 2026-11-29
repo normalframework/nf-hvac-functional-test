@@ -26,12 +26,14 @@ const config = () => {
 };
 const water = (c, id) => ({ ...c, plan: { ...c.plan, steps: [{ step_id: id, enabled: true, hold_minutes: 10, settle_minutes: 5 }, { step_id: 'recovery', enabled: true, hold_minutes: 1, settle_minutes: 0 }] } });
 
-test('waterside test points come after every other sim point, so device instances do not move', () => {
+test('waterside test points and the six appended boxes come after the original points, so device instances do not move', () => {
   const names = cat.points.map((p) => p.sourceId);
   const first = names.indexOf('hw-plant-1.pump-cmd');
   assert.equal(first, 302);
-  assert.equal(names.length, 310);
-  assert.ok(names.slice(first).every((n) => n.startsWith('hw-plant-1.')));
+  assert.equal(names.length, 364);
+  assert.ok(names.slice(first, first + 8).every((n) => n.startsWith('hw-plant-1.')));
+  const appended = names.slice(first + 8);
+  assert.deepEqual([...new Set(appended.map((n) => n.split('.')[0]))], ['vav-1-18', 'vav-2-14', 'vav-2-15', 'vav-2-16', 'vav-2-17', 'vav-2-18']);
 });
 
 test('the plant binds its waterside roles; one controller family binds reheat by fallback tags', () => {
@@ -40,10 +42,10 @@ test('the plant binds its waterside roles; one controller family binds reheat by
   for (const role of ['supply_hot_water_temperature', 'return_hot_water_temperature', 'hot_water_differential_pressure', 'hot_water_differential_pressure_setpoint', 'hot_water_pump_command', 'pump_operating_status', 'hot_water_pump_speed', 'hot_water_flow', 'boiler_enable_command', 'boiler_operating_status', 'boiler_firing_rate']) {
     assert.ok(plant.points[role], role);
   }
-  assert.equal(plant.serves.length, 30);
+  assert.equal(plant.serves.length, 36);
   const boxes = c.equipment.filter((e) => e.type === 'vav');
   const fallback = boxes.filter((b) => b.points.terminal_unit_heating_valve_position_command && b.points.terminal_unit_heating_valve_position_command.bound_by === 'fallback_tags');
-  assert.equal(fallback.length, 22);
+  assert.equal(fallback.length, 28);
   assert.ok(waterGaps().some((g) => g.role === 'hot_water_differential_pressure'));
 });
 
@@ -55,10 +57,10 @@ test('waterside plan: pump, reheat stroke and boiler enable steps with per-box b
   assert.deepEqual(pump.steps[0].writes.map((w) => w.role), ['hot_water_pump_command']);
   const rh = buildPlan(modelFromBindings(c), water(c, 'hw.reheat_max'));
   const step = runnableSteps(rh, water(c, 'hw.reheat_max')).find((s) => s.step_id === 'hw.reheat_max');
-  assert.equal(step.writes.filter((w) => w.role === 'terminal_unit_heating_valve_position_command' && w.value === 100).length, 30);
+  assert.equal(step.writes.filter((w) => w.role === 'terminal_unit_heating_valve_position_command' && w.value === 100).length, 36);
   const by = {};
   for (const b of rh.capability.water.per_box) by[b.strategy] = (by[b.strategy] || 0) + 1;
-  assert.deepEqual(by, { reheat_valve_fallback_tags: 22, reheat_valve: 8 });
+  assert.deepEqual(by, { reheat_valve_fallback_tags: 28, reheat_valve: 8 });
   const blr = buildPlan(modelFromBindings(c), water(c, 'hw.boiler_enable'));
   assert.ok(blr.steps[0].writes.some((w) => w.role === 'boiler_enable_command' && w.value === 1));
   assert.ok(blr.interlocks.includes('hw_supply_high'));
@@ -89,7 +91,7 @@ test('hot-water loop physics: valves open, the pump holds DP at design flow, box
 test('waterside evidence checks pass on a healthy loop and catch a weak pump', () => {
   const rows = [0, 1, 2].map((i) => ({ t: i, v: {
     'p:pump_operating_status': 1, 'p:hot_water_differential_pressure': 40, 'p:hot_water_differential_pressure_setpoint': 40,
-    'p:hot_water_pump_speed': 76, 'p:hot_water_flow': 2.48, 'p:supply_hot_water_temperature': 59, 'p:return_hot_water_temperature': 48,
+    'p:hot_water_pump_speed': 76, 'p:hot_water_flow': 2.98, 'p:supply_hot_water_temperature': 59, 'p:return_hot_water_temperature': 48,
     'a:discharge_air_temperature': 13.5, 'b1:discharge_air_temperature': 33, 'b2:discharge_air_temperature': 14,
   } }));
   const ctx = { plant: 'p', ahu: 'a', boxes: [{ id: 'b1', strategy: 'reheat_valve' }, { id: 'b2', strategy: null, reason: 'role_unbound' }], curve: sim.OFFICE_PUMP };

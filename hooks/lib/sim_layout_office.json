@@ -1,6 +1,6 @@
 {
  "schema": "nfft-layout-generic/1",
- "source": "Mirrors the structure of a real two-floor office VAV system (one packaged rooftop unit, hot-water boiler plant, 30 single-duct VAV boxes with hot-water reheat). Generic names only.",
+ "source": "ACME-shaped two-floor office VAV system: one packaged rooftop unit, a hot-water boiler plant and 36 single-duct VAV boxes with hot-water reheat, 18 per floor in three zone groups (perimeter north, perimeter east, core), the same shape as the ACME reference model tagged for Open-FDD 5.0.22. Point roles and controller families mirror a real office site. Generic names only.",
  "building": {
   "name": "ACME building",
   "floors": 2,
@@ -33,6 +33,7 @@
     "vav-1-15",
     "vav-1-16",
     "vav-1-17",
+    "vav-1-18",
     "vav-2-01",
     "vav-2-02",
     "vav-2-03",
@@ -45,7 +46,12 @@
     "vav-2-10",
     "vav-2-11",
     "vav-2-12",
-    "vav-2-13"
+    "vav-2-13",
+    "vav-2-14",
+    "vav-2-15",
+    "vav-2-16",
+    "vav-2-17",
+    "vav-2-18"
    ],
    "point_roles": [
     "cooling_capacity",
@@ -89,6 +95,7 @@
     "vav-1-15",
     "vav-1-16",
     "vav-1-17",
+    "vav-1-18",
     "vav-2-01",
     "vav-2-02",
     "vav-2-03",
@@ -101,7 +108,12 @@
     "vav-2-10",
     "vav-2-11",
     "vav-2-12",
-    "vav-2-13"
+    "vav-2-13",
+    "vav-2-14",
+    "vav-2-15",
+    "vav-2-16",
+    "vav-2-17",
+    "vav-2-18"
    ],
    "point_roles": [
     "boiler_firing_rate",
@@ -112,10 +124,10 @@
    ]
   }
  ],
- "vav_count": 30,
+ "vav_count": 36,
  "vav_by_floor": {
-  "1": 17,
-  "2": 13
+  "1": 18,
+  "2": 18
  },
  "vav_type": "single-duct VAV with hot-water reheat",
  "reheat_type": "hot_water",
@@ -129,7 +141,7 @@
   "zone_air_temp_sp"
  ],
  "vav_controller_families": {
-  "vendor-a": 22,
+  "vendor-a": 28,
   "vendor-b": 8
  },
  "zones": [
@@ -140,7 +152,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "perimeter-north"
   },
   {
    "id": "zone-1-02",
@@ -149,7 +162,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "perimeter-north"
   },
   {
    "id": "zone-1-03",
@@ -158,7 +172,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "perimeter-north"
   },
   {
    "id": "zone-1-04",
@@ -167,7 +182,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "perimeter-north"
   },
   {
    "id": "zone-1-05",
@@ -176,7 +192,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "perimeter-north"
   },
   {
    "id": "zone-1-06",
@@ -185,7 +202,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "perimeter-north"
   },
   {
    "id": "zone-1-07",
@@ -194,7 +212,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "perimeter-east"
   },
   {
    "id": "zone-1-08",
@@ -203,7 +222,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-b"
+   "controller_family": "vendor-b",
+   "zone_group": "perimeter-east"
   },
   {
    "id": "zone-1-09",
@@ -212,7 +232,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-b"
+   "controller_family": "vendor-b",
+   "zone_group": "perimeter-east"
   },
   {
    "id": "zone-1-10",
@@ -221,7 +242,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "perimeter-east"
   },
   {
    "id": "zone-1-11",
@@ -230,7 +252,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "perimeter-east"
   },
   {
    "id": "zone-1-12",
@@ -239,7 +262,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "perimeter-east"
   },
   {
    "id": "zone-1-13",
@@ -248,7 +272,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "core"
   },
   {
    "id": "zone-1-14",
@@ -257,7 +282,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "core"
   },
   {
    "id": "zone-1-15",
@@ -266,7 +292,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "core"
   },
   {
    "id": "zone-1-16",
@@ -275,7 +302,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "core"
   },
   {
    "id": "zone-1-17",
@@ -284,7 +312,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "core"
   },
   {
    "id": "zone-2-01",
@@ -293,7 +322,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-b"
+   "controller_family": "vendor-b",
+   "zone_group": "perimeter-north"
   },
   {
    "id": "zone-2-02",
@@ -302,7 +332,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-b"
+   "controller_family": "vendor-b",
+   "zone_group": "perimeter-north"
   },
   {
    "id": "zone-2-03",
@@ -311,7 +342,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "perimeter-north"
   },
   {
    "id": "zone-2-04",
@@ -320,7 +352,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "perimeter-north"
   },
   {
    "id": "zone-2-05",
@@ -329,7 +362,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-b"
+   "controller_family": "vendor-b",
+   "zone_group": "perimeter-north"
   },
   {
    "id": "zone-2-06",
@@ -338,7 +372,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "perimeter-north"
   },
   {
    "id": "zone-2-07",
@@ -347,7 +382,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "perimeter-east"
   },
   {
    "id": "zone-2-08",
@@ -356,7 +392,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "perimeter-east"
   },
   {
    "id": "zone-2-09",
@@ -365,7 +402,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-b"
+   "controller_family": "vendor-b",
+   "zone_group": "perimeter-east"
   },
   {
    "id": "zone-2-10",
@@ -374,7 +412,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "perimeter-east"
   },
   {
    "id": "zone-2-11",
@@ -383,7 +422,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-b"
+   "controller_family": "vendor-b",
+   "zone_group": "perimeter-east"
   },
   {
    "id": "zone-2-12",
@@ -392,7 +432,8 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-b"
+   "controller_family": "vendor-b",
+   "zone_group": "perimeter-east"
   },
   {
    "id": "zone-2-13",
@@ -401,7 +442,74 @@
    "fed_by_ahu": "rtu-1",
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
-   "controller_family": "vendor-a"
+   "controller_family": "vendor-a",
+   "zone_group": "core"
+  },
+  {
+   "id": "zone-1-18",
+   "vav": "vav-1-18",
+   "floor": 1,
+   "fed_by_ahu": "rtu-1",
+   "reheat": "hot_water",
+   "hw_source": "hw-plant-1",
+   "controller_family": "vendor-a",
+   "appended": true,
+   "zone_group": "core"
+  },
+  {
+   "id": "zone-2-14",
+   "vav": "vav-2-14",
+   "floor": 2,
+   "fed_by_ahu": "rtu-1",
+   "reheat": "hot_water",
+   "hw_source": "hw-plant-1",
+   "controller_family": "vendor-a",
+   "appended": true,
+   "zone_group": "core"
+  },
+  {
+   "id": "zone-2-15",
+   "vav": "vav-2-15",
+   "floor": 2,
+   "fed_by_ahu": "rtu-1",
+   "reheat": "hot_water",
+   "hw_source": "hw-plant-1",
+   "controller_family": "vendor-a",
+   "appended": true,
+   "zone_group": "core"
+  },
+  {
+   "id": "zone-2-16",
+   "vav": "vav-2-16",
+   "floor": 2,
+   "fed_by_ahu": "rtu-1",
+   "reheat": "hot_water",
+   "hw_source": "hw-plant-1",
+   "controller_family": "vendor-a",
+   "appended": true,
+   "zone_group": "core"
+  },
+  {
+   "id": "zone-2-17",
+   "vav": "vav-2-17",
+   "floor": 2,
+   "fed_by_ahu": "rtu-1",
+   "reheat": "hot_water",
+   "hw_source": "hw-plant-1",
+   "controller_family": "vendor-a",
+   "appended": true,
+   "zone_group": "core"
+  },
+  {
+   "id": "zone-2-18",
+   "vav": "vav-2-18",
+   "floor": 2,
+   "fed_by_ahu": "rtu-1",
+   "reheat": "hot_water",
+   "hw_source": "hw-plant-1",
+   "controller_family": "vendor-a",
+   "appended": true,
+   "zone_group": "core"
   }
  ],
  "weather_point_roles": [
@@ -429,5 +537,39 @@
    "flow-sp is writable in the sim (read-only on the real site) so the max-cooling test can command it"
   ]
  },
- "sim_additions_why": "The real rooftop unit exposes no writable modulating cooling or heating command, no fan status, no damper feedback, and its VAV airflow setpoints are not writable. The AHU and VAV functional tests need those, so the sim adds them as nfftSimOnly points instead of skipping the tests."
+ "sim_additions_why": "The real rooftop unit exposes no writable modulating cooling or heating command, no fan status, no damper feedback, and its VAV airflow setpoints are not writable. The AHU and VAV functional tests need those, so the sim adds them as nfftSimOnly points instead of skipping the tests.",
+ "zone_groups": [
+  {
+   "floor": 1,
+   "id": "perimeter-north",
+   "dis": "Perimeter north"
+  },
+  {
+   "floor": 1,
+   "id": "perimeter-east",
+   "dis": "Perimeter east"
+  },
+  {
+   "floor": 1,
+   "id": "core",
+   "dis": "Core"
+  },
+  {
+   "floor": 2,
+   "id": "perimeter-north",
+   "dis": "Perimeter north"
+  },
+  {
+   "floor": 2,
+   "id": "perimeter-east",
+   "dis": "Perimeter east"
+  },
+  {
+   "floor": 2,
+   "id": "core",
+   "dis": "Core"
+  }
+ ],
+ "zone_groups_why": "Zone groups let the schematics draw a floor as a few groups (count, roll-up airflow, test status) instead of 18 boxes at once; a group or box expands on click.",
+ "appended_why": "Boxes marked appended were added after the BACnet sim device was first built. Their points come after the plant test points so the device's existing object instances do not move."
 }

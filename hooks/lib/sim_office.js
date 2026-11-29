@@ -2,8 +2,10 @@
 
 /**
  * ACME building simulator layout (public placeholder name): one packaged rooftop VAV unit (rtu-1), a hot-water boiler plant (hw-plant-1) and
- * 30 single-duct VAV boxes with hot-water reheat on two floors, 17 on floor 1 and 13 on floor 2. It mirrors the
- * structure and point roles of a real office site, with generic names. The layout lives in sim_layout_office.json.
+ * 36 single-duct VAV boxes with hot-water reheat on two floors, 18 per floor in three zone groups (perimeter north,
+ * perimeter east, core), the same shape as the ACME reference model tagged for Open-FDD 5.0.22. Point roles and
+ * controller families mirror a real office site, with generic names. The layout lives in sim_layout_office.json.
+ * Each box carries its zone group (`zoneGroup`) so the schematics can draw a floor as a few groups, not 18 boxes.
  *
  * Points the real site has carry the same Haystack markers. Points the functional tests need that the real site does
  * not have are added and flagged `simOnly` (tagged nfftSimOnly=true), so a test is never skipped for a missing point.
@@ -14,7 +16,7 @@
 const LAYOUT = require('./sim_layout_office.json');
 
 const SITE = 'office-site';
-/** Starved box for the max-cooling deficiency demo: last box on floor 2, far end of the duct. */
+/** Starved box for the max-cooling deficiency demo: a floor 2 box on the long run of the duct. */
 const STARVE_ID = 'vav-2-13';
 
 /**
@@ -150,22 +152,29 @@ function records(layout) {
   /** @type {any[]} */
   const points = [];
   for (const ahu of L.ahus) {
-    model.push({ name: ahu.id.toUpperCase(), pointType: 'EQUIPMENT', attrs: { id: ahu.id, dis: ahu.id.toUpperCase(), markers: 'equip,ahu,rooftop,vav', siteRef: SITE, designFlow: '10000 L/s', designPressure: '750 Pa' } });
+    model.push({ name: ahu.id.toUpperCase(), pointType: 'EQUIPMENT', attrs: { id: ahu.id, dis: ahu.id.toUpperCase(), markers: 'equip,ahu,rooftop,vav', siteRef: SITE, designFlow: '12500 L/s', designPressure: '750 Pa' } });
     points.push(...rtuPoints(ahu.id, ahu.id.toUpperCase()));
   }
   for (const plant of L.hw_plants) {
     const label = 'HW plant 1';
-    model.push({ name: label, pointType: 'EQUIPMENT', attrs: { id: plant.id, dis: label, markers: 'equip,hot,water,plant,boiler,pump', siteRef: SITE, hwServes: (plant.serves || []).join(','), designFlow: '2.5 L/s', designHead: '140 kPa' } });
+    model.push({ name: label, pointType: 'EQUIPMENT', attrs: { id: plant.id, dis: label, markers: 'equip,hot,water,plant,boiler,pump', siteRef: SITE, hwServes: (plant.serves || []).join(','), designFlow: '3.0 L/s', designHead: '140 kPa' } });
     points.push(...plantPoints(plant.id, label));
   }
+  /** @type {any[]} */
+  const appended = [];
   L.zones.forEach((/** @type {any} */ z, /** @type {number} */ i) => {
     const label = `${z.vav.toUpperCase()} (floor ${z.floor})`;
     /** @type {Record<string, string>} */
     const attrs = { id: z.vav, dis: label, markers: 'equip,vav,airTerminalUnit,hotWaterReheat', siteRef: SITE, airRef: z.fed_by_ahu, floor: String(z.floor) };
+    if (z.zone_group) attrs.zoneGroup = String(z.zone_group);
     model.push({ name: label, pointType: 'EQUIPMENT', attrs });
-    points.push(...vavPoints(z, i));
+    // Boxes added after the BACnet sim device was first built go after the plant test points, so the device's
+    // existing object instances do not move.
+    if (z.appended) appended.push(...vavPoints(z, i));
+    else points.push(...vavPoints(z, i));
   });
   for (const plant of L.hw_plants) points.push(...plantTestPoints(plant.id, 'HW plant 1'));
+  points.push(...appended);
   return { note: 'ACME building simulator layout (generic names).', model, points, scenarios: [] };
 }
 

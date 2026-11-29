@@ -20,10 +20,14 @@ const { runnableSteps } = require('../hooks/lib/runner.js');
 const cat = sim.catalog(undefined, { layout: 'office' });
 const fakeListing = () => ({ objects: cat.points.map((p, i) => ({ uuid: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, props: [{ property: 'PROP_OBJECT_NAME', value: { characterString: p.name } }] })) });
 
-test('office catalog mirrors the generic layout: 1 rooftop unit, 1 plant, 30 boxes', () => {
+test('office catalog mirrors the generic layout: 1 rooftop unit, 1 plant, 36 boxes on two floors in zone groups', () => {
   const kinds = cat.equipment.map((e) => e.markers);
   assert.equal(kinds.filter((m) => m.includes('ahu')).length, 1);
-  assert.equal(kinds.filter((m) => m.includes('airTerminalUnit')).length, 30);
+  assert.equal(kinds.filter((m) => m.includes('airTerminalUnit')).length, 36);
+  const boxes = cat.equipment.filter((e) => e.markers.includes('airTerminalUnit'));
+  assert.deepEqual([1, 2].map((f) => boxes.filter((b) => b.floor === String(f)).length), [18, 18]);
+  assert.deepEqual([...new Set(boxes.map((b) => b.zoneGroup))].sort(), ['core', 'perimeter-east', 'perimeter-north']);
+  assert.ok(boxes.every((b) => b.zoneGroup));
   assert.equal(kinds.filter((m) => m.includes('plant')).length, 1);
   assert.equal(cat.site.dis, 'ACME building');
 });
@@ -32,7 +36,7 @@ test('vendor-b boxes keep the read-only airflow setpoint; five get a purge point
   const zones = office.LAYOUT.zones;
   const counts = { flow_sp: 0, purge: 0, none: 0 };
   for (const z of zones) counts[office.overrideOf(z)] += 1;
-  assert.deepEqual(counts, { flow_sp: 22, purge: 5, none: 3 });
+  assert.deepEqual(counts, { flow_sp: 28, purge: 5, none: 3 });
 });
 
 test('stepOffice: max cooling raises the fan speed, holds duct static and keeps headroom', () => {
@@ -49,7 +53,7 @@ test('stepOffice: max cooling raises the fan speed, holds duct static and keeps 
   assert.ok(v['rtu-1.sf-speed-fb'] < 95);
   assert.ok(Math.abs(v['rtu-1.dsp'] - 175) < 17.5, `static ${v['rtu-1.dsp']}`);
   const q = Object.keys(v).filter((k) => /^vav-.*\.flow$/.test(k)).reduce((t, k) => t + v[k], 0);
-  assert.ok(q > 9000 && q < 10100, `flow ${q}`);
+  assert.ok(q > 11000 && q < 12500, `flow ${q}`);
 });
 
 test('stepOffice: recirculation makes MAT track RAT and DAT carry fan heat', () => {
@@ -82,7 +86,7 @@ test('sim site config binds only sim objects and plans every sequence with per-b
   const vav = runnableSteps(plan, v.config).find((s) => s.step_id === 'vav.max_cool');
   const by = {};
   for (const b of vav.boxes) by[b.strategy || 'unsupported'] = (by[b.strategy || 'unsupported'] || 0) + 1;
-  assert.deepEqual(by, { airflow_setpoint: 22, flush_point: 5, unsupported: 3 });
+  assert.deepEqual(by, { airflow_setpoint: 28, flush_point: 5, unsupported: 3 });
 });
 
 test('simulation target uses only the sim config; live target only the siteConfig option', () => {
@@ -90,7 +94,7 @@ test('simulation target uses only the sim config; live target only the siteConfi
   const built = simConfig.build(cat, fakeListing());
   simConfig.save(root, built.config);
   const armed = { enableSimulator: true, simulatorConfirm: sim.CONFIRM_PHRASE };
-  assert.equal(parseSiteConfig({ options: { ...armed, testTarget: 'simulation', siteConfig: '{"version":1}' }, stateRoot: root }).equipment.length, 32);
+  assert.equal(parseSiteConfig({ options: { ...armed, testTarget: 'simulation', siteConfig: '{"version":1}' }, stateRoot: root }).equipment.length, 38);
   assert.equal(parseSiteConfig({ options: { ...armed, testTarget: 'live' }, stateRoot: root }), null);
   assert.equal(parseSiteConfig({ options: { testTarget: 'simulation' }, stateRoot: root }), null);
 });

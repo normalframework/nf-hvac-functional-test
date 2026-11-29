@@ -98,11 +98,6 @@
             render();
           }, 'sim-source-seg'),
           d.el('span', { class: `pill ${testTarget === 'live' ? (signed ? 'ok' : 'op-warn') : ''}`, title: gate, text: `test target: ${testTarget}${testTarget === 'live' && !signed ? ' (locked)' : ''}` })),
-        seg([['si', 'SI'], ['imperial', 'Imperial']], units, (k) => {
-          units = /** @type {any} */ (k);
-          try { root.localStorage.setItem(UNITS_KEY, k); } catch { /* */ }
-          render();
-        }, ''),
         d.el('p', { class: 'hint sim-gate', text: `${gate} The test target is the app's testTarget setting in NF; this switch only changes what the schematic shows.` }));
     }
 
@@ -168,6 +163,12 @@
       /** Feed for the Airside and Waterside windows: reload when older than one poll, same source and units. */
       async ensure() { if (!records.length || Date.now() - loadedAt > POLL_MS - 500) await load(); },
       units: () => units,
+      /** Display units from the header button. Values stay SI; imperial is display only. @param {'si'|'imperial'} u */
+      setUnits(u) {
+        units = u === 'imperial' ? 'imperial' : 'si';
+        try { root.localStorage.setItem(UNITS_KEY, units); } catch { /* private mode */ }
+        render();
+      },
       model: () => (records.length ? OV.summarize(records, { now: o.api.now(), source }) : null),
       /** Waterside: one card per plant with its live readings, same source as the schematic. */
       async plants(/** @type {HTMLElement} */ host) {

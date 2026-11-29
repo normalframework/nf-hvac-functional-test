@@ -14,6 +14,9 @@
 -->
 <script src="theme-init.js"></script>
 <script type="module" src="echarts-global.js"></script>
+<!-- Open-FDD v5.0.22 shared page modules, byte-identical (static/vendor/open-fdd/README.md): unit table and themes. -->
+<script defer src="vendor/open-fdd/units.js"></script>
+<script defer src="vendor/open-fdd/theme.js"></script>
 <script defer src="rrule.js"></script>
 <script defer src="timetable.js"></script>
 <script defer src="trigger.js"></script>
@@ -67,7 +70,8 @@
   <div id="modeBadge" class="mode-badge unknown" role="status" aria-live="polite"><span class="mode-dot"></span><b id="modeText">STATUS UNKNOWN</b><span id="modeSub" class="mode-sub"></span></div>
   <span id="demoPill" class="pill demo-pill" hidden>DEMO · fixture data · no station</span>
   <button id="abortBtn" class="btn danger" type="button" hidden>Abort and release</button>
-  <button id="themeBtn" class="btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+  <button class="btn" id="unitsToggle" type="button" title="Display units">°C · SI</button>
+  <button class="btn" id="themeToggle" type="button">☾ dark</button>
 </header>
 <nav class="tabs" id="tabs">
   <button type="button" data-tab="sim" class="on">Simulator</button>

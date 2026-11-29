@@ -51,6 +51,7 @@ jobs:
       - name: Generated files and examples
         run: |
           node scripts/build-demo.js --check
+          node scripts/build-demo-acme.js --check
           node scripts/build-roles-223p.js --check
           npm run validate:examples
           npm run roles:sync

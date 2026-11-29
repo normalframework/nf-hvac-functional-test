@@ -103,26 +103,8 @@
     return u ? `${value} ${u}` : String(value);
   }
 
-  // Same chart themes as the Open-FDD NF app (theme.js), registered once.
-  const AXIS = (/** @type {string} */ line, /** @type {string} */ label, /** @type {string} */ split) => ({
-    axisLine: { lineStyle: { color: line } }, axisTick: { lineStyle: { color: line } },
-    axisLabel: { color: label }, splitLine: { lineStyle: { color: split } }, nameTextStyle: { color: label },
-  });
-  const THEMES = {
-    light: {
-      color: ['#e11d48', '#ea580c', '#ca8a04', '#16a34a', '#0d9488', '#2563eb', '#7c3aed', '#db2777', '#0891b2', '#65a30d', '#9333ea', '#dc2626'],
-      backgroundColor: '#ffffff', textStyle: { color: '#1e3a8a' }, legend: { textStyle: { color: '#334155' } },
-      tooltip: { backgroundColor: '#ffffffee', borderColor: '#2563eb', textStyle: { color: '#0f172a' } },
-      categoryAxis: AXIS('#2563eb', '#475569', '#e2e8f0'), valueAxis: AXIS('#2563eb', '#475569', '#e2e8f0'), timeAxis: AXIS('#2563eb', '#475569', '#e2e8f0'),
-    },
-    dark: {
-      color: ['#4cc9f0', '#f8961e', '#f94144', '#90be6d', '#b5179e', '#f9c74f', '#43aa8b', '#577590'],
-      backgroundColor: 'transparent', textStyle: { color: '#e6ebf5' }, legend: { textStyle: { color: '#c9d2e8' } },
-      tooltip: { backgroundColor: '#0f1730ee', borderColor: '#2b3858', textStyle: { color: '#e6ebf5' } },
-      categoryAxis: AXIS('#2b3858', '#8a96b3', '#1c2640'), valueAxis: AXIS('#2b3858', '#8a96b3', '#1c2640'), timeAxis: AXIS('#2b3858', '#8a96b3', '#1c2640'),
-    },
-  };
-  let registered = false;
+  // Chart themes: Open-FDD's theme.js (static/vendor/open-fdd/theme.js, v5.0.22) registers ofdd-light and ofdd-dark
+  // when the page loads, so both apps draw charts from one theme table. This file only picks the active one.
   /** @type {Map<Element, any>} */
   const charts = new Map();
 
@@ -138,18 +120,14 @@
   }
 
   /**
-   * Draw an ECharts option into a host element with the Open-FDD theme. Returns false when ECharts is not loaded.
+   * Draw an ECharts option into a host element with the Open-FDD theme (SVG renderer). Returns false when ECharts is
+   * not loaded.
    * @param {HTMLElement | null} host
    * @param {any} option
    */
   function chart(host, option) {
     const ec = /** @type {any} */ (root).echarts;
     if (!host || !ec) return false;
-    if (!registered) {
-      ec.registerTheme('ofdd-light', THEMES.light);
-      ec.registerTheme('ofdd-dark', THEMES.dark);
-      registered = true;
-    }
     const theme = `ofdd-${themeName()}`;
     let entry = charts.get(host);
     if (!entry || entry.theme !== theme) {

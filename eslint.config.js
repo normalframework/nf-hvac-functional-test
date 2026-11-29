@@ -5,7 +5,7 @@ const globals = require('globals');
 
 module.exports = [
   {
-    ignores: ['node_modules/**', 'coverage/**', 'local/**', 'static/vendor/**', 'tests/fixtures/open-fdd/**'],
+    ignores: ['node_modules/**', 'coverage/**', 'local/**', 'static/vendor/**', 'vendor/open-fdd/**', 'tests/fixtures/open-fdd/**'],
   },
   js.configs.recommended,
   {

@@ -83,6 +83,7 @@ Site policy is validated against `schema/site-config.schema.json`. See `examples
 
 ## Documents
 
+- [docs/HVAC-ALGORITHMS.md](docs/HVAC-ALGORITHMS.md): which files are the HVAC test algorithms (AHU, VAV, waterside) and which are NF glue, simulator or UI.
 - [docs/DESIGN.md](docs/DESIGN.md): sequence, state machine, config schema, data logging, safety, NF integration, test plan.
 - [docs/INSTALL.md](docs/INSTALL.md): install from git, options, and the recommended write guardrail.
 - [docs/OPERATIONS.md](docs/OPERATIONS.md): dry-run rehearsal, lab checklist, and `NEEDS_ATTENTION`.

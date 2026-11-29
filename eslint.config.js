@@ -5,7 +5,7 @@ const globals = require('globals');
 
 module.exports = [
   {
-    ignores: ['node_modules/**', 'coverage/**', 'local/**', 'static/vendor/**', 'tests/fixtures/open-fdd/**'],
+    ignores: ['node_modules/**', 'coverage/**', 'local/**', 'static/vendor/**', 'vendor/open-fdd/**', 'tests/fixtures/open-fdd/**'],
   },
   js.configs.recommended,
   {
@@ -29,6 +29,11 @@ module.exports = [
         ...globals.browser,
       },
     },
+  },
+  {
+    // Shared by the hooks (CommonJS) and the page (browser global); the page gets a generated copy in static/.
+    files: ['hooks/lib/hvac/checks/evidence.js', 'hooks/lib/hvac/vav/strategies.js'],
+    languageOptions: { globals: { ...globals.browser } },
   },
   {
     files: ['static/echarts-global.js'],

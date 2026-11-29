@@ -43,6 +43,19 @@ function fanChart(op) {
 <div class="legend"><span class="lg"><i style="background:#9aa0b4"></i>100% speed</span><span class="lg"><i style="background:#7c7cff"></i>${esc(op.speed_pct)}% speed</span></div></figure>`;
 }
 
+function pumpChart(op) {
+  if (!op || !op.curve) return '';
+  const W = 760; const H = 260; const L = 56; const R = 16; const T = 20; const B = 34;
+  const qMax = Math.max(...op.curve.map((p) => p.q)); const pMax = Math.max(...op.curve.map((p) => p.full));
+  const x = (q) => L + (q / qMax) * (W - L - R); const y = (p) => T + (1 - Math.min(p, pMax) / pMax) * (H - T - B);
+  const line = (k) => op.curve.filter((p) => p[k] !== null && p[k] !== undefined).map((p) => `${x(p.q).toFixed(1)},${y(p[k]).toFixed(1)}`).join(' ');
+  const design = op.design_flow_lps ? `<circle cx="${x(op.design_flow_lps)}" cy="${y(op.design_head_kpa)}" r="5" class="dz"/><text x="${x(op.design_flow_lps) + 8}" y="${y(op.design_head_kpa) - 8}" class="ax">design ${op.design_flow_lps} L/s @ ${op.design_head_kpa} kPa</text>` : '';
+  const axes = [0, 0.5, 1].map((f) => `<text x="${x(f * qMax)}" y="${H - 10}" text-anchor="middle" class="ax">${(f * qMax).toFixed(1)} L/s</text><text x="${L - 6}" y="${y(f * pMax) + 4}" text-anchor="end" class="ax">${(f * pMax).toFixed(0)}</text>`).join('');
+  return `<figure><figcaption>Hot-water pump operating point (pump head, kPa, against loop flow, L/s). Curve source: ${esc(op.source)}</figcaption>
+<svg viewBox="0 0 ${W} ${H}" role="img"><polyline fill="none" stroke="#9aa0b4" stroke-width="2" stroke-dasharray="6 4" points="${line('full')}"/><polyline fill="none" stroke="#d6457a" stroke-width="2.5" points="${line('now')}"/><polyline fill="none" stroke="#2d8fd5" stroke-width="1.5" stroke-dasharray="3 3" points="${line('system')}"/>${design}<circle cx="${x(op.flow_lps)}" cy="${y(op.head_kpa)}" r="7" class="op"/><text x="${x(op.flow_lps) + 10}" y="${y(op.head_kpa) + 18}" class="ax">operating ${op.flow_lps} L/s @ ${op.head_kpa} kPa, ${op.speed_pct}% speed</text>${axes}</svg>
+<div class="legend"><span class="lg"><i style="background:#9aa0b4"></i>100% speed</span><span class="lg"><i style="background:#d6457a"></i>${esc(op.speed_pct)}% speed</span><span class="lg"><i style="background:#2d8fd5"></i>System curve through the operating point</span></div></figure>`;
+}
+
 function series(samples, key, label, unit, scale = 1) {
   return { label, unit, points: samples.filter((s) => s.v[key] !== null && s.v[key] !== undefined).map((s) => [s.t, Number(s.v[key]) * scale]) };
 }
@@ -52,7 +65,15 @@ function sequenceHtml(seq, samples) {
   const a = ahu ? ahu.split(':')[0] : 'rtu_1';
   const band = [{ from: Date.parse(seq.hold_window.from), to: Date.parse(seq.hold_window.to), label: 'checked window' }];
   let charts = '';
-  if (seq.test_id === 'ahu.recirc') {
+  const plantKey = Object.keys((samples[0] || { v: {} }).v).find((k) => k.endsWith(':supply_hot_water_temperature'));
+  const pl = plantKey ? plantKey.split(':')[0] : 'hw_plant_1';
+  if (String(seq.test_id).startsWith('hw.')) {
+    charts = lineChart('Loop differential pressure', [series(samples, `${pl}:hot_water_differential_pressure`, 'DP', 'kPa'), series(samples, `${pl}:hot_water_differential_pressure_setpoint`, 'Setpoint', 'kPa')], { bands: band, min: 0 })
+      + lineChart('Pump speed and loop flow', [series(samples, `${pl}:hot_water_pump_speed`, 'Pump speed', '%'), series(samples, `${pl}:hot_water_flow`, 'Loop flow ×10', 'L/s', 10)], { bands: band, min: 0 })
+      + lineChart('Hot water temperatures', [series(samples, `${pl}:supply_hot_water_temperature`, 'HWS', '°C'), series(samples, `${pl}:return_hot_water_temperature`, 'HWR', '°C'), series(samples, `${pl}:supply_hot_water_temperature_setpoint`, 'HWS setpoint', '°C')], { bands: band })
+      + (seq.test_id === 'hw.boiler_enable' ? lineChart('Boiler', [series(samples, `${pl}:boiler_firing_rate`, 'Firing rate', '%'), series(samples, `${pl}:boiler_operating_status`, 'Status ×100', '', 100)], { bands: band, min: 0 }) : '')
+      + pumpChart(seq.operating_point);
+  } else if (seq.test_id === 'ahu.recirc') {
     charts = lineChart('Air temperatures', [series(samples, `${a}:return_air_temperature`, 'RAT', '°C'), series(samples, `${a}:mixed_air_temperature`, 'MAT', '°C'), series(samples, `${a}:discharge_air_temperature`, 'DAT', '°C'), series(samples, `${a}:outdoor_air_intake_temperature`, 'OAT', '°C')], { bands: band })
       + lineChart('Outdoor and return air dampers', [series(samples, `${a}:outdoor_air_intake_damper_position`, 'OA damper', '%'), series(samples, `${a}:return_damper_position`, 'RA damper', '%')], { bands: band, min: 0 });
   } else {
@@ -64,13 +85,16 @@ function sequenceHtml(seq, samples) {
   }
   const checks = seq.checks.map((c) => `<tr><td>${pill(c.status)}</td><td>${esc(c.label)}</td><td>${esc(c.detail)}</td></tr>`).join('');
   const phases = seq.phases.map((p) => `<tr><td>${esc(when(p.t))}</td><td>${esc(p.phase)}</td><td>${esc(p.step)}</td><td>${esc(p.reason)}</td></tr>`).join('');
-  const boxes = (seq.boxes || []).map((b) => `<tr><td>${esc(b.id)}</td><td>${esc(b.strategy)}</td><td>${b.tested ? 'yes' : esc(b.reason || 'no')}</td><td>${esc(b.flow_lps)}</td><td>${esc(b.max_lps)}</td><td>${b.ratio === null ? '' : `${Math.round(b.ratio * 100)}%`}</td><td>${b.pass === null ? '—' : pill(b.pass ? 'pass' : 'fail')}</td></tr>`).join('');
+  const water = String(seq.test_id).startsWith('hw.');
+  const boxes = water
+    ? (seq.boxes || []).map((b) => `<tr><td>${esc(b.id)}</td><td>${esc(b.strategy)}</td><td>${b.tested ? 'yes' : esc(b.reason || 'no')}</td><td>${esc(b.dat_c)}</td><td>${esc(b.rise_k)}</td><td>${b.pass === null ? '—' : pill(b.pass ? 'pass' : 'fail')}</td></tr>`).join('')
+    : (seq.boxes || []).map((b) => `<tr><td>${esc(b.id)}</td><td>${esc(b.strategy)}</td><td>${b.tested ? 'yes' : esc(b.reason || 'no')}</td><td>${esc(b.flow_lps)}</td><td>${esc(b.max_lps)}</td><td>${b.ratio === null ? '' : `${Math.round(b.ratio * 100)}%`}</td><td>${b.pass === null ? '—' : pill(b.pass ? 'pass' : 'fail')}</td></tr>`).join('');
   const strat = seq.strategies ? Object.entries(seq.strategies).map(([k, v]) => `${esc(k)}: ${v}`).join(' · ') : '';
   return `<section class="seq"><h2>${esc(seq.test_id)} ${pill(seq.verdict)}</h2>
 <p class="muted">Run ${esc(seq.run_id)} · ${esc(when(seq.started_at))} to ${esc(when(seq.ended_at))} · hold ${seq.hold_minutes} min after ${seq.settle_minutes} min settle · checked ${seq.hold_window.samples} one-minute samples</p>
 <table><thead><tr><th>Result</th><th>Check</th><th>Evidence</th></tr></thead><tbody>${checks}</tbody></table>
 ${charts}
-${boxes ? `<h3>Per-box strategy and result</h3><p class="muted">${strat}</p><table><thead><tr><th>Box</th><th>Strategy</th><th>Tested</th><th>Flow L/s</th><th>Max L/s</th><th>Reached</th><th>Result</th></tr></thead><tbody>${boxes}</tbody></table>` : ''}
+${boxes ? `<h3>Per-box strategy and result</h3><p class="muted">${strat}</p><table><thead>${water ? '<tr><th>Box</th><th>Reheat valve binding</th><th>Tested</th><th>Discharge °C</th><th>Rise over supply air K</th><th>Result</th></tr>' : '<tr><th>Box</th><th>Strategy</th><th>Tested</th><th>Flow L/s</th><th>Max L/s</th><th>Reached</th><th>Result</th></tr>'}</thead><tbody>${boxes}</tbody></table>` : ''}
 <details><summary>State timeline</summary><table><thead><tr><th>Time</th><th>Phase</th><th>Step</th><th>Reason</th></tr></thead><tbody>${phases}</tbody></table></details></section>`;
 }
 
@@ -86,7 +110,7 @@ h1{margin:0 0 6px;font-size:22px}h2{font-size:18px;margin:0 0 6px}table{border-c
 svg{width:100%;height:auto;background:#fbfbfe;border:1px solid #eceef4;border-radius:8px}.g{stroke:#e8eaf2}.ax{font-size:11px;fill:#6b7385}.band{fill:#7c7cff;opacity:.08}.op{fill:#e5793b}.dz{fill:#22a06b}
 figure{margin:12px 0}figcaption{font-weight:600;margin-bottom:4px}.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-top:4px}.lg i{display:inline-block;width:12px;height:3px;margin-right:5px;vertical-align:middle}
 .kv{display:grid;grid-template-columns:180px 1fr;gap:2px 12px}</style></head><body><main>
-<header><h1>Functional test evidence ${pill(report.verdict)}</h1><div class="kv">
+<header><h1>${esc(report.title || 'Functional test evidence')} ${pill(report.verdict)}</h1><div class="kv">
 <span class="muted">Target</span><span>${esc(report.target)} (${esc(report.nf)})</span>
 <span class="muted">Building</span><span>${esc(report.building)}</span>
 <span class="muted">Generated</span><span>${esc(when(report.generated_at))}</span>
@@ -100,4 +124,4 @@ ${seqs}
 `;
 }
 
-module.exports = { renderHtml, lineChart, fanChart };
+module.exports = { renderHtml, lineChart, fanChart, pumpChart };

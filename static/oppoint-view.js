@@ -20,14 +20,15 @@
 
 
   /**
-   * @param {{ api: any, demo: boolean, notify: (text: string, bad?: boolean) => void }} o
+   * @param {{ api: any, demo: boolean, notify: (text: string, bad?: boolean) => void, host?: HTMLElement|null, statusEl?: HTMLElement|null, kind?: 'fan'|'pump' }} o
+   * kind 'fan' draws the airside panels only, 'pump' the waterside panels only; unset draws both.
    */
   function mount(o) {
     const d = g.NfftDom;
     const OM = g.NfftOpModel;
     const MATH = g.NfftOpMath;
-    const host = document.getElementById('opointPanels');
-    const statusEl = document.getElementById('opointStatus');
+    const host = o.host !== undefined ? o.host : document.getElementById('opointPanels');
+    const statusEl = o.statusEl !== undefined ? o.statusEl : document.getElementById('opointStatus');
     /** @type {any} */
     let resolved = null;
     /** @type {Record<string, any>} */
@@ -337,15 +338,17 @@
       if (!host || !resolved) return;
       const water = section('Waterside: chilled and hot water pumps', 'pump curve, system curve and operating point; loop members and live valve positions come from the model', resolved.pumps, 'No pumps in the model (equipment with the pump marker).');
       const air = section('Airside: air handler supply fans', 'fan curve, duct system curve and operating point; VAV damper positions downstream', resolved.fans, 'No air handlers in the model (equipment with the ahu marker).');
-      d.fill(host, water.wrap, air.wrap);
+      const shown = o.kind === 'fan' ? [air] : o.kind === 'pump' ? [water] : [water, air];
+      d.fill(host, ...shown.map((x) => x.wrap));
       // Charts need laid-out hosts, so draw after they are in the page.
-      for (const b of [...water.built, ...air.built]) {
+      for (const b of shown.flatMap((x) => x.built)) {
         if (!d.chart(b.chartHost, b.option)) b.chartHost.textContent = 'ECharts is not loaded; the readouts below still show the operating point.';
       }
       if (statusEl) {
-        const miss = [...resolved.pumps, ...resolved.fans].filter((/** @type {any} */ e) => e.missing.length).length;
+        const mine = o.kind === 'fan' ? resolved.fans : o.kind === 'pump' ? resolved.pumps : [...resolved.pumps, ...resolved.fans];
+        const miss = mine.filter((/** @type {any} */ e) => e.missing.length).length;
         d.fill(statusEl,
-          d.el('span', { class: 'pill', text: `${resolved.pumps.length} pump${resolved.pumps.length === 1 ? '' : 's'} · ${resolved.fans.length} air handler${resolved.fans.length === 1 ? '' : 's'}` }),
+          d.el('span', { class: 'pill', text: o.kind === 'fan' ? `${resolved.fans.length} air handler${resolved.fans.length === 1 ? '' : 's'}` : o.kind === 'pump' ? `${resolved.pumps.length} pump${resolved.pumps.length === 1 ? '' : 's'}` : `${resolved.pumps.length} pump${resolved.pumps.length === 1 ? '' : 's'} · ${resolved.fans.length} air handler${resolved.fans.length === 1 ? '' : 's'}` }),
           d.el('span', { class: miss ? 'pill op-warn' : 'pill ok', text: miss ? `${miss} with missing data` : 'all points found' }),
           d.el('span', { class: bundle ? 'pill ok' : 'pill', text: bundle ? `design values ${bundle.label}` : 'no design file: nameplate or generic' }),
           d.el('span', { class: 'hint', text: `SI units (L/s, kPa, Pa, kW); imperial in parentheses. ${o.demo ? 'Demo fixtures.' : 'Live NF values, read only.'}` }));

@@ -2,8 +2,8 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const sim = require('../hooks/lib/sim.js');
-const opoint = require('../hooks/lib/sim_opoint.js');
+const sim = require('../hooks/lib/sim/sim.js');
+const opoint = require('../hooks/lib/sim/sim_opoint.js');
 
 const cat = sim.catalog();
 const near = (a, b, tol) => assert.ok(Math.abs(a - b) <= tol, `${a} vs ${b}`);

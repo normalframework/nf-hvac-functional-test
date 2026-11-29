@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { getRole, listRoles, isKnownRole, roleAllowsWrite, valueInClamp } = require('../hooks/lib/roles');
+const { getRole, listRoles, isKnownRole, roleAllowsWrite, valueInClamp } = require('../hooks/lib/nf/roles');
 
 /**
  * @param {string} id
@@ -16,7 +16,7 @@ function must(id) {
 
 test('registry covers the design role tables', () => {
   const roles = listRoles();
-  assert.equal(roles.length, 29);
+  assert.equal(roles.length, 29 + 14); // Open-FDD functional roles plus the waterside roles (model/water_roles.js)
   const ids = new Set(roles.map((role) => role.id));
   assert.equal(ids.size, roles.length);
   for (const role of roles) {
@@ -24,7 +24,7 @@ test('registry covers the design role tables', () => {
     assert.equal(isKnownRole(role.id), true);
     assert.ok(['read', 'write', 'readwrite'].includes(role.direction));
     const kinds = Array.isArray(role.equipment) ? role.equipment : [role.equipment];
-    assert.ok(kinds.every((kind) => kind === 'ahu' || kind === 'vav'));
+    assert.ok(kinds.every((kind) => kind === 'ahu' || kind === 'vav' || kind === 'plant'));
     assert.ok(role.unit.length > 0);
   }
   assert.equal(isKnownRole('supply_fan_speed'), false);

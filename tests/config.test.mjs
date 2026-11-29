@@ -8,11 +8,11 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { validateSiteConfig, loadSiteConfig } = require('../hooks/lib/config');
-const { semanticIssues } = require('../hooks/lib/config/semantic');
-const { liveWritesAllowed } = require('../hooks/lib/config/gates');
-const { isOnAllowList, writableAllowList } = require('../hooks/lib/config/allowlist');
-const { ConfigError } = require('../hooks/lib/config/errors');
+const { validateSiteConfig, loadSiteConfig } = require('../hooks/lib/nf/config');
+const { semanticIssues } = require('../hooks/lib/nf/config/semantic');
+const { liveWritesAllowed } = require('../hooks/lib/nf/config/gates');
+const { isOnAllowList, writableAllowList } = require('../hooks/lib/nf/config/allowlist');
+const { ConfigError } = require('../hooks/lib/nf/config/errors');
 const { minimalInput, point, uuid } = require('./fixtures/helpers');
 
 /**

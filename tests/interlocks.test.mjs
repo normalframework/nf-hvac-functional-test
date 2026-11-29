@@ -3,9 +3,9 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { applyDefaults } = require('../hooks/lib/config/defaults');
-const { evaluateInterlocks } = require('../hooks/lib/interlocks');
-const { economizerEligible, assessPriority } = require('../hooks/lib/capability');
+const { applyDefaults } = require('../hooks/lib/nf/config/defaults');
+const { evaluateInterlocks } = require('../hooks/lib/hvac/sequence/interlocks');
+const { economizerEligible, assessPriority } = require('../hooks/lib/hvac/sequence/capability');
 
 const config = applyDefaults({ version: 1, limits: { max_sample_age_s: 30 } });
 const memory = { outOfBandSince: null, staleStrikes: 0 };

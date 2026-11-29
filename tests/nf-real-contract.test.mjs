@@ -353,7 +353,7 @@ test('real NF has a bacnet/writeproperty route; it is recorded as existing and d
 
 // ---- Priority arrays and command writes, recorded from a real NF reading a bench BACnet controller ----
 
-const { unwrapSlot, slotMatches, parsePriorityArray } = require('../hooks/lib/writers/verify');
+const { unwrapSlot, slotMatches, parsePriorityArray } = require('../hooks/lib/nf/writers/verify');
 const { DeviceObject } = require('./fixtures/fake/device');
 
 const BACNET_POINT = {

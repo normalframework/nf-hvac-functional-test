@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const Model = require('../static/oppoint-model.js');
 const vocab = require('../static/roles-223p.js');
 const bind = require('../static/haystack-bind.js');
-const sim = require('../hooks/lib/sim.js');
+const sim = require('../hooks/lib/sim/sim.js');
 const deps = { vocab, bind };
 
 let n = 0;

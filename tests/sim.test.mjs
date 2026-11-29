@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const Sim = require('../hooks/lib/sim');
+const Sim = require('../hooks/lib/sim/sim');
 const onTick = require('../hooks/sim');
 
 function listing(objects) {

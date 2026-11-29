@@ -8,8 +8,8 @@ const path = require('node:path');
 const http = require('node:http');
 const { createFake } = require('./fixtures/fake/server');
 const { NfClient } = require('../hooks/lib/nf/client');
-const { adminAction, createSession, tick, bindRelease } = require('../hooks/lib/admin');
-const { readStatus, abortRequest, readAbort } = require('../hooks/lib/status_page');
+const { adminAction, createSession, tick, bindRelease } = require('../hooks/lib/nf/admin');
+const { readStatus, abortRequest, readAbort } = require('../hooks/lib/nf/status_page');
 const onTick = require('../hooks/tick');
 const onRequest = require('../hooks/admin');
 
@@ -116,7 +116,7 @@ test('admin actions validate, discover, start, abort, and acknowledge', async ()
 
 test('the operator page has the safety elements, no inline code, and serves', async () => {
   const html = fs.readFileSync('static/index.html', 'utf8');
-  for (const id of ['modeBadge', 'modeText', 'stateLabel', 'rings', 'abortBtn', 'unknownBanner', 'attentionBox', 'retryBtn', 'ackBtn', 'commands', 'armDialog', 'armAck', 'armPhrase', 'armConfirm', 'weekGrid', 'airpath', 'devices', 'historyTable']) {
+  for (const id of ['modeBadge', 'modeText', 'stateLabel', 'rings', 'abortBtn', 'unknownBanner', 'attentionBox', 'retryBtn', 'ackBtn', 'commands', 'armDialog', 'armAck', 'armPhrase', 'armConfirm', 'simDash', 'seqView', 'airPanels', 'waterPanels', 'ruleBuilder', 'historyTable']) {
     assert.match(html, new RegExp(`id="${id}"`), id);
   }
   assert.match(html, /STATUS UNKNOWN/);

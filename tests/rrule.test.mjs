@@ -110,3 +110,19 @@ test('invalid rules are refused with field names', () => {
   assert.equal(R.validTimezone(''), false);
   assert.equal(R.formatUtc(Date.parse('2026-11-26T18:00:00Z')), '2026-11-26 18:00 UTC');
 });
+
+test('monthly rules can be limited to chosen months', () => {
+  const rule = { kind: 'monthly_nth', nth: 1, weekday: 1, months: [3, 9], hour: 6, minute: 30, tz: 'America/Chicago', start_date: '2026-01-01' };
+  const checked = R.normalizeRule(rule);
+  assert.ok(checked.ok);
+  const out = R.toRrule(rule);
+  assert.match(out.rrule, /FREQ=MONTHLY;BYDAY=1TU;BYMONTH=3,9;BYHOUR=6;BYMINUTE=30/);
+  assert.deepEqual(R.parseRrule(out.text).months, [3, 9]);
+  const runs = R.nextRuns(rule, Date.parse('2026-04-01T00:00:00Z'), 3).map((ms) => new Date(ms).toISOString().slice(0, 10));
+  assert.deepEqual(runs, ['2026-09-01', '2027-03-02', '2027-09-07']);
+  assert.match(R.describe(rule), /First Tuesday in Mar, Sep at 06:30/);
+  const last = { kind: 'monthly_last', weekday: 1, months: [12], hour: 6, minute: 0, tz: 'UTC', start_date: '2026-01-01' };
+  assert.equal(new Date(R.nextRuns(last, Date.parse('2026-01-01T00:00:00Z'), 1)[0]).toISOString().slice(0, 10), '2026-12-29');
+  assert.equal(R.normalizeRule({ ...rule, months: [13] }).ok, false);
+  assert.equal(R.normalizeRule({ ...rule, months: [] }).rule.months, undefined);
+});

@@ -106,7 +106,15 @@
       now: () => Date.now(),
       status: () => admin('status'),
       trigger: (/** @type {string} */ op, /** @type {any} */ payload) => admin('trigger', { ...(payload || {}), op }),
-      planPreview: () => admin('plan_preview'),
+      planPreview: (/** @type {any} */ payload) => admin('plan_preview', payload || {}),
+      target: () => admin('target'),
+      /** One of this app's deployed files as text (the State machine code viewer). Read only. */
+      async appFile(/** @type {string} */ file) {
+        const body = await api(`/api/v1/apps/${encodeURIComponent(appId())}/files/${String(file).replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/')}`);
+        const data = body && typeof body.data === 'string' ? body.data : '';
+        const bin = root.atob(data);
+        return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+      },
       start: (/** @type {any} */ payload) => admin('start', payload || {}),
       abort: (/** @type {any} */ payload) => admin('abort', payload || {}),
       retryRelease: () => admin('retry_release'),

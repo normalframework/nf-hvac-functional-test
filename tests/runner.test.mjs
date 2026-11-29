@@ -10,13 +10,13 @@ const { createFake } = require('./fixtures/fake/server');
 const { DeviceObject } = require('./fixtures/fake/device');
 const { VirtualClock } = require('./fixtures/fake/clock');
 const { NfClient } = require('../hooks/lib/nf/client');
-const { Ledger } = require('../hooks/lib/ledger');
-const { loadHaystackModel } = require('../hooks/lib/model');
-const { buildPlan } = require('../hooks/lib/plan');
-const { applyDefaults } = require('../hooks/lib/config/defaults');
-const { Runner, runnableSteps } = require('../hooks/lib/runner');
-const { next } = require('../hooks/lib/machine');
-const { shadowUuid } = require('../hooks/lib/sampler');
+const { Ledger } = require('../hooks/lib/nf/ledger');
+const { loadHaystackModel } = require('../hooks/lib/nf/model');
+const { buildPlan } = require('../hooks/lib/hvac/airside/plan_airside');
+const { applyDefaults } = require('../hooks/lib/nf/config/defaults');
+const { Runner, runnableSteps } = require('../hooks/lib/hvac/sequence/runner');
+const { next } = require('../hooks/lib/hvac/sequence/machine');
+const { shadowUuid } = require('../hooks/lib/nf/sampler');
 
 const LAYER = 'hpl:bacnet:1';
 
@@ -957,3 +957,21 @@ function mulberry32(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+test('a tick-paced run waits in precheck until the fan has run long enough, then proceeds', async () => {
+  const rig = await world();
+  try {
+    rig.runner.fanOnMs = 5 * 60 * 1000;
+    rig.runner.paced = true;
+    await rig.runner.start('paced');
+    assert.equal(rig.runner.state.phase, 'PRECHECK');
+    for (let i = 0; i < 12 && rig.runner.state.phase === 'PRECHECK'; i += 1) {
+      rig.clock.advance(30 * 1000);
+      await rig.runner.tick();
+    }
+    assert.notEqual(rig.runner.state.phase, 'PRECHECK');
+    assert.notEqual(rig.runner.state.reason, 'fan_not_stable');
+  } finally {
+    await rig.fake.close();
+  }
+});

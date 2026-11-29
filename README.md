@@ -6,17 +6,32 @@ A Normal Framework (NF) app that runs automated HVAC functional tests on air han
 
 ## What it does
 
-1. **AHU functional test.** Puts one AHU through a fixed sequence: baseline, full recirculation (OA damper and both coil valves closed), and optionally 100% outside air when economizer conditions are suitable. Holds each step for an adjustable time.
+1. **AHU functional test.** Puts one AHU through a fixed sequence: baseline, full recirculation (OA damper and both coil valves closed), and optionally 100% outside air when economizer conditions are suitable. Holds each step for an adjustable time. A separate **waterside functional test** on the hot-water plant runs only after a completed airside run, as in test and balance: pump and DP verification, every reheat valve stroked to full flow, and boiler enable (see `docs/SIMULATOR.md`).
 2. **Optional VAV max-cooling-airflow step.** Keeps the AHU in a test state and drives VAV boxes to maximum cooling airflow for an adjustable time (default 30 min), using one of three strategies: toggle a single BAS point, write a per-box flush-mode point, or write each box's airflow setpoint to its cooling maximum. Boxes that cannot be driven are skipped and reported.
 3. **Data capture.** Samples the involved points at a higher rate during the test window into a dedicated NF layer, and writes a run manifest with step timestamps so SQL tools can label the data. Analysis is out of scope.
 4. **Safety.** Dry-run by default, writes at a configurable BACnet priority (default 8), NF command contexts with a short lease and keepalive, a persisted override ledger, interlocks, and release on end, abort, timeout and restart.
 
-5. **Scheduled trigger.** An NF scheduled hook checks a stored recurrence (weekly, nth weekday, last weekday of the month, or one-off) in the site timezone, limited to weekly test windows and skipped on occupancy or holidays from an NF schedule. It is off by default. Dry-run mode rehearses on schedule with no writes. Live runs need an explicit arm step in the page.
-6. **Operator page.** A static page shows the run state machine with countdowns, the schedule editor and weekly grid, the points each step reads and writes on an air path diagram, active NF commands with their expiry, and run history. Open it with `?demo=1` to run it on fixture data with no station.
-7. **Functional test graphic (commissioning view).** A passive flat 2D schematic of each air-handling system the site model contains (SVG, drawn in the browser: boxes in fixed slots, duct and pipe lines, a value badge on every component, long names truncated with a tooltip). It shows live NF values — damper positions, duct static, valves, fan speed, temperatures, airflow — drawn only from the 223P model (N VAV boxes, hydronic plant and pipes when the model has them). Missing components are not invented. A deterministic sim runs only with `?demo=1`. The live graphic has no control sliders; the only input is the hold duration when you start a test.
-8. **Operating point tab.** Pump and fan curve, system curve and operating point for every waterside pump and air handler fan, with a model-driven loop or air path schematic and a fixed-speed against VFD comparison. Charts always render; missing tags are named (`Missing data: pump speed sensor, ...`) and curves without a nameplate are labelled illustrative. See `docs/OPERATING_POINT.md`.
-8. **What can be tested, and a VAV max-cooling test.** A panel lists each piece of equipment and the tests it supports, including the override strategy each VAV box will use (writable airflow setpoint, boolean flush / max-flow, or enumerated box mode) and what is missing when a box cannot be tested. The first built-in test commands every testable VAV on the selected air handler to its cooling maximum for 15, 30 or 60 minutes, then flags deficiencies (starved box, damper open but low flow, duct static not maintained, fan at 100%). A prominent **Functional test ACTIVE** banner with per-system and site-wide Abort-and-release is shown while a run is in progress. The page can present many air handlers from one plugin install; unmapped VAVs sit in an Unassigned group and are not testable until they have a feed relationship.
-9. **Optional bench simulator.** A `sim` hook can create new local BACnet objects on a bench station so the graphic has fake AHU / VAV / reheat data to display. It is off by default and stays a no-op until `enableSimulator` is true and `simulatorConfirm` is the phrase `CREATE_LOCAL_SIM`. See [docs/SIMULATOR.md](docs/SIMULATOR.md).
+5. **Scheduled trigger.** An NF scheduled hook checks a stored monthly recurrence (first..fourth or last weekday of the month, optionally only in chosen months, at a site-local time) and skips occurrences in occupied hours or on holidays from an NF schedule (read only). It is off by default. Dry-run mode rehearses on schedule with no writes. Live runs need an explicit arm step in the page. The weekly test-window grid widget (`static/week-grid.js`) is kept in the repo but no longer on the page.
+6. **Operator page.** Tabs:
+   - **Simulator** (landing): one live BAS-style schematic of the building drawn entirely from the NF model (air handlers, floors, VAV boxes and plants are whatever the model holds): animated airflow and hot water, live values, zone colours, and the running test step highlighted on the equipment it touches. A source switch shows the simulator's equipment or the live site's, next to the app's test target and the sign-off gate.
+   - **Airside** (test 1 of 2): an animated schematic per air handler drawn from the model (OA and return dampers whose blades stroke to their position, filter, coils, a fan that spins with its speed, supply and return ducts, every VAV box with its damper and airflow bar) with particles moving at the measured airflow, coloured by air temperature; live checks for `ahu.recirc` and `vav.max_cool`; the supply fan curve with its live operating point; and the airside state machine. The 223P model check sits underneath, collapsed.
+   - **Waterside** (test 2 of 2, after the airside test): the hot-water plant the same way (boiler with its flame, pump impeller, supply and return mains, risers and floor headers, every reheat valve and coil with its stem stroking, bypass and DP sensor), particles at the measured water flow, live checks for `hw.pump_dp`, `hw.reheat_max` and `hw.boiler_enable`, the pump curve with its live operating point, and the waterside state machine. See `docs/OPERATING_POINT.md` and `docs/SIMULATOR.md`.
+   - **State machine**: an Airside | Waterside switch; each sequence (`ahu.recirc`, `vav.max_cool`, `hw.*`) as a state diagram with the live state highlighted, what the step writes and the evidence checks, a read-only viewer of the deployed hook source behind each state, and the run details (countdowns, step timeline, active NF commands).
+   - **Schedule** and **Run history**.
+
+   Open it with `?demo=1` to run it on fixture data with no station: the Simulator, Airside and Waterside windows then show the ACME building sim (1 air handler, 36 VAV boxes on 2 floors, 1 hot-water plant) from `static/demo-acme.json`. Add `&frame=N` to hold one frame.
+
+   **Many boxes stay readable.** With more than 8 boxes on an air handler or plant, each floor draws its zone groups (the `zoneGroup` attribute on each box, or "Boxes 1–6" chunks when the model has none) as one node with a box count, roll-up airflow (or valve position), how many boxes are cold/warm or under test, and a chip per box. Click a group to open its boxes, a floor name to open the whole floor, and a box for its detail card (zone temperature and setpoint, airflow against setpoint, damper, reheat, discharge air, max-cool strategy). On a phone the test-window schematics keep a readable size and scroll sideways.
+
+   ![ACME, 36 VAV boxes, airside (light)](docs/screenshots/acme_36_vav_airside_light.gif)
+
+   ![ACME, 36 VAV boxes, airside (dark)](docs/screenshots/acme_36_vav_airside_dark.gif)
+
+   Waterside: [light](docs/screenshots/acme_36_vav_waterside_light.gif) · [dark](docs/screenshots/acme_36_vav_waterside_dark.gif). Captured from the page in `?demo=1` mode (simulated values, no station).
+
+   **Units and theme follow Open-FDD 5.0.22.** The page loads Open-FDD's `units.js`, `theme.js`, `base.css`, `theme-init.js` and the ECharts 5.5.1 ESM build unmodified (pinned in `tests/openfdd-sync.test.mjs`). Values are stored and checked in SI; the header units button switches display only (°C · SI default, °F · IP), and the hooks convert BACnet units with the same Open-FDD table (`vendor/open-fdd/units.js`). The light/dark button is Open-FDD's.
+7. **What can be tested, and a VAV max-cooling test.** Each VAV box gets an override strategy (writable airflow setpoint, boolean flush / max-flow, or enumerated box mode), or is reported with what is missing. The VAV max-cooling test commands every testable box to its cooling maximum, then flags deficiencies (starved box, damper open but low flow, duct static not maintained, fan at 100%). A prominent **Functional test ACTIVE** banner with per-system and site-wide Abort-and-release is shown while a run is in progress.
+8. **Optional bench simulator.** A `sim` hook can create new local BACnet objects on a bench station so the graphic has fake AHU / VAV / reheat data to display. It is off by default and stays a no-op until `enableSimulator` is true and `simulatorConfirm` is the phrase `CREATE_LOCAL_SIM`. See [docs/SIMULATOR.md](docs/SIMULATOR.md).
 
 ### Model source and Open-FDD
 
@@ -46,7 +61,7 @@ A vendor-neutral example (vendor A = writable setpoint, vendor B = boolean flush
 
 ## Development
 
-Requires Node.js 20 or newer (CI runs 20 and 22). Tests use `node:test` (`tests/*.test.mjs`) and do not open network connections. The layout follows the Open-FDD NF app: `hooks/*.js` with `hooks/lib/`, a flat `static/` page with `static/vendor/` (ECharts, Oxigraph 0.5.13, Open-FDD's `model.js` and `paging.js`), `tests/` with `tests/fixtures/`, and `types/`.
+Requires Node.js 20 or newer (CI runs 20 and 22). Tests use `node:test` (`tests/*.test.mjs`) and do not open network connections. The layout follows the Open-FDD NF app: `hooks/*.js` with `hooks/lib/` grouped into `hvac/` (the test algorithms), `nf/` and `sim/` (see [docs/HVAC-ALGORITHMS.md](docs/HVAC-ALGORITHMS.md)), a flat `static/` page with `static/vendor/` (ECharts 5.5.1, Oxigraph 0.5.13, Open-FDD's `units.js`, `theme.js`, `model.js` and `paging.js`), `tests/` with `tests/fixtures/`, and `types/`.
 
 ```bash
 npm ci
@@ -68,6 +83,7 @@ Site policy is validated against `schema/site-config.schema.json`. See `examples
 
 ## Documents
 
+- [docs/HVAC-ALGORITHMS.md](docs/HVAC-ALGORITHMS.md): which files are the HVAC test algorithms (AHU, VAV, waterside) and which are NF glue, simulator or UI.
 - [docs/DESIGN.md](docs/DESIGN.md): sequence, state machine, config schema, data logging, safety, NF integration, test plan.
 - [docs/INSTALL.md](docs/INSTALL.md): install from git, options, and the recommended write guardrail.
 - [docs/OPERATIONS.md](docs/OPERATIONS.md): dry-run rehearsal, lab checklist, and `NEEDS_ATTENTION`.

@@ -9,13 +9,13 @@ const path = require('node:path');
 const { createFake } = require('./fixtures/fake/server');
 const { VirtualClock } = require('./fixtures/fake/clock');
 const { NfClient } = require('../hooks/lib/nf/client');
-const { Ledger } = require('../hooks/lib/ledger');
-const { loadHaystackModel } = require('../hooks/lib/model');
-const { buildPlan } = require('../hooks/lib/plan');
-const { applyDefaults } = require('../hooks/lib/config/defaults');
-const { Runner } = require('../hooks/lib/runner');
-const { createSession } = require('../hooks/lib/admin');
-const { readState } = require('../hooks/lib/persist');
+const { Ledger } = require('../hooks/lib/nf/ledger');
+const { loadHaystackModel } = require('../hooks/lib/nf/model');
+const { buildPlan } = require('../hooks/lib/hvac/airside/plan_airside');
+const { applyDefaults } = require('../hooks/lib/nf/config/defaults');
+const { Runner } = require('../hooks/lib/hvac/sequence/runner');
+const { createSession } = require('../hooks/lib/nf/admin');
+const { readState } = require('../hooks/lib/nf/persist');
 
 const LAYER = 'hpl:bacnet:1';
 

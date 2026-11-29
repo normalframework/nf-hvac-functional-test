@@ -2,8 +2,12 @@
 // Hook validation on the office simulator: runs the EXISTING functional-test sequences through the app's own admin
 // and tick hooks on a LOCAL NF (localhost only), samples the sim every minute, checks the results, checks the
 // Open-FDD app's hooks ran against the same model, and writes an evidence report (JSON, HTML, CSV).
-//   node scripts/sim-validate.mjs [--nf http://localhost:8080] [--tests ahu.recirc,vav.max_cool]
-//        [--hold-recirc 20] [--hold-max-cool 5] [--out evidence] [--signoff]
+//   node scripts/sim-validate.mjs [--nf http://localhost:8080] [--suite airside|waterside]
+//        [--tests ahu.recirc,vav.max_cool] [--hold-recirc 20] [--hold-max-cool 5] [--hold-water 10]
+//        [--out evidence] [--signoff]
+// Airside (ahu.recirc, vav.max_cool) and waterside (hw.pump_dp, hw.reheat_max, hw.boiler_enable) are separate
+// functional tests with separate reports, airside first, as in test and balance. The app refuses a waterside start
+// until an airside run completed.
 // Writes only through the app's own hooks, which bind only objects the sim hook created (names nfft-sim.*).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,14 +16,14 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
-const sim = require('../hooks/lib/sim.js');
-const simConfig = require('../hooks/lib/sim_site_config.js');
-const { validateSiteConfig } = require('../hooks/lib/config');
-const { modelFromBindings } = require('../hooks/lib/runtime.js');
-const { buildPlan } = require('../hooks/lib/plan.js');
-const { runnableSteps } = require('../hooks/lib/runner.js');
-const { planHash } = require('../hooks/lib/signoff.js');
-const E = require('../static/evidence.js');
+const sim = require('../hooks/lib/sim/sim.js');
+const simConfig = require('../hooks/lib/sim/sim_site_config.js');
+const { validateSiteConfig } = require('../hooks/lib/nf/config');
+const { modelFromBindings } = require('../hooks/lib/nf/runtime.js');
+const { buildPlan } = require('../hooks/lib/hvac/airside/plan_airside.js');
+const { runnableSteps } = require('../hooks/lib/hvac/sequence/runner.js');
+const { planHash } = require('../hooks/lib/nf/signoff.js');
+const E = require('../hooks/lib/hvac/checks/evidence.js');
 const { renderHtml } = require('./evidence-html.cjs');
 
 const APP = 'nf-hvac-functional-test';
@@ -33,8 +37,11 @@ if (!['localhost', '127.0.0.1', '::1', '[::1]'].includes(host)) {
   console.error(`refusing ${host}: this harness runs against a local NF with the simulator only`);
   process.exit(2);
 }
-const TESTS = String(args.tests || 'ahu.recirc,vav.max_cool').split(',').map((s) => s.trim()).filter(Boolean);
-const HOLD = { 'ahu.recirc': Number(args['hold-recirc'] || 20), 'vav.max_cool': Number(args['hold-max-cool'] || 5) };
+const SUITE = String(args.suite || (String(args.tests || '').startsWith('hw.') ? 'waterside' : 'airside'));
+const SUITES = { airside: 'ahu.recirc,vav.max_cool', waterside: 'hw.pump_dp,hw.reheat_max,hw.boiler_enable' };
+const TESTS = String(args.tests || SUITES[SUITE] || SUITES.airside).split(',').map((s) => s.trim()).filter(Boolean);
+const HW = Number(args['hold-water'] || 10);
+const HOLD = { 'ahu.recirc': Number(args['hold-recirc'] || 20), 'vav.max_cool': Number(args['hold-max-cool'] || 5), 'hw.pump_dp': HW, 'hw.reheat_max': HW, 'hw.boiler_enable': HW };
 const OUT = path.resolve(args.out || path.join(here, '..', 'evidence'));
 const SAMPLE_MS = Number(args['sample-s'] || 60) * 1000;
 const TERMINAL = new Set(['COMPLETE', 'ABORTED', 'FAILED', 'IDLE']);
@@ -98,8 +105,33 @@ function keyMap(config) {
   return byUuid;
 }
 
+/**
+ * The sim device's points as NF imported them (hpl:bacnet:1, device object name nfft-sim-device), in the listing
+ * shape the site-config builder reads, with each point's latest polled value. Empty when the device is not imported.
+ */
+async function deviceListing() {
+  const objects = [];
+  for (let off = 0; off < 2000; off += 500) {
+    const page = await api('/api/v1/point/query', { layer: 'hpl:bacnet:1', page_size: 500, page_offset: off, structured_query: { field: { property: 'device_prop_object_name', text: sim.SIM_DEVICE_NAME } } });
+    for (const p of page.points || []) {
+      if (!p.attrs || p.attrs.device_prop_object_name !== sim.SIM_DEVICE_NAME) continue;
+      const lv = p.latestValue || {};
+      const val = ['double', 'real', 'float', 'unsigned', 'signed', 'enumerated'].map((k) => lv[k]).find((x) => x !== undefined);
+      objects.push({
+        uuid: p.uuid, objectId: { objectType: p.attrs.type, instance: Number(p.attrs.instance) },
+        props: [{ property: 'PROP_OBJECT_NAME', value: { characterString: p.name } }, ...(val === undefined ? [] : [{ property: 'PROP_PRESENT_VALUE', value: { real: Number(val) } }])],
+      });
+    }
+    if (!page.points || page.points.length < 500) break;
+  }
+  return { objects };
+}
+
+let BACKEND = 'local';
+const listingNow = () => (BACKEND === 'device' ? deviceListing() : api('/api/v1/bacnet/local'));
+
 async function sample(keys, extraByName) {
-  const listing = await api('/api/v1/bacnet/local');
+  const listing = await listingNow();
   const v = {};
   for (const o of listing.objects || []) {
     const k = keys.get(o.uuid) || extraByName[nameOf(o)];
@@ -158,17 +190,23 @@ async function openFddEvidence(since) {
 }
 
 async function runSequence(testId, config, keys, extra) {
-  const plan = buildPlan(modelFromBindings(config), { ...config, plan: { ...config.plan, steps: [{ step_id: testId, enabled: true, hold_minutes: HOLD[testId], settle_minutes: 5 }, { step_id: 'recovery', enabled: true, hold_minutes: 1, settle_minutes: 0 }] } });
+  const settle = 5;
+  const plan = buildPlan(modelFromBindings(config), { ...config, plan: { ...config.plan, steps: [{ step_id: testId, enabled: true, hold_minutes: HOLD[testId], settle_minutes: settle }, { step_id: 'recovery', enabled: true, hold_minutes: 1, settle_minutes: 0 }] } });
   const steps = plan.ready ? runnableSteps(plan, config) : [];
   const step = steps.find((s) => s.step_id === testId);
   const planned = plan.steps.find((s) => s.step_id === testId);
   const boxesPlanned = testId === 'vav.max_cool'
     ? (planned && planned.per_box ? planned.per_box : (step ? step.boxes : [])).map((b) => ({ id: b.equipment_id, strategy: b.strategy || 'unsupported', reason: b.reason, ok: Boolean(b.strategy) }))
-    : [];
+    : testId === 'hw.reheat_max'
+      ? ((planned && planned.boxes) || []).map((b) => ({ id: b.equipment_id, strategy: b.strategy, reason: b.reason }))
+      : [];
   await waitIdle(30 * 60000);
+  // The start reply and the next few status reads can still show the previous run's terminal state; remember its id.
+  const beforeId = (await admin('status')).run_id || '';
   const started = Date.now();
   log(`start ${testId} hold ${HOLD[testId]} min`);
   const startReply = await admin('start', { test_id: testId, hold_minutes: HOLD[testId], live: true, confirm_live: true });
+  if (!startReply.ok && startReply.code === 'airside_first') throw new Error('start refused: run the airside suite first (test and balance order)');
   if (!startReply.ok) throw new Error(`start refused: ${startReply.code}`);
   const samples = [];
   const phases = [];
@@ -189,7 +227,10 @@ async function runSequence(testId, config, keys, extra) {
     }
     last = st;
     if (st.state !== 'IDLE' && !TERMINAL.has(st.state)) seenActive = true;
-    if (seenActive && TERMINAL.has(st.state)) break;
+    // Done when this run (not an earlier one) reached a terminal state: it went active, or the run id is ours, or the
+    // tick picked the start up and ended it straight from precheck.
+    const ours = Boolean(st.run_id) && st.run_id !== beforeId;
+    if (TERMINAL.has(st.state) && !st.pending_start && (seenActive || ours || t - started > 3 * 60000)) break;
     if (t > deadline) { log(`${testId}: deadline, aborting`); await admin('abort', {}); break; }
     await sleep(Math.max(1000, SAMPLE_MS - (Date.now() - t)));
   }
@@ -199,15 +240,25 @@ async function runSequence(testId, config, keys, extra) {
   const stepStart = stepPhase ? (stepPhase.step_started_at || stepPhase.t) : started;
   const stepEndP = phases.find((p) => p.t > (stepPhase ? stepPhase.t : started) && (p.step !== 0 || TERMINAL.has(p.phase)));
   const stepEnd = stepEndP ? stepEndP.t : Date.now();
-  const holdFrom = stepStart + 5 * 60000;
+  const holdFrom = stepStart + settle * 60000;
   const rows = E.window(samples, holdFrom, stepEnd);
   const ahu = config.equipment.find((e) => e.type === 'ahu').id;
   let checks;
   let extraOut = {};
   if (testId === 'ahu.recirc') checks = E.recircChecks(rows, ahu);
-  else {
+  else if (testId.startsWith('hw.')) {
+    const plant = config.equipment.find((e) => e.type === 'plant').id;
     const tail = rows.filter((s) => s.t >= stepEnd - 3 * 60000);
-    const mc = E.maxCoolChecks(tail.length ? tail : rows, { ahu, boxes: boxesPlanned, curve: { ...sim.OFFICE_FAN, source: 'illustrative teaching fan sized to the 30 boxes (not an EnergyPlus run)' } });
+    const wc = E.waterChecks(testId, tail.length ? tail : rows, {
+      plant, ahu, boxes: boxesPlanned,
+      curve: { ...sim.OFFICE_PUMP, source: 'illustrative teaching pump sized to the 36 reheat coils (not an EnergyPlus run)' },
+      tol: { dpFrac: config.water_test ? config.water_test.dp_tolerance_frac : 0.1, hwsK: config.water_test ? config.water_test.hws_tolerance_k : 3 },
+    });
+    checks = wc.checks;
+    extraOut = { boxes: wc.boxes, strategies: wc.strategies, operating_point: wc.operating_point };
+  } else {
+    const tail = rows.filter((s) => s.t >= stepEnd - 3 * 60000);
+    const mc = E.maxCoolChecks(tail.length ? tail : rows, { ahu, boxes: boxesPlanned, curve: { ...sim.OFFICE_FAN, source: 'illustrative teaching fan sized to the 36 boxes (not an EnergyPlus run)' } });
     checks = mc.checks;
     extraOut = { boxes: mc.boxes, strategies: mc.strategies, operating_point: mc.operating_point };
   }
@@ -220,14 +271,17 @@ async function runSequence(testId, config, keys, extra) {
   const all = [...hookChecks, ...checks];
   return {
     test_id: testId, run_id: last.run_id || startReply.run_id || '', started_at: new Date(started).toISOString(), ended_at: new Date(Date.now()).toISOString(),
-    hold_minutes: HOLD[testId], settle_minutes: 5, hold_window: { from: new Date(holdFrom).toISOString(), to: new Date(stepEnd).toISOString(), samples: rows.length },
+    hold_minutes: HOLD[testId], settle_minutes: settle, hold_window: { from: new Date(holdFrom).toISOString(), to: new Date(stepEnd).toISOString(), samples: rows.length },
     verdict: E.verdict(all), checks: all, phases, samples, ...extraOut,
   };
 }
 
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
-  const listing = await api('/api/v1/bacnet/local');
+  const dev = await deviceListing().catch(() => ({ objects: [] }));
+  BACKEND = dev.objects.length >= cat.points.length ? 'device' : 'local';
+  const listing = BACKEND === 'device' ? dev : await api('/api/v1/bacnet/local');
+  log(`backend ${BACKEND}: ${listing.objects.length} sim points`);
   const env = await api('/api/v1/platform/env?name=BACNET_PRIORITY').catch(() => ({}));
   const hit = (env.variables || []).find((x) => x && (x.id === 'BACNET_PRIORITY' || x.name === 'BACNET_PRIORITY'));
   const priority = hit ? Number(hit.integer !== undefined ? hit.integer : hit.string) : null;
@@ -241,21 +295,25 @@ async function main() {
   const keys = keyMap(config);
   const ahuId = config.equipment.find((e) => e.type === 'ahu').id;
   const extra = { 'nfft-sim.rtu-1.sf-speed-fb': `${ahuId}:supply_fan_speed_feedback`, 'nfft-sim.rtu-1.sf-speed': `${ahuId}:supply_fan_speed_command`, 'nfft-sim.rtu-1.clg-cap': `${ahuId}:cooling_capacity` };
+  // Box discharge air temperature has no terminal-unit role in nfft's vocabulary; the waterside report reads it by name.
+  for (const e of config.equipment.filter((x) => x.type === 'vav')) extra[`nfft-sim.${e.id.replace(/_/g, '-')}.dat`] = `${e.id}:discharge_air_temperature`;
   const started = Date.now();
   const sequences = [];
   for (const t of TESTS) sequences.push(await runSequence(t, config, keys, extra));
   const openfdd = await openFddEvidence(started);
   const report = {
     schema: E.SCHEMA, generated_at: new Date().toISOString(), target: 'simulation', nf: 'local NF (localhost)',
-    building: 'ACME building (sim mirror of a real two-floor office: 1 rooftop unit, 30 VAV boxes with hot-water reheat, 1 hot-water plant)',
-    sim_step: '1 minute (sim hook runs every minute)', physics: 'illustrative teaching plant (fan law, box capacity, mixing, fan heat); not an EnergyPlus run',
+    suite: SUITE, title: SUITE === 'waterside' ? 'Waterside functional test evidence' : 'Airside functional test evidence',
+    building: 'ACME building (sim mirror of a real two-floor office: 1 rooftop unit, 36 VAV boxes with hot-water reheat, 1 hot-water plant)',
+    backend: BACKEND === 'device' ? 'BACnet/IP sim device (nfft-sim-device) imported and polled by NF; the hooks write NF commands to it' : 'NF local objects',
+    sim_step: '1 minute (the physics steps every minute)', physics: SUITE === 'waterside' ? 'illustrative teaching loop (pump curve, linear reheat valves, differential pressure loop, boiler first-order supply); not an EnergyPlus run' : 'illustrative teaching plant (fan law, box capacity, mixing, fan heat); not an EnergyPlus run',
     plan_hash: planHash(config), run_ids: sequences.map((s) => s.run_id), bound_points: built.bound,
     sequences: sequences.map(({ samples, ...rest }) => ({ ...rest, trend_rows: samples.length })),
     trends: Object.fromEntries(sequences.map((s) => [s.test_id, s.samples])),
     openfdd, verdict: sequences.every((s) => s.verdict === 'pass') ? 'pass' : 'fail',
   };
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const base = path.join(OUT, `evidence-${stamp}`);
+  const base = path.join(OUT, `evidence-${SUITE}-${stamp}`);
   fs.writeFileSync(`${base}.json`, `${JSON.stringify(report, null, 1)}\n`);
   for (const s of sequences) {
     const k = [...new Set(s.samples.flatMap((r) => Object.keys(r.v)))].sort();

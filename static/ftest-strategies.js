@@ -1,3 +1,5 @@
+// GENERATED browser copy of hooks/lib/hvac/vav/strategies.js. Do not edit here: edit the source and run `npm run sync:browser`.
+// The page cannot load from hooks/, so this file is the only reason the code exists twice; a test keeps them identical.
 /**
  * Pluggable per-VAV override strategies. A site chooses a strategy from the bound
  * model (writable roles) or an explicit per-box `vav_override` in the site config.

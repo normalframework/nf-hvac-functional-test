@@ -5,10 +5,14 @@
  * in, display conversion to imperial on request. No DOM. Browser global NfftOverviewModel; CommonJS for tests.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else /** @type {any} */ (root).NfftOverviewModel = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./vendor/open-fdd/units.js'));
+  else /** @type {any} */ (root).NfftOverviewModel = factory(/** @type {any} */ (root).ofddUnits);
+})(typeof self !== 'undefined' ? self : this, function (/** @type {any} */ U) {
   'use strict';
+
+  // Unit factors: Open-FDD's units.js (static/vendor/open-fdd/units.js, v5.0.22), the same table the Open-FDD app
+  // uses. Values are SI inside; imperial is display only.
+  const per = (/** @type {string} */ unit) => U.toSI(1, unit).value;
 
   const markersOf = (/** @type {any} */ t) => String(t || '').split(/[,\s]+/).map((m) => m.trim()).filter(Boolean);
   const has = (/** @type {string[]} */ m, /** @type {string[]} */ need) => need.every((x) => m.includes(x));
@@ -26,15 +30,23 @@
       { key: 'mat', label: 'Mixed air', need: ['mixed', 'air', 'temp', 'sensor'], q: 'temp' },
       { key: 'rat', label: 'Return air', need: ['return', 'air', 'temp', 'sensor'], q: 'temp' },
       { key: 'oaDamper', label: 'OA damper', need: ['outside', 'damper'], q: 'pct', prefer: ['sensor'] },
+      { key: 'raDamper', label: 'RA damper', need: ['return', 'damper'], q: 'pct', prefer: ['sensor'] },
       { key: 'cooling', label: 'Cooling', need: ['cool'], not: ['sp'], q: 'pct', prefer: ['sensor'] },
       { key: 'heating', label: 'Heating', need: ['heat', 'valve'], q: 'pct', prefer: ['sensor'] },
     ],
     plant: [
-      { key: 'hws', label: 'HW supply', need: ['hot', 'water', 'leaving', 'temp'], q: 'temp' },
-      { key: 'hwr', label: 'HW return', need: ['hot', 'water', 'entering', 'temp'], q: 'temp' },
+      { key: 'hws', label: 'HW supply', need: ['hot', 'water', 'leaving', 'temp'], not: ['sp'], q: 'temp' },
+      { key: 'hwsSp', label: 'HW supply setpoint', need: ['hot', 'water', 'leaving', 'temp', 'sp'], q: 'temp' },
+      { key: 'hwr', label: 'HW return', need: ['hot', 'water', 'entering', 'temp'], not: ['sp'], q: 'temp' },
       { key: 'dp', label: 'Loop DP', need: ['water', 'delta', 'pressure', 'sensor'], q: 'kpa' },
-      { key: 'pump', label: 'Pump speed', need: ['pump', 'speed'], q: 'pct' },
-      { key: 'boiler', label: 'Boiler firing', need: ['boiler'], not: ['temp', 'pressure'], q: 'pct' },
+      { key: 'dpSp', label: 'Loop DP setpoint', need: ['water', 'delta', 'pressure', 'sp'], q: 'kpa' },
+      { key: 'flow', label: 'Loop flow', need: ['water', 'flow', 'sensor'], q: 'lps' },
+      { key: 'pump', label: 'Pump speed', need: ['pump', 'speed'], q: 'pct', prefer: ['sensor'] },
+      { key: 'pumpCmd', label: 'Pump command', need: ['pump', 'run', 'cmd'], q: 'bool' },
+      { key: 'pumpStatus', label: 'Pump status', need: ['pump', 'run', 'sensor'], q: 'bool' },
+      { key: 'boiler', label: 'Boiler firing', need: ['boiler'], not: ['temp', 'pressure', 'run', 'enable'], q: 'pct' },
+      { key: 'boilerEn', label: 'Boiler enable', need: ['boiler', 'enable', 'cmd'], q: 'bool' },
+      { key: 'boilerStatus', label: 'Boiler status', need: ['boiler', 'run', 'sensor'], q: 'bool' },
     ],
     vav: [
       { key: 'zat', label: 'Zone', need: ['zone', 'air', 'temp', 'sensor'], q: 'temp' },
@@ -70,11 +82,12 @@
   /** Input values are converted to SI from the point's own unit. */
   function toSI(/** @type {string} */ q, /** @type {number} */ v, /** @type {string} */ unit) {
     const u = String(unit || '').trim();
-    if (q === 'temp' && /°?F$|degF|fahrenheit/i.test(u)) return (v - 32) / 1.8;
-    if (q === 'flow' && /cfm|ft³\/min|ft3\/min/i.test(u)) return v * 0.471947;
-    if (q === 'pa' && /in\s*h|inH2O|inwc/i.test(u)) return v * 249.0889;
-    if (q === 'kpa' && /psi|lbf/i.test(u)) return v * 6.894757;
-    if (q === 'kpa' && /^Pa$/.test(u)) return v / 1000;
+    const si = U.toSI(v, u);
+    if (!si) return v;
+    if (q === 'temp' && si.quantity === 'temperature') return si.value;
+    if ((q === 'flow' || q === 'lps') && si.quantity === 'flow') return si.value;
+    if (q === 'pa' && si.quantity === 'pressure') return si.value;
+    if (q === 'kpa' && si.quantity === 'pressure') return /^kPa$/i.test(u) ? v : si.value / 1000;
     return v;
   }
 
@@ -83,11 +96,12 @@
     if (v === null || v === undefined || !Number.isFinite(v)) return '—';
     const imp = units === 'imperial';
     switch (q) {
-      case 'temp': return imp ? `${(v * 1.8 + 32).toFixed(1)} °F` : `${v.toFixed(1)} °C`;
-      case 'flow': return imp ? `${Math.round(v / 0.471947)} cfm` : `${Math.round(v)} L/s`;
-      case 'pa': return imp ? `${(v / 249.0889).toFixed(2)} in. w.c.` : `${Math.round(v)} Pa`;
-      case 'kpa': return imp ? `${(v / 6.894757).toFixed(1)} psi` : `${v.toFixed(1)} kPa`;
+      case 'temp': return imp ? `${U.fromSI(v, '°C', 'imperial').value.toFixed(1)} °F` : `${v.toFixed(1)} °C`;
+      case 'flow': return imp ? `${Math.round(U.fromSI(v, 'L/s', 'imperial').value)} cfm` : `${Math.round(v)} L/s`;
+      case 'pa': return imp ? `${U.fromSI(v, 'Pa', 'imperial').value.toFixed(2)} in. w.c.` : `${Math.round(v)} Pa`;
+      case 'kpa': return imp ? `${((v * 1000) / per('psi')).toFixed(1)} psi` : `${v.toFixed(1)} kPa`;
       case 'pct': return `${Math.round(v)} %`;
+      case 'lps': return imp ? `${(v / per('gpm')).toFixed(1)} gpm` : `${v.toFixed(2)} L/s`;
       case 'bool': return v >= 0.5 ? 'On' : 'Off';
       default: return String(v);
     }
@@ -123,18 +137,48 @@
     }
     if (kind === 'vav') {
       const sp = points.find((p) => has(p.markers, ['air', 'flow', 'sp']) && !p.markers.includes('max') && !p.markers.includes('min'));
-      if (!sp) missing.push('airflow setpoint');
-      else if (!writable(sp)) missing.push('airflow setpoint is not writable');
+      // Same per-box fallback order as the planner: a writable airflow setpoint, else a writable purge point.
+      const purge = points.find((p) => has(p.markers, ['purge', 'cmd']));
+      const strategy = writable(sp) ? 'airflow_setpoint' : writable(purge) ? 'flush_point' : null;
+      if (!strategy) missing.push(!sp ? 'airflow setpoint' : 'writable airflow setpoint or purge point');
       if (!points.find((p) => has(p.markers, ['air', 'flow', 'sensor']))) missing.push('airflow sensor');
-      return { test: 'VAV max cooling', ok: missing.length === 0, missing };
+      return { test: 'VAV max cooling', ok: missing.length === 0, missing, strategy };
+    }
+    if (kind === 'plant') {
+      for (const [need, label] of /** @type {[string[], string][]} */ ([
+        [['hot', 'water', 'leaving', 'temp', 'sensor'], 'hot-water supply temperature'], [['hot', 'water', 'entering', 'temp', 'sensor'], 'hot-water return temperature'],
+        [['water', 'delta', 'pressure', 'sensor'], 'loop differential pressure'],
+      ])) if (!find(need)) missing.push(label);
+      if (!writable(find(['pump', 'run', 'cmd']))) missing.push('writable pump start command');
+      if (!writable(find(['boiler', 'enable', 'cmd']))) missing.push('writable boiler enable command');
+      return { test: 'Waterside functional test', ok: missing.length === 0, missing };
     }
     return { test: '', ok: false, missing: [] };
   }
 
   /**
+   * Nameplate design values from equipment attributes ("2.5 L/s", "40 gpm", "750 Pa", "140 kPa"), SI. Null when absent.
+   * @param {any} a equipment attrs
+   */
+  function nameplate(a) {
+    const num = (/** @type {any} */ v) => {
+      const m = /^\s*(-?[0-9.]+)\s*(.*)$/.exec(String(v === undefined || v === null ? '' : v));
+      return m && Number.isFinite(Number(m[1])) ? { v: Number(m[1]), u: m[2] } : null;
+    };
+    const f = num(a.designFlow);
+    const h = num(a.designHead);
+    const p = num(a.designPressure);
+    const fSI = f ? U.toSI(f.v, f.u.trim()) : null;
+    const flowLs = f ? (fSI && fSI.quantity === 'flow' ? fSI.value : f.v) : null;
+    const headKpa = h ? toSI('kpa', h.v, h.u) : null;
+    const pressurePa = p ? toSI('pa', p.v, p.u) : null;
+    return flowLs === null && headKpa === null && pressurePa === null ? null : { flowLs, headKpa, pressurePa };
+  }
+
+  /**
    * Group model records into equipment cards.
    * @param {any[]} records model-layer rows (EQUIPMENT and POINT) with latestValue
-   * @param {{ now?: number, staleMs?: number }} [opts]
+   * @param {{ now?: number, staleMs?: number, source?: 'sim'|'live' }} [opts]
    */
   function summarize(records, opts) {
     const now = (opts && opts.now) || Date.now();
@@ -150,7 +194,7 @@
       if (r.pointType === 'SITE') { site = site || a.dis || r.name || ''; continue; }
       if (r.pointType === 'EQUIPMENT' || (m.includes('equip') && !a.equipRef)) {
         const id = a.id || r.name;
-        equips.set(id, { id, label: a.dis || r.name || id, markers: m, kind: kindOf(m), airRef: a.airRef || '', floor: a.floor || '', site: a.siteRef || '' });
+        equips.set(id, { id, label: a.dis || r.name || id, markers: m, kind: kindOf(m), airRef: a.airRef || a.isFedBy || '', floor: a.floor || '', zoneGroup: a.zoneGroup || '', site: a.siteRef || '', sim: String(id).startsWith('nfft-sim-'), design: nameplate(a) });
         continue;
       }
       if (!a.equipRef || m.includes('fdd') || m.includes('fault') || a.application_id === 'open-fdd' || a.type === 'fdd-result') continue;
@@ -174,17 +218,57 @@
         ready: readiness(e.kind, pts),
       };
     // Equipment the model no longer types (retired sim rows, untyped leftovers) only shows while it still reports.
-    }).filter((c) => !c.markers.includes('retired') && (c.kind !== 'other' || (c.points > 0 && !c.stale)));
+    }).filter((c) => !c.markers.includes('retired') && (c.kind !== 'other' || (c.points > 0 && !c.stale)))
+      // Source: 'sim' keeps the simulator's equipment only, 'live' everything else (the real site); unset keeps both.
+      .filter((c) => !(opts && opts.source) || (opts.source === 'sim' ? c.sim : !c.sim));
     cards.sort((a, b) => a.kind.localeCompare(b.kind) || String(a.floor).localeCompare(String(b.floor)) || a.id.localeCompare(b.id, undefined, { numeric: true }));
     const ahus = cards.filter((c) => c.kind === 'ahu');
     const vavs = cards.filter((c) => c.kind === 'vav');
     /** @type {Record<string, any[]>} */
     const floors = {};
     for (const v of vavs) (floors[v.floor || '—'] = floors[v.floor || '—'] || []).push(v);
+    // Boxes per air handler, from each box's airRef (or isFedBy); a box with no known air handler goes to the first.
+    /** @type {Record<string, any[]>} */
+    const servedBy = {};
+    for (const v of vavs) {
+      const ahu = ahus.find((x) => x.id === v.airRef) || ahus[0];
+      const k = ahu ? ahu.id : '';
+      (servedBy[k] = servedBy[k] || []).push(v);
+    }
     return {
-      site, ahus, plants: cards.filter((c) => c.kind === 'plant'), vavs, floors, other: cards.filter((c) => c.kind === 'other'),
-      counts: { equipment: cards.length, vavs: vavs.length, ahus: ahus.length, ready: cards.filter((c) => c.ready.ok).length, notReady: cards.filter((c) => c.ready.test && !c.ready.ok).length },
+      site, ahus, plants: cards.filter((c) => c.kind === 'plant'), vavs, floors, servedBy, other: cards.filter((c) => c.kind === 'other'),
+      counts: { equipment: cards.length, vavs: vavs.length, ahus: ahus.length, plants: cards.filter((c) => c.kind === 'plant').length, testable: cards.filter((c) => c.ready.test).length, ready: cards.filter((c) => c.ready.ok).length, notReady: cards.filter((c) => c.ready.test && !c.ready.ok).length },
     };
+  }
+
+  /** Boxes per terminal group before a floor is drawn as groups instead of one box per slot. */
+  const GROUP_AT = 8;
+
+  /** Display label for a zone group id ("perimeter-north" -> "Perimeter north"). @param {string} key */
+  const groupLabel = (key) => {
+    const t = String(key || '').replace(/[-_]+/g, ' ').trim();
+    return t ? t[0].toUpperCase() + t.slice(1) : '';
+  };
+
+  /**
+   * Terminal groups for the boxes of one floor, from the model: each box's zoneGroup attribute when every box has one,
+   * else runs of `size` boxes in id order ("Boxes 1-6"). Order follows the boxes (already sorted by id).
+   * @param {any[]} list @param {number} [size]
+   * @returns {{ key: string, label: string, boxes: any[] }[]}
+   */
+  function terminalGroups(list, size) {
+    const n = size || 6;
+    const boxes = list || [];
+    /** @type {Map<string, { key: string, label: string, boxes: any[] }>} */
+    const by = new Map();
+    const tagged = boxes.length > 0 && boxes.every((b) => b.zoneGroup);
+    boxes.forEach((b, i) => {
+      const key = tagged ? String(b.zoneGroup) : `boxes-${Math.floor(i / n) + 1}`;
+      const label = tagged ? groupLabel(key) : `Boxes ${Math.floor(i / n) * n + 1}–${Math.min(boxes.length, Math.floor(i / n) * n + n)}`;
+      if (!by.has(key)) by.set(key, { key, label, boxes: [] });
+      /** @type {any} */ (by.get(key)).boxes.push(b);
+    });
+    return [...by.values()];
   }
 
   /** Zone temperature state for colouring: cold / ok / warm, 1 K band. @param {any} card */
@@ -200,5 +284,5 @@
   /** Readings of a card by key. @param {any} card */
   const byKey = (card) => Object.fromEntries((card.readings || []).map((/** @type {any} */ x) => [x.key, x]));
 
-  return { READINGS, summarize, readiness, format, toSI, scalar, zoneState, byKey, markersOf };
+  return { READINGS, summarize, readiness, format, toSI, scalar, zoneState, byKey, markersOf, nameplate, terminalGroups, groupLabel, GROUP_AT };
 });

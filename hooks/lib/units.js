@@ -10,6 +10,7 @@ const CONVERSIONS = {
   K: { si: 'DEG_C', toSi: (value) => value - 273.15, fromSi: (value) => value + 273.15 },
   PA: { si: 'PA', toSi: (value) => value, fromSi: (value) => value },
   Pa: { si: 'PA', toSi: (value) => value, fromSi: (value) => value },
+  kPa: { si: 'PA', toSi: (value) => value * 1000, fromSi: (value) => value / 1000 },
   inH2O: { si: 'PA', toSi: (value) => value * 249.088908333, fromSi: (value) => value / 249.088908333 },
   psi: { si: 'PA', toSi: (value) => value * 6894.757293168, fromSi: (value) => value / 6894.757293168 },
   PERCENT: { si: 'PERCENT', toSi: (value) => value, fromSi: (value) => value },

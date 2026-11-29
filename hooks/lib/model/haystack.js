@@ -52,12 +52,14 @@ function pointTags(point) {
  * An equal-length tie matches nothing and is reported.
  * @param {Set<string>} tags
  * @param {any} map
+ * @param {string | null} [equipType] entries with equip_type bind only on that equipment type
  * @returns {{ entry: any, ambiguous: boolean, roles: string[] }}
  */
-function matchRoleResult(tags, map) {
+function matchRoleResult(tags, map, equipType) {
   /** @type {{ entry: any, score: number }[]} */
   const candidates = [];
   for (const entry of map.roles) {
+    if (entry.equip_type && entry.equip_type !== equipType) continue;
     const need = entry.tags.map((tag) => String(tag).toLowerCase());
     if (!need.every((tag) => tags.has(tag))) continue;
     const forbid = Array.isArray(entry.forbid) ? entry.forbid.map((tag) => String(tag).toLowerCase()) : [];
@@ -69,7 +71,11 @@ function matchRoleResult(tags, map) {
     : candidates;
   if (pool.length === 0) return { entry: null, ambiguous: false, roles: [] };
   const bestScore = Math.max(...pool.map((item) => item.score));
-  const best = pool.filter((item) => item.score === bestScore);
+  let best = pool.filter((item) => item.score === bestScore);
+  // A primary tag set beats a fallback tag set of the same length.
+  if (best.length > 1 && best.some((item) => !item.entry.fallback)) best = best.filter((item) => !item.entry.fallback);
+  // Two tag sets for the same role are one match.
+  if (best.length > 1 && best.every((item) => item.entry.role === best[0].entry.role)) best = [best[0]];
   const roles = best.map((item) => item.entry.role);
   if (best.length > 1) return { entry: null, ambiguous: true, roles };
   return { entry: best[0].entry, ambiguous: false, roles };
@@ -86,20 +92,20 @@ function matchRole(tags, map) {
 /**
  * @param {Set<string>} tags
  * @param {any} map
- * @returns {'ahu' | 'vav' | null}
+ * @returns {'ahu' | 'vav' | 'plant' | null}
  */
 function typeFromTags(tags, map) {
   const table = map.equipment_tags || {};
-  for (const kind of ['ahu', 'vav']) {
+  for (const kind of ['ahu', 'vav', 'plant']) {
     const markers = table[kind] || [];
-    if (markers.some((tag) => tags.has(String(tag).toLowerCase()))) return /** @type {'ahu' | 'vav'} */ (kind);
+    if (markers.some((tag) => tags.has(String(tag).toLowerCase()))) return /** @type {'ahu' | 'vav' | 'plant'} */ (kind);
   }
   return null;
 }
 
 /**
  * @param {any[]} points
- * @returns {'ahu' | 'vav' | null}
+ * @returns {'ahu' | 'vav' | 'plant' | null}
  */
 function typeFromRoles(points) {
   for (const point of points) {
@@ -147,7 +153,7 @@ function loadHaystackModel(input, map) {
     const equipId = point.equipRef || point.equip_id || (point.attrs && point.attrs.equipRef);
     if (!equipId) continue;
     const item = ensure(String(equipId));
-    const matched = matchRoleResult(tags, roleMap);
+    const matched = matchRoleResult(tags, roleMap, item.type);
     if (matched.ambiguous) {
       ambiguous.push({
         uuid: point.uuid || (point.attrs && point.attrs.uuid) || null,
@@ -176,6 +182,7 @@ function loadHaystackModel(input, map) {
       unit: typeof unit === 'string' && unit ? unit : null,
       writable: [...markers].some((marker) => tags.has(marker)),
       tags: [...tags],
+      ...(matched.entry.fallback ? { fallback: true } : {}),
     };
     const ahuRef = point.ahuRef || (point.attrs && typeof point.attrs.ahuRef === 'string' ? point.attrs.ahuRef : null);
     if (typeof ahuRef === 'string') item.ahuRef = ahuRef;

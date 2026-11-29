@@ -72,8 +72,26 @@ function plantPoints(/** @type {string} */ id, /** @type {string} */ label) {
     pt(id, 'hws-t', `${label} hot water supply temperature`, 'hot,water,leaving,temp,sensor', '°C', 60),
     pt(id, 'hwr-t', `${label} hot water return temperature`, 'hot,water,entering,temp,sensor', '°C', 50),
     pt(id, 'dp', `${label} hot water differential pressure`, 'hot,water,delta,pressure,sensor', 'kPa', 40),
-    pt(id, 'pump-speed', `${label} system pump VFD signal`, 'hot,water,pump,vfd,speed,cmd,writable', '%', 55),
-    pt(id, 'blr-fire', `${label} boiler firing rate`, 'hot,water,boiler', '%', 20),
+    pt(id, 'pump-speed', `${label} system pump VFD signal`, 'hot,water,pump,vfd,speed,cmd,writable', '%', 100),
+    pt(id, 'blr-fire', `${label} boiler firing rate`, 'hot,water,boiler,sensor', '%', 20),
+  ];
+}
+
+/**
+ * Plant points the waterside functional test needs that the real plant does not expose (sim only). They come after
+ * every other point so the sim device's existing object instances do not move. The VFD signal above acts as the
+ * pump's speed limit; the sim plays the BAS differential pressure loop and reports the speed it runs at.
+ */
+function plantTestPoints(/** @type {string} */ id, /** @type {string} */ label) {
+  return [
+    pt(id, 'pump-cmd', `${label} system pump start stop command`, 'hot,water,pump,run,cmd,writable', '', true, true),
+    pt(id, 'pump-status', `${label} system pump status`, 'hot,water,pump,run,sensor', '', true, true),
+    pt(id, 'pump-speed-fb', `${label} system pump speed feedback`, 'hot,water,pump,vfd,speed,sensor', '%', 40, true),
+    pt(id, 'dp-sp', `${label} hot water differential pressure setpoint`, 'hot,water,delta,pressure,sp', 'kPa', 40, true),
+    pt(id, 'hw-flow', `${label} hot water flow`, 'hot,water,flow,sensor', 'L/s', 0.6, true),
+    pt(id, 'hws-sp', `${label} hot water supply temperature setpoint`, 'hot,water,leaving,temp,sp', '°C', 60, true),
+    pt(id, 'blr-en-cmd', `${label} boiler enable command`, 'hot,water,boiler,enable,cmd,writable', '', true, true),
+    pt(id, 'blr-status', `${label} boiler status`, 'hot,water,boiler,run,sensor', '', true, true),
   ];
 }
 
@@ -132,12 +150,12 @@ function records(layout) {
   /** @type {any[]} */
   const points = [];
   for (const ahu of L.ahus) {
-    model.push({ name: ahu.id.toUpperCase(), pointType: 'EQUIPMENT', attrs: { id: ahu.id, dis: ahu.id.toUpperCase(), markers: 'equip,ahu,rooftop,vav', siteRef: SITE } });
+    model.push({ name: ahu.id.toUpperCase(), pointType: 'EQUIPMENT', attrs: { id: ahu.id, dis: ahu.id.toUpperCase(), markers: 'equip,ahu,rooftop,vav', siteRef: SITE, designFlow: '10000 L/s', designPressure: '750 Pa' } });
     points.push(...rtuPoints(ahu.id, ahu.id.toUpperCase()));
   }
   for (const plant of L.hw_plants) {
     const label = 'HW plant 1';
-    model.push({ name: label, pointType: 'EQUIPMENT', attrs: { id: plant.id, dis: label, markers: 'equip,hot,water,plant,boiler,pump', siteRef: SITE } });
+    model.push({ name: label, pointType: 'EQUIPMENT', attrs: { id: plant.id, dis: label, markers: 'equip,hot,water,plant,boiler,pump', siteRef: SITE, hwServes: (plant.serves || []).join(','), designFlow: '2.5 L/s', designHead: '140 kPa' } });
     points.push(...plantPoints(plant.id, label));
   }
   L.zones.forEach((/** @type {any} */ z, /** @type {number} */ i) => {
@@ -147,6 +165,7 @@ function records(layout) {
     model.push({ name: label, pointType: 'EQUIPMENT', attrs });
     points.push(...vavPoints(z, i));
   });
+  for (const plant of L.hw_plants) points.push(...plantTestPoints(plant.id, 'HW plant 1'));
   return { note: 'ACME building simulator layout (generic names).', model, points, scenarios: [] };
 }
 

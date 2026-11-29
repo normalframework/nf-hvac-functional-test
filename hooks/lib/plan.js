@@ -3,6 +3,7 @@
 const { applyDefaults } = require('./config/defaults');
 const { evaluateWrite } = require('./model/writable');
 const Strategies = require('../../static/ftest-strategies.js');
+const { buildWaterPlan, isWaterStep } = require('./plan_water');
 
 const REQUIRED_AHU_READS = [
   'discharge_air_temperature',
@@ -247,6 +248,11 @@ function samplePoints(ahu, boxes) {
  */
 function buildPlan(model, configInput) {
   const config = applyDefaults(configInput || { version: 1 });
+  // A plan of waterside steps only is the hot-water test: it runs on the plant, not on an AHU.
+  const enabledIds = config.plan.steps.filter((/** @type {any} */ s) => s.enabled !== false).map((/** @type {any} */ s) => s.step_id);
+  if (enabledIds.some(isWaterStep) && enabledIds.every((/** @type {string} */ id) => isWaterStep(id) || id === 'recovery')) {
+    return buildWaterPlan(model, configInput);
+  }
   const ahu = selectAhu(model, config);
   if (!ahu) {
     return {
@@ -329,6 +335,7 @@ function buildPlan(model, configInput) {
   const vavStep = steps.find((step) => step.step_id === 'vav.max_cool');
   const perBox = vavStep && vavStep.boxes ? vavStep.boxes : [];
   return {
+    kind: 'airside',
     ready: missingReads.length === 0 && anyIncluded,
     reason: missingReads.length > 0 ? `role_unbound:${missingReads[0]}` : null,
     equipment_id: ahu.id,

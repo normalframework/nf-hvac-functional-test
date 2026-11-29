@@ -50,9 +50,38 @@
         "purge_operating_mode_command": "bool"
       },
       "plan": {
+        "kind": "airside",
         "ready": true,
         "reason": null,
         "equipment_id": "ahu_a",
+        "capability": {
+          "ahu": {
+            "strategy": "per_point",
+            "steps": {
+              "ahu.baseline": "included",
+              "ahu.recirc": "included",
+              "ahu.economizer": "included"
+            }
+          },
+          "vav": {
+            "strategy": "flush_point",
+            "boxes_total": 2,
+            "boxes_capable": 2,
+            "boxes_skipped": [],
+            "per_box": [
+              {
+                "equipment_id": "vav_01",
+                "strategy": "flush_point",
+                "reason": null
+              },
+              {
+                "equipment_id": "vav_02",
+                "strategy": "flush_point",
+                "reason": null
+              }
+            ]
+          }
+        },
         "steps": [
           {
             "step_id": "ahu.baseline",

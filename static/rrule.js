@@ -11,6 +11,7 @@
   const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   const ORDINALS = { 1: 'First', 2: 'Second', 3: 'Third', 4: 'Fourth', '-1': 'Last' };
   const KINDS = ['weekly', 'monthly_nth', 'monthly_last', 'once'];
+  const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const DAY_MS = 24 * 3600 * 1000;
 
   /** @type {Map<string, Intl.DateTimeFormat>} */
@@ -194,6 +195,12 @@
         if (!intIn(raw.nth, 1, 4)) errors.push('nth');
         rule.nth = raw.nth;
       }
+      // Optional month filter (1 = January). Absent or empty means every month.
+      if (raw.months !== undefined && raw.months !== null) {
+        const months = Array.isArray(raw.months) ? [...new Set(raw.months)].sort((a, b) => a - b) : null;
+        if (!months || months.some((mo) => !intIn(mo, 1, 12))) errors.push('months');
+        else if (months.length && months.length < 12) rule.months = months;
+      }
     }
     if (kind === 'once') {
       if (!parseDate(raw.date)) errors.push('date');
@@ -236,10 +243,9 @@
     if (rule.kind === 'weekly') {
       const days = rule.weekdays.map((/** @type {number} */ day) => DAY_CODES[day]).join(',');
       body = `FREQ=WEEKLY;INTERVAL=${rule.interval};WKST=MO;BYDAY=${days};${at}`;
-    } else if (rule.kind === 'monthly_nth') {
-      body = `FREQ=MONTHLY;BYDAY=${rule.nth}${DAY_CODES[rule.weekday]};${at}`;
-    } else if (rule.kind === 'monthly_last') {
-      body = `FREQ=MONTHLY;BYDAY=-1${DAY_CODES[rule.weekday]};${at}`;
+    } else if (rule.kind === 'monthly_nth' || rule.kind === 'monthly_last') {
+      const months = rule.months ? `;BYMONTH=${rule.months.join(',')}` : '';
+      body = `FREQ=MONTHLY;BYDAY=${rule.kind === 'monthly_last' ? -1 : rule.nth}${DAY_CODES[rule.weekday]}${months};${at}`;
     } else {
       body = 'FREQ=DAILY;COUNT=1';
     }
@@ -284,6 +290,7 @@
       if (!match) return null;
       const weekday = DAY_CODES.indexOf(match[2]);
       rule = match[1] === '-1' ? { kind: 'monthly_last', weekday } : { kind: 'monthly_nth', nth: Number(match[1]), weekday };
+      if (parts.BYMONTH) rule.months = parts.BYMONTH.split(',').map(Number);
     } else if (parts.FREQ === 'DAILY' && parts.COUNT === '1') {
       rule = { kind: 'once', date };
     }
@@ -317,7 +324,8 @@
     }
     if (rule.kind === 'monthly_nth' || rule.kind === 'monthly_last') {
       const nth = rule.kind === 'monthly_last' ? -1 : rule.nth;
-      return `${ORDINALS[nth]} ${DAY_NAMES[rule.weekday]} of every month ${at}`;
+      const months = rule.months ? `in ${rule.months.map((/** @type {number} */ mo) => MONTH_NAMES[mo - 1]).join(', ')}` : 'of every month';
+      return `${ORDINALS[nth]} ${DAY_NAMES[rule.weekday]} ${months} ${at}`;
     }
     return `Once on ${rule.date} ${at}`;
   }
@@ -381,9 +389,9 @@
     const nth = rule.kind === 'monthly_last' ? -1 : rule.nth;
     let y = from.y;
     let m = from.m;
-    for (let i = 0; i < 60 && out.length < count; i += 1) {
+    for (let i = 0; i < 144 && out.length < count; i += 1) {
       const d = nthWeekday(y, m, rule.weekday, nth);
-      if (d !== null) consider(y, m, d);
+      if (d !== null && (!rule.months || rule.months.includes(m))) consider(y, m, d);
       m += 1;
       if (m > 12) {
         m = 1;
@@ -427,6 +435,7 @@
     DAY_CODES,
     DAY_NAMES,
     KINDS,
+    MONTH_NAMES,
     defaultRule,
     normalizeRule,
     toRrule,

@@ -957,3 +957,21 @@ function mulberry32(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+test('a tick-paced run waits in precheck until the fan has run long enough, then proceeds', async () => {
+  const rig = await world();
+  try {
+    rig.runner.fanOnMs = 5 * 60 * 1000;
+    rig.runner.paced = true;
+    await rig.runner.start('paced');
+    assert.equal(rig.runner.state.phase, 'PRECHECK');
+    for (let i = 0; i < 12 && rig.runner.state.phase === 'PRECHECK'; i += 1) {
+      rig.clock.advance(30 * 1000);
+      await rig.runner.tick();
+    }
+    assert.notEqual(rig.runner.state.phase, 'PRECHECK');
+    assert.notEqual(rig.runner.state.reason, 'fan_not_stable');
+  } finally {
+    await rig.fake.close();
+  }
+});

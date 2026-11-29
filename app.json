@@ -134,6 +134,22 @@
       "defaultValue": {
         "string": ""
       }
+    },
+    {
+      "name": "simulatorBackend",
+      "description": "Where the office simulator's points live. local (default): NF local BACnet objects created by the sim hook. device: a BACnet/IP sim device (sim-device/, object name nfft-sim-device) that NF has scanned and imported; the hook only tags its points and writes the simulation site config, and never creates objects.",
+      "optionType": "TYPE_STRING",
+      "choices": [
+        {
+          "string": "local"
+        },
+        {
+          "string": "device"
+        }
+      ],
+      "defaultValue": {
+        "string": "local"
+      }
     }
   ]
 }

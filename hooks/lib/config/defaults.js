@@ -7,8 +7,14 @@ const V01_STEP_IDS = Object.freeze([
   'ahu.recirc',
   'ahu.economizer',
   'vav.max_cool',
+  'hw.pump_dp',
+  'hw.reheat_max',
+  'hw.boiler_enable',
   'recovery',
 ]);
+
+/** Waterside test steps: run on a hot-water plant, after the airside test (test and balance order). */
+const WATER_STEP_IDS = Object.freeze(['hw.pump_dp', 'hw.reheat_max', 'hw.boiler_enable']);
 
 const CATALOG_STEP_IDS = Object.freeze([
   'ahu.fan_off',
@@ -29,6 +35,9 @@ const STEP_DEFAULTS = {
   'ahu.recirc': { hold_minutes: 20, settle_minutes: 5 },
   'ahu.economizer': { hold_minutes: 20, settle_minutes: 5, conditional: 'econ_window' },
   'vav.max_cool': { enabled: false, hold_minutes: 30, settle_minutes: 5 },
+  'hw.pump_dp': { enabled: false, hold_minutes: 10, settle_minutes: 3 },
+  'hw.reheat_max': { enabled: false, hold_minutes: 15, settle_minutes: 5 },
+  'hw.boiler_enable': { enabled: false, hold_minutes: 10, settle_minutes: 5 },
   recovery: { hold_minutes: 10, settle_minutes: 0 },
   'ahu.fan_off': { enabled: false, hold_minutes: 5, settle_minutes: 1 },
   'ahu.fan_min_speed': { enabled: false, hold_minutes: 5, settle_minutes: 1 },
@@ -98,6 +107,9 @@ function applyDefaults(input) {
   const logging = isPlainObject(input.logging) ? input.logging : {};
   const plan = isPlainObject(input.plan) ? input.plan : {};
   const vav = isPlainObject(input.vav_test) ? input.vav_test : {};
+  const water = isPlainObject(input.water_test) ? input.water_test : {};
+  /** @param {Record<string, any>} o @param {string} k @param {any} d */
+  const pick = (o, k, d) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : d);
   const econ = isPlainObject(plan.econ_window) ? plan.econ_window : {};
   const modeValues = isPlainObject(plan.mode_point_values) ? plan.mode_point_values : {};
   const vavValues = isPlainObject(vav.values) ? vav.values : {};
@@ -133,6 +145,15 @@ function applyDefaults(input) {
       fan_status_loss_abort: Object.prototype.hasOwnProperty.call(interlocks, 'fan_status_loss_abort') ? interlocks.fan_status_loss_abort : true,
       freeze_protection_status_abort: Object.prototype.hasOwnProperty.call(interlocks, 'freeze_protection_status_abort') ? interlocks.freeze_protection_status_abort : true,
       smoke_alarm_status_abort: Object.prototype.hasOwnProperty.call(interlocks, 'smoke_alarm_status_abort') ? interlocks.smoke_alarm_status_abort : true,
+      hot_water_supply_temperature_max_c: pick(interlocks, 'hot_water_supply_temperature_max_c', 90),
+      hot_water_differential_pressure_max_pa: pick(interlocks, 'hot_water_differential_pressure_max_pa', 250000),
+    },
+    water_test: {
+      reheat_valve_pct: pick(water, 'reheat_valve_pct', 100),
+      min_capable_boxes: pick(water, 'min_capable_boxes', 1),
+      dp_tolerance_frac: pick(water, 'dp_tolerance_frac', 0.1),
+      hws_tolerance_k: pick(water, 'hws_tolerance_k', 3),
+      require_airside_first: pick(water, 'require_airside_first', true),
     },
     logging: {
       mode: Object.prototype.hasOwnProperty.call(logging, 'mode') ? logging.mode : 'shadow',
@@ -177,6 +198,7 @@ module.exports = {
   CATALOG_STEP_IDS,
   STEP_IDS,
   AHU_CONDITIONING_STEPS,
+  WATER_STEP_IDS,
   STEP_DEFAULTS,
   applyDefaults,
 };

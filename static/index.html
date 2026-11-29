@@ -25,9 +25,7 @@
 <script defer src="api.js"></script>
 <script defer src="dom.js"></script>
 <script defer src="machine-view.js"></script>
-<script defer src="week-grid.js"></script>
 <script defer src="schedule-view.js"></script>
-<script defer src="airpath.js"></script>
 <script defer src="history-view.js"></script>
 <script defer src="roles-223p.js"></script>
 <script defer src="s223.js"></script>
@@ -47,7 +45,13 @@
 <script defer src="oppoint-model.js"></script>
 <script defer src="oppoint-view.js"></script>
 <script defer src="overview-model.js"></script>
-<script defer src="overview-view.js"></script>
+<script defer src="evidence.js"></script>
+<script defer src="simulator-view.js"></script>
+<script defer src="schem-kit.js"></script>
+<script defer src="flow-anim.js"></script>
+<script defer src="airside-view.js"></script>
+<script defer src="waterside-view.js"></script>
+<script defer src="sequence-view.js"></script>
 <script defer src="nf-schedule-view.js"></script>
 <script defer src="app.js"></script>
 <link rel="stylesheet" href="base.css">
@@ -57,7 +61,7 @@
 <header>
   <div>
     <h1>HVAC functional test</h1>
-    <div class="sub">AHU functional test with an optional VAV max-cooling step · Normal Framework app</div>
+    <div class="sub">Airside then waterside functional tests, as in test and balance · Normal Framework app</div>
   </div>
   <div class="spacer"></div>
   <div id="modeBadge" class="mode-badge unknown" role="status" aria-live="polite"><span class="mode-dot"></span><b id="modeText">STATUS UNKNOWN</b><span id="modeSub" class="mode-sub"></span></div>
@@ -66,22 +70,81 @@
   <button id="themeBtn" class="btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
 </header>
 <nav class="tabs" id="tabs">
-  <button type="button" data-tab="overview" class="on">Overview</button>
+  <button type="button" data-tab="sim" class="on">Simulator</button>
+  <button type="button" data-tab="airside">Airside</button>
+  <button type="button" data-tab="waterside">Waterside</button>
+  <button type="button" data-tab="machine">State machine</button>
   <button type="button" data-tab="schedule">Schedule</button>
-  <button type="button" data-tab="equipment">What the test touches</button>
   <button type="button" data-tab="history">Run history</button>
-  <button type="button" data-tab="graphic">Functional test graphic</button>
-<button type="button" data-tab="opoint">Operating point</button>
 </nav>
 <main>
   <div id="err" role="alert"></div>
   <p id="unknownBanner" class="banner bad-banner" hidden>Status unknown. The page cannot reach the app hooks, so it cannot confirm whether a run or override is active. <a href="?demo=1">Open demo mode</a> to explore the page without a station.</p>
   <div id="testBanner" class="test-banner" hidden></div>
 
-  <section class="tab on" id="tab-overview">
-    <div id="overviewDash"></div>
-    <details class="panel run-details" id="runDetails">
-      <summary><h2>Run details <span class="hint">state machine, step timeline and the NF commands a run holds</span></h2></summary>
+
+
+
+  <section class="tab on" id="tab-sim">
+    <div id="simDash"></div>
+  </section>
+
+  <section class="tab" id="tab-airside">
+    <div id="airView"></div>
+    <div class="panel">
+      <h2>Supply fan operating point <span class="hint">fan curve, duct system curve and the live operating point, from the data model · read only</span>
+        <button class="btn" type="button" id="airRefresh">Re-read model</button>
+      </h2>
+      <div id="airStatus" class="graphic-source"></div>
+    </div>
+    <div id="airPanels" class="op-panels mt"></div>
+    <div id="airMachine" class="mt"></div>
+    <details class="panel legacy" id="airModelCheck">
+      <summary>Model check: 223P graphic, test coverage and every bound point <span class="hint">read only</span></summary>
+      <div id="systemOverview" class="panel system-overview"></div>
+      <div class="panel">
+        <h2>Functional test graphic <span class="hint">passive view of live NF values, drawn from the 223P model · writes only happen if you start a test, through the guarded command path (dry-run by default)</span>
+          <select id="graphicUnit" aria-label="Air-handling system"></select>
+          <button class="btn" type="button" id="graphicRefresh">Re-check model</button>
+        </h2>
+        <p id="graphicIdleNote" class="hint">Passive view of live NF values. Nothing on this tab writes unless you start a test.</p>
+        <div id="graphicSource" class="graphic-source"></div>
+        <div class="graphic-wrap mt6">
+          <div id="graphicStage" class="graphic-stage"></div>
+          <div class="graphic-side">
+            <div class="graphic-legend"><span><i class="lg-amber"></i>overridden by the test</span><span><i class="lg-red"></i>deficiency</span><span><i class="lg-sp"></i>duct static pressure</span><span><i class="lg-hw"></i>hot water</span><span><i class="lg-chw"></i>chilled water</span></div>
+            <div id="graphicTestPanel" class="graphic-test-panel"></div>
+            <div id="graphicRunResult" class="mt6"></div>
+            <div id="graphicDeficiencies" class="graphic-deficiencies mt6"></div>
+          </div>
+        </div>
+      </div>
+      <div class="panel" id="graphicCanTest"></div>
+      <div class="panel">
+        <h2>Points in the model <span class="hint">every NF point this system bound, with its Open-FDD role · read-only</span></h2>
+        <div id="graphicPoints" class="tablewrap"></div>
+      </div>
+    </details>
+  </section>
+
+  <section class="tab" id="tab-waterside">
+    <div id="waterView"></div>
+    <div class="panel">
+      <h2>Pump operating point <span class="hint">pump curve, loop system curve and the live operating point · read only</span>
+        <button class="btn" type="button" id="waterRefresh">Re-read model</button>
+      </h2>
+      <div id="waterStatus" class="graphic-source"></div>
+    </div>
+    <div id="waterPanels" class="op-panels mt"></div>
+    <div id="waterMachine" class="mt"></div>
+  </section>
+
+  <section class="tab" id="tab-machine">
+    <div class="panel sm-suites"><span class="seg flush" id="suiteSeg"><button type="button" data-suite="airside" class="on">1 · Airside</button><button type="button" data-suite="waterside">2 · Waterside</button></span><span class="hint">two separate functional tests with their own sequences and reports; the waterside test refuses to start until an airside run has completed</span></div>
+    <div id="seqView"></div>
+    <div id="seqViewW" hidden></div>
+    <div class="panel run-details" id="runDetails">
+      <h2>Run details <span class="hint">state machine, step timeline and the NF commands a run holds</span></h2>
       <div class="cards mt6" id="overviewCards"></div>
       <div class="panel inner">
         <h2>Run state machine <span class="hint" id="machineHint"></span></h2>
@@ -108,15 +171,13 @@
           <div id="commands"></div>
         </div>
       </div>
-    </details>
+    </div>
   </section>
 
   <section class="tab" id="tab-schedule">
-    <div class="panel nfs-panel" id="nfSchedule"></div>
-    <div class="sched-divider"><b>Functional test windows</b><span class="hint">This app's own schedule: when a functional test may run. It is not the building occupancy schedule above; it reads that schedule to keep tests out of occupied hours and holidays.</span></div>
     <div class="grid57">
       <div class="panel">
-        <h2>When the test runs <span class="hint">NF scheduled hook · recurrence in the site timezone</span></h2>
+        <h2>When the functional test runs <span class="hint">a monthly rule in the site timezone: Nth or last weekday, the months you pick, a start time</span></h2>
         <div id="ruleBuilder"></div>
       </div>
       <div class="panel">
@@ -127,38 +188,11 @@
       </div>
     </div>
     <div class="panel">
-      <h2>Weekly test windows <span class="hint">drag to paint a window, drag edges to resize, drag to move, double-click to delete. Hatched = building occupied (from the NF schedule above). Diamonds = scheduled runs.</span>
-        <span class="seg flush week-nav"><button type="button" id="weekPrev" aria-label="Previous week">◀</button><button type="button" id="weekNow">This week</button><button type="button" id="weekNext" aria-label="Next week">▶</button></span>
-      </h2>
-      <div id="weekGrid" class="week"></div>
-      <div class="legend mt6"><span><i class="lg-window"></i>Test window</span><span><i class="lg-occ"></i>Occupied (NF schedule)</span><span><i class="lg-event"></i>Special event</span><span><i class="lg-run"></i>Scheduled run</span><span><i class="lg-skip"></i>Run that would be skipped</span></div>
-    </div>
-    <div class="panel">
-      <h2>Which systems this schedule covers <span class="hint">one site-wide rule, or per-system overrides. Together = same occurrence, staggered = offset start.</span></h2>
-      <div id="scheduleScope"></div>
-      <div id="scheduleConflicts" class="mt6"></div>
-    </div>
-    <div class="panel">
-      <h2>Occupancy and holiday blackout <span class="hint">NF schedule service, read only</span></h2>
+      <h2>Occupancy blackout <span class="hint">read only from the NF schedule service: a run that falls in occupied hours or on a holiday is skipped</span></h2>
       <div id="blackout"></div>
     </div>
+    <div class="panel nfs-panel" id="nfSchedule"></div>
     <div class="save-bar"><span id="saveState" class="muted">No unsaved changes</span><button class="btn" type="button" id="revertBtn">Revert</button><button class="btn primary" type="button" id="saveBtn">Save schedule</button></div>
-  </section>
-
-  <section class="tab" id="tab-equipment">
-    <div class="panel">
-      <h2>Air path <span class="hint">read-only points in blue, points the test writes in orange. Pick a step to see what it commands.</span>
-        <span class="seg flush" id="stepPick"></span>
-        <button class="btn" type="button" id="playBtn">Play the sequence</button>
-      </h2>
-      <div id="airpath" class="airpath"></div>
-      <div id="stageDetail" class="detail mt6"></div>
-    </div>
-    <div class="panel">
-      <h2>Device by device <span class="hint">roles from the site model (223P-derived names, shared with Open-FDD)</span></h2>
-      <div id="devices" class="objs"></div>
-      <div id="skipped" class="mt6"></div>
-    </div>
   </section>
 
   <section class="tab" id="tab-history">
@@ -170,40 +204,6 @@
     <div class="panel">
       <h2>NF hook runs <span class="hint">trigger and tick hooks, from the NF hook run log</span></h2>
       <div id="hookRuns" class="tablewrap"></div>
-    </div>
-  </section>
-  <section class="tab" id="tab-opoint">
-<div class="panel">
-<h2>Operating point <span class="hint">pump and fan curves against the system curve, from the data model · read only</span>
-<button class="btn" type="button" id="opointRefresh">Re-read model</button>
-</h2>
-<div id="opointStatus" class="graphic-source"></div>
-</div>
-<div id="opointPanels" class="op-panels mt"></div>
-</section>
-<section class="tab" id="tab-graphic">
-    <div id="systemOverview" class="panel system-overview"></div>
-    <div class="panel">
-      <h2>Functional test graphic <span class="hint">passive view of live NF values, drawn from the 223P model · writes only happen if you start a test, through the guarded command path (dry-run by default)</span>
-        <select id="graphicUnit" aria-label="Air-handling system"></select>
-        <button class="btn" type="button" id="graphicRefresh">Re-check model</button>
-      </h2>
-      <p id="graphicIdleNote" class="hint">Passive view of live NF values. Nothing on this tab writes unless you start a test.</p>
-      <div id="graphicSource" class="graphic-source"></div>
-      <div class="graphic-wrap mt6">
-        <div id="graphicStage" class="graphic-stage"></div>
-        <div class="graphic-side">
-          <div class="graphic-legend"><span><i class="lg-amber"></i>overridden by the test</span><span><i class="lg-red"></i>deficiency</span><span><i class="lg-sp"></i>duct static pressure</span><span><i class="lg-hw"></i>hot water</span><span><i class="lg-chw"></i>chilled water</span></div>
-          <div id="graphicTestPanel" class="graphic-test-panel"></div>
-          <div id="graphicRunResult" class="mt6"></div>
-          <div id="graphicDeficiencies" class="graphic-deficiencies mt6"></div>
-        </div>
-      </div>
-    </div>
-    <div class="panel" id="graphicCanTest"></div>
-    <div class="panel">
-      <h2>Points in the model <span class="hint">every NF point this system bound, with its Open-FDD role · read-only</span></h2>
-      <div id="graphicPoints" class="tablewrap"></div>
     </div>
   </section>
 </main>

@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('node:fs');
 const path = require('node:path');
 const { validateSiteConfig } = require('./config');
 const { readState, writeState } = require('./persist');
@@ -59,6 +60,7 @@ function status(session) {
     step_written: state.stepWritten !== false,
     max_total_ms: state.maxTotalMs || 0,
     pending_start: Boolean(saved && saved.pending_start),
+    abort_requested: Boolean(saved && saved.abort_request),
     system_id: (runner && runner.system_id) || (saved && saved.pending_start && saved.pending_start.system_id) || null,
     systems: (saved && saved.systems) || (runner && runner.system_id ? [{ id: runner.system_id, active: true, state: state.phase }] : []),
     steps: steps.map((/** @type {any} */ step) => ({
@@ -119,7 +121,7 @@ function triggerView(session, doc, note) {
  * Query bindings resolve when a run starts and are shown as unbound here.
  * @param {any} session
  */
-function planPreview(session) {
+function planPreview(session, args = {}) {
   const { parseSiteConfig, modelFromBindings } = require('./runtime');
   const { buildPlan } = require('./plan');
   const { runnableSteps } = require('./runner');
@@ -132,7 +134,20 @@ function planPreview(session) {
   if (!parsed) return { ok: false, code: 'site_config', writes: 0 };
   const validated = validateSiteConfig(parsed);
   if (!validated.ok) return { ok: false, code: 'site_config', errors: validated.errors || [], writes: 0 };
-  const config = validated.config;
+  let config = validated.config;
+  if (args && args.test === 'waterside') {
+    const { STEP_DEFAULTS, WATER_STEP_IDS } = require('./config/defaults');
+    config = {
+      ...config,
+      plan: {
+        ...config.plan,
+        steps: [
+          ...WATER_STEP_IDS.map((id) => ({ step_id: id, ...STEP_DEFAULTS[id], enabled: true })),
+          { step_id: 'recovery', enabled: true, hold_minutes: 2, settle_minutes: 0 },
+        ],
+      },
+    };
+  }
   const plan = buildPlan(modelFromBindings(config), config);
   const { getRole } = require('./roles');
   /** @type {Record<string, string>} */
@@ -153,9 +168,11 @@ function planPreview(session) {
     equipment_types: types,
     units,
     plan: {
+      kind: plan.kind || 'airside',
       ready: plan.ready,
       reason: plan.reason,
       equipment_id: plan.equipment_id,
+      capability: plan.capability || null,
       steps: plan.steps.map((/** @type {any} */ step) => ({ step_id: step.step_id, status: step.status, skip_reason: step.skip_reason })),
       sample_points: plan.sample_points.map((/** @type {any} */ p) => ({ equipment_id: p.equipment_id, role: p.role })),
       interlocks: plan.interlocks,
@@ -177,6 +194,37 @@ function configInForce(session) {
   } catch {
     return null;
   }
+}
+
+/**
+ * Test and balance order: a waterside test starts only after an airside run completed on this NF within 14 days,
+ * unless the site config sets water_test.require_airside_first false.
+ * @param {any} session @param {any} args
+ */
+function airsideFirstGate(session, args) {
+  const { isWaterStep } = require('./plan_water');
+  if (!args.test_id || !isWaterStep(String(args.test_id))) return { ok: true };
+  const config = configInForce(session);
+  if (config && config.water_test && config.water_test.require_airside_first === false) return { ok: true };
+  if (!session.root) return { ok: true };
+  const dir = path.join(session.root, 'local', 'runs');
+  const since = nowOf(session) - 14 * 24 * 3600 * 1000;
+  let files = [];
+  try {
+    files = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
+  } catch {
+    files = [];
+  }
+  for (const f of files) {
+    try {
+      const m = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+      const airside = (m.steps || []).some((/** @type {any} */ s) => !s.skipped && /^(ahu|vav)\./.test(String(s.step_id)));
+      if (m.reason === 'complete' && airside && Date.parse(m.ended_at) >= since) return { ok: true, airside_run: m.run_id };
+    } catch {
+      // unreadable manifest: ignore
+    }
+  }
+  return { ok: false, code: 'airside_first' };
 }
 
 /** @param {any} session @param {any} args */
@@ -237,6 +285,8 @@ async function adminAction(session, action, args = {}) {
     if (args.live === true && args.confirm_live !== true) return { ok: false, code: 'confirm_live', writes: 0 };
     const gated = startGate(session, args);
     if (!gated.ok) return { ...gated, writes: 0 };
+    const ordered = airsideFirstGate(session, args);
+    if (!ordered.ok) return { ...ordered, writes: 0 };
     const runId = args.run_id || ulid();
     if (session.root) {
       const saved = readState(session.root);
@@ -251,7 +301,7 @@ async function adminAction(session, action, args = {}) {
         hold_minutes: args.hold_minutes || null,
       };
       writeState(session.root, saved);
-      session.last = { ok: true, state: 'IDLE', pending: true, writes: 0 };
+      session.last = { ok: true, state: 'IDLE', pending: true, run_id: runId, writes: 0 };
       return session.last;
     }
     if (session.runner && runStillHeld(session.runner)) return { ok: false, code: 'run_active' };
@@ -265,7 +315,15 @@ async function adminAction(session, action, args = {}) {
     return session.last;
   }
   if (action === 'abort') {
-    if (session.runner) await session.runner.abort();
+    if (session.runner) {
+      await session.runner.abort();
+    } else {
+      // The run lives in the tick hook's process: leave it a request in the shared state file; the next tick resumes the
+      // runner, aborts and releases every override. A start that is still pending is cancelled the same way.
+      const saved = readState(session.root);
+      const phase = saved.state && saved.state.phase;
+      if (ACTIVE.has(phase) || saved.pending_start) writeState(session.root, { ...saved, abort_request: nowOf(session) });
+    }
     session.last = status(session);
     return session.last;
   }
@@ -295,7 +353,7 @@ async function adminAction(session, action, args = {}) {
     saveTrigger(session, changed.doc);
     return triggerView(session, changed.doc, changed.note);
   }
-  if (action === 'plan_preview') return planPreview(session);
+  if (action === 'plan_preview') return planPreview(session, args);
   if (action === 'retry_release') {
     if (session.runner) await session.runner.retryRelease();
     session.last = status(session);
@@ -361,6 +419,11 @@ async function drive(session) {
       saved.pending_queue = rest;
     }
   }
+  if (saved.abort_request && !session.runner && saved.pending_start && !ACTIVE.has(phase)) {
+    // Abort asked before the run began: drop the start, nothing was written.
+    writeState(session.root, { ...saved, abort_request: null, pending_start: null });
+    return;
+  }
   if (!session.runner && saved.pending_start && session.factory) {
     const runner = await session.factory(saved.pending_start);
     if (!runner) {
@@ -384,6 +447,9 @@ async function drive(session) {
       await releaseForeign(runner, saved.state.runId);
     }
   }
+  if (saved.abort_request && session.runner && typeof session.runner.abort === 'function' && ACTIVE.has(session.runner.state.phase)) {
+    await session.runner.abort();
+  }
   if (session.runner && typeof session.runner.tick === 'function' && ACTIVE.has(session.runner.state.phase)) {
     await session.runner.tick();
   }
@@ -400,8 +466,9 @@ async function drive(session) {
  * @param {any} runner
  */
 function cursorOf(runner) {
-  if (!runner) return { vav_index: 0, next_retry_at: 0, last_extend_at: null };
+  if (!runner) return { vav_index: 0, next_retry_at: 0, last_extend_at: null, fan_on_since: null };
   return {
+    fan_on_since: typeof runner.fanOnSince === 'number' ? runner.fanOnSince : null,
     vav_index: runner.vavIndex || 0,
     next_retry_at: runner.nextRetryAt || 0,
     last_extend_at: runner.lastExtendAt === null || runner.lastExtendAt === undefined ? null : runner.lastExtendAt,
@@ -415,6 +482,7 @@ function cursorOf(runner) {
 function applyCursor(runner, saved) {
   const cursor = saved && saved.cursor;
   if (!cursor) return;
+  if (typeof cursor.fan_on_since === 'number') runner.fanOnSince = cursor.fan_on_since;
   runner.vavIndex = cursor.vav_index || 0;
   runner.nextRetryAt = cursor.next_retry_at || 0;
   runner.lastExtendAt = cursor.last_extend_at === null || cursor.last_extend_at === undefined ? null : cursor.last_extend_at;

@@ -268,6 +268,10 @@ class Runner {
     if (fan && fan.value === true) {
       if (this.fanOnSince === null) this.fanOnSince = this.clock.now();
       if (this.clock.now() - this.fanOnSince < this.fanOnMs) {
+        // A tick-paced run (the NF tick hook) waits in PRECHECK and checks again next tick until the fan has run
+        // fanOnMs, bounded by fanOnMs plus two minutes from the start. A run driven in one call fails at once.
+        const waitedMs = this.clock.now() - (this.state.runStartedAt || this.clock.now());
+        if (this.paced && waitedMs < this.fanOnMs + 2 * 60 * 1000) return null;
         return { type: 'PRECHECK_FAILED', reason: 'fan_not_stable', now: this.clock.now() };
       }
     }

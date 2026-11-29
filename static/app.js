@@ -21,15 +21,16 @@
     /** @type {any} */
     let preview = null;
     /** @type {any} */
+    let waterPreview = null;
+    /** @type {any} */
     let touch = null;
     /** @type {any[]} */
     let commands = [];
     let commandsAt = 0;
-    let tab = params.get('tab') || 'overview';
-    let pickStep = 0;
-    let pickStage = '';
-    /** @type {any} */
-    let playTimer = null;
+    // Old links: overview -> simulator, graphic/opoint -> airside, equipment -> state machine.
+    const LEGACY = { overview: 'sim', graphic: 'airside', opoint: 'airside', equipment: 'machine' };
+    let tab = params.get('tab') || 'sim';
+    tab = /** @type {any} */ (LEGACY)[tab] || tab;
     let lastStepChart = '';
     const tz = () => (triggerView && triggerView.trigger && triggerView.trigger.rule.tz) || 'UTC';
 
@@ -51,7 +52,7 @@
       for (const s of document.querySelectorAll('section.tab')) s.classList.toggle('on', s.id === `tab-${name}`);
       renderTab();
     }
-    for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => showTab(/** @type {HTMLElement} */ (b).dataset.tab || 'overview'));
+    for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => showTab(/** @type {HTMLElement} */ (b).dataset.tab || 'sim'));
 
     // Theme.
     $('themeBtn').addEventListener('click', () => {
@@ -76,11 +77,37 @@
         if (schedule && typeof schedule.setSystems === 'function') schedule.setSystems(list);
       },
     });
-    const opoint = g.NfftOperatingPointView.mount({ api, demo, notify });
+    const airOp = g.NfftOperatingPointView.mount({ api, demo, notify, host: $('airPanels'), statusEl: $('airStatus'), kind: 'fan' });
+    const waterOp = g.NfftOperatingPointView.mount({ api, demo, notify, host: $('waterPanels'), statusEl: $('waterStatus'), kind: 'pump' });
     const nfSchedule = g.NfftNfScheduleView.mount({ api, notify, host: $('nfSchedule') });
     let nfScheduleAt = 0;
-    const overview = g.NfftOverviewView.mount({ api, demo, notify, host: $('overviewDash'), runInfo: () => runInfo() });
-    $('opointRefresh').addEventListener('click', () => opoint.refresh());
+    const simulator = g.NfftSimulatorView.mount({ api, demo, notify, host: $('simDash'), runInfo: () => runInfo(), preview: () => preview });
+    // Airside and Waterside windows read the same model as the Simulator tab (same source switch and units).
+    const feed = { ensure: () => simulator.ensure(), model: () => simulator.model() };
+    const airView = g.NfftAirsideView.mount({ api, host: $('airView'), feed, status: () => (statusOk ? status : null), preview: () => preview, units: () => simulator.units() });
+    const waterView = g.NfftWatersideView.mount({ api, host: $('waterView'), feed, status: () => (statusOk ? status : null), preview: () => waterPreview, units: () => simulator.units() });
+    for (const [View, name, pv] of [[g.NfftAirsideView, 'simAir', () => preview], [g.NfftWatersideView, 'simWater', () => waterPreview]]) {
+      const host = document.createElement('div');
+      host.id = name;
+      simulator.embed(host, View.mount({ api, host, feed, compact: true, status: () => (statusOk ? status : null), preview: pv, units: () => simulator.units() }));
+    }
+    const live = () => (statusOk ? status : null);
+    const sequence = g.NfftSequenceView.mount({ api, demo, host: $('seqView'), status: live, preview: () => preview, suite: 'airside' });
+    const sequenceW = g.NfftSequenceView.mount({ api, demo, host: $('seqViewW'), status: live, preview: () => waterPreview, suite: 'waterside' });
+    const airSeq = g.NfftSequenceView.mount({ api, demo, host: $('airMachine'), status: live, preview: () => preview, suite: 'airside' });
+    const waterSeq = g.NfftSequenceView.mount({ api, demo, host: $('waterMachine'), status: live, preview: () => waterPreview, suite: 'waterside' });
+    let suite = 'airside';
+    for (const b of document.querySelectorAll('#suiteSeg button')) {
+      b.addEventListener('click', () => {
+        suite = /** @type {HTMLElement} */ (b).dataset.suite || 'airside';
+        for (const x of document.querySelectorAll('#suiteSeg button')) x.classList.toggle('on', x === b);
+        $('seqView').hidden = suite !== 'airside';
+        $('seqViewW').hidden = suite !== 'waterside';
+        renderMachine();
+      });
+    }
+    $('airRefresh').addEventListener('click', () => airOp.refresh());
+    $('waterRefresh').addEventListener('click', () => waterOp.refresh());
     schedule = g.NfftScheduleView.mount({
       api,
       notify,
@@ -190,9 +217,13 @@
       };
     }
 
-    let overviewAt = 0;
-    function renderOverview() {
-      if (Date.now() - overviewAt > 5000) { overviewAt = Date.now(); overview.render(); }
+    let simAt = 0;
+    function renderSim() {
+      if (Date.now() - simAt > 5000) { simAt = Date.now(); simulator.render(); }
+    }
+
+    function renderMachine() {
+      if (suite === 'waterside') sequenceW.render(); else sequence.render();
       const view = g.NfftStateView.view(statusOk ? status : { state: 'IDLE' }, {
         now: api.now(),
         nextRunAt: nextRunAt(),
@@ -219,47 +250,6 @@
       }
     }
 
-    function renderEquipment() {
-      if (!touch) {
-        d.fill($('airpath'), d.el('p', { class: 'muted', text: 'Plan preview not available yet.' }));
-        return;
-      }
-      const steps = (preview && preview.steps) || [];
-      if (!pickStep) {
-        const running = active() && status.step_index >= 0 ? status.step_index + 1 : 0;
-        pickStep = running || (steps.findIndex((/** @type {any} */ s) => (s.writes || []).length) + 1) || 1;
-      }
-      if (!pickStage) pickStage = 'outdoor';
-      d.fill($('stepPick'), ...steps.map((/** @type {any} */ s, /** @type {number} */ i) => d.el('button', {
-        type: 'button', class: pickStep === i + 1 ? 'on' : '', text: `${i + 1} ${s.step_id}`,
-        title: `hold ${d.duration(s.hold_ms)}${s.settle_ms ? `, settle ${d.duration(s.settle_ms)}` : ''}, ${(s.writes || []).length} writes`,
-        onclick: () => { stopPlay(); pickStep = i + 1; renderEquipment(); },
-      })));
-      g.NfftAirPath.draw($('airpath'), touch, pickStep, pickStage, (/** @type {string} */ stage) => { pickStage = stage; renderEquipment(); }, preview.units || {});
-      g.NfftAirPath.detail($('stageDetail'), touch, pickStage, preview.units || {});
-      g.NfftAirPath.devices($('devices'), touch, preview.units || {});
-      d.fill($('skipped'), ...(touch.skipped.length ? [d.el('b', { text: 'Skipped steps: ' }), ...touch.skipped.map((/** @type {any} */ s) => d.el('span', { class: 'pill', text: `${s.step_id}: ${s.reason}` }))]
-        : [d.el('span', { class: 'muted', text: `${touch.dry_run ? 'Site config is dry run: steps are planned and logged, nothing is written.' : 'Site config allows live writes when a run is confirmed or armed.'} Priority ${touch.priority}, lease ${touch.lease_s}s.` })]));
-    }
-
-    function stopPlay() {
-      if (playTimer) clearInterval(playTimer);
-      playTimer = null;
-      $('playBtn').textContent = 'Play the sequence';
-    }
-    $('playBtn').addEventListener('click', () => {
-      if (playTimer) { stopPlay(); return; }
-      const n = ((preview && preview.steps) || []).length;
-      if (!n) return;
-      $('playBtn').textContent = 'Stop';
-      pickStep = 1;
-      renderEquipment();
-      playTimer = setInterval(() => {
-        pickStep = pickStep >= n ? 1 : pickStep + 1;
-        renderEquipment();
-      }, 2200);
-    });
-
     async function renderHistory() {
       const runs = demo ? api.history() : [];
       const decisions = triggerView && triggerView.trigger ? triggerView.trigger.history : [];
@@ -274,19 +264,21 @@
 
     function renderTab() {
       renderBadge();
-      if (tab === 'overview') renderOverview();
-      else if (tab === 'equipment') renderEquipment();
+      if (tab === 'sim') renderSim();
+      else if (tab === 'machine') renderMachine();
+      else if (tab === 'airside') airSeq.render();
+      else if (tab === 'waterside') waterSeq.render();
       else if (tab === 'history') renderHistory();
       else if (tab === 'schedule') {
         schedule.refresh();
         if (Date.now() - nfScheduleAt > 30000) { nfScheduleAt = Date.now(); nfSchedule.load(); }
       }
-      if (tab === 'graphic') graphic.activate();
-      else graphic.deactivate();
-      if (tab === 'opoint') opoint.activate();
-      else opoint.deactivate();
-      if (tab === 'overview') overview.activate();
-      else overview.deactivate();
+      // The 223P model check (Oxigraph) only loads when its section is opened.
+      const modelCheck = /** @type {HTMLDetailsElement} */ ($('airModelCheck'));
+      if (tab === 'airside') { airView.activate(); airOp.activate(); if (modelCheck.open) graphic.activate(); else graphic.deactivate(); } else { airView.deactivate(); graphic.deactivate(); airOp.deactivate(); }
+      if (tab === 'waterside') { waterView.activate(); waterOp.activate(); } else { waterView.deactivate(); waterOp.deactivate(); }
+      if (tab === 'sim') simulator.activate();
+      else simulator.deactivate();
     }
 
     let statusDelay = 8000;
@@ -339,6 +331,8 @@
     $('retryBtn').addEventListener('click', () => act(() => api.retryRelease(), 'Release retried.'));
     $('ackBtn').addEventListener('click', () => act(() => api.acknowledge(), 'Acknowledged.'));
 
+    $('airModelCheck').addEventListener('toggle', () => renderTab());
+
     async function boot() {
       showTab(tab);
       await pollStatus();
@@ -354,12 +348,17 @@
       } catch (err) {
         notify(`Plan preview not available: ${/** @type {any} */ (err).message || err}`, true);
       }
+      // The waterside test's own plan (hw.* steps on the plant); a site with no plant just has none.
+      try { waterPreview = await api.planPreview({ test: 'waterside' }); } catch { waterPreview = null; }
       lastStepChart = '';
       renderTab();
       loopStatus();
-      setInterval(() => { if (tab === 'overview') renderOverview(); else renderBadge(); }, 1000);
+      setInterval(() => {
+        if (tab === 'sim') renderSim();
+        else if (tab === 'machine') renderMachine();
+        else { renderBadge(); if (tab === 'airside') airSeq.render(); if (tab === 'waterside') waterSeq.render(); }
+      }, 1000);
       setInterval(() => { if (tab === 'history') renderHistory(); }, 30000);
-      if (params.get('play') === '1' && tab === 'equipment') $('playBtn').click();
       g.NfftGraphicDebug = graphic;
     }
     boot();

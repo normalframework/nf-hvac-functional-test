@@ -71,7 +71,7 @@ function modelFromBindings(config) {
         layer: typed.layer,
         equipRef: item.id,
         unit,
-        tags: roleTags(roleId),
+        tags: roleTags(roleId, typed.bound_by === 'fallback_tags'),
         attrs: {
           equipRef: item.id,
           writable: typed.writable === true && role && roleAllowsWrite(role) ? 'm:' : undefined,
@@ -85,10 +85,12 @@ function modelFromBindings(config) {
 /**
  * Tag set that binds this role and no longer one, taken from the shipped map.
  * @param {string} roleId
+ * @param {boolean} [fallback] the role's fallback tag set
  */
-function roleTags(roleId) {
+function roleTags(roleId, fallback = false) {
   const map = loadHaystackMap();
-  const entry = (map.roles || []).find((item) => item.role === roleId);
+  const entry = (map.roles || []).find((item) => item.role === roleId && Boolean(item.fallback) === fallback)
+    || (map.roles || []).find((item) => item.role === roleId);
   return entry ? entry.tags.slice() : [roleId];
 }
 

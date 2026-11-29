@@ -1,5 +1,7 @@
-// Schedule tab: recurrence builder, trigger mode (disabled / dry run / armed), next runs, weekly test windows,
-// and the NF schedule blackout. Edits stay in a draft until Save. Browser global NfftScheduleView.
+// Schedule tab: when the functional test runs (a monthly rule: Nth or last weekday, chosen months, a time), the
+// trigger mode (disabled / dry run / armed), next runs, and the NF occupancy schedule as a read-only blackout.
+// The weekly test-window grid (week-grid.js) is optional: it mounts only when the page has a #weekGrid element.
+// Edits stay in a draft until Save. Browser global NfftScheduleView.
 (function (root) {
   'use strict';
 
@@ -35,12 +37,15 @@
     let weekOffset = 0;
     /** @type {{ id: string, label: string }[]} */
     let systems = [];
-    const grid = /** @type {any} */ (root).NfftWeekGrid.mount(/** @type {HTMLElement} */ (document.getElementById('weekGrid')), {
+    const gridHost = document.getElementById('weekGrid');
+    const grid = gridHost && /** @type {any} */ (root).NfftWeekGrid ? /** @type {any} */ (root).NfftWeekGrid.mount(gridHost, {
       onChange(/** @type {any} */ windows) {
         draft = { ...draft, windows: T().normalizeWindows(windows) };
         renderAll();
       },
-    });
+    }) : null;
+    // Without the grid there are no test windows: the monthly rule and the occupancy blackout decide.
+    const monthlyOnly = !grid;
 
     const dirty = () => saved && draft && JSON.stringify([saved.rule, saved.windows, saved.blackout, saved.scope, saved.system_ids, saved.stagger_minutes, saved.roster]) !== JSON.stringify([draft.rule, draft.windows, draft.blackout, draft.scope, draft.system_ids, draft.stagger_minutes, draft.roster]);
 
@@ -50,6 +55,7 @@
     function load(view) {
       saved = Tr().normalize(view.trigger);
       draft = JSON.parse(JSON.stringify(saved));
+      if (!grid) draft.windows = T().normalizeWindows([]);
       ctx.onChange(saved, view);
       renderAll();
       loadSchedule();
@@ -84,6 +90,7 @@
      */
     function setRule(patch) {
       const next = { ...draft.rule, ...patch };
+      if (Array.isArray(next.months) && next.months.length === 0) delete next.months;
       const checked = R().normalizeRule(next);
       draft = { ...draft, rule: checked.ok ? checked.rule : next };
       renderAll();
@@ -98,7 +105,8 @@
     function renderBuilder() {
       const rule = draft.rule;
       const checked = R().normalizeRule(rule);
-      const kinds = d.el('div', { class: 'seg flush' }, ...R().KINDS.map((/** @type {string} */ kind) => d.el('button', {
+      const kindList = monthlyOnly ? ['monthly_nth', 'monthly_last', ...(['monthly_nth', 'monthly_last'].includes(rule.kind) ? [] : [rule.kind])] : R().KINDS;
+      const kinds = d.el('div', { class: 'seg flush' }, ...kindList.map((/** @type {string} */ kind) => d.el('button', {
         type: 'button', class: rule.kind === kind ? 'on' : '', text: /** @type {any} */ (KIND_LABELS)[kind],
         onclick: () => {
           /** @type {any} */
@@ -132,6 +140,21 @@
           ' ', weekdaySelect(), ' of the month'));
       }
       if (rule.kind === 'monthly_last') rows.push(d.el('label', { text: 'On the last' }), d.el('div', {}, weekdaySelect(), ' of the month'));
+      if (rule.kind === 'monthly_nth' || rule.kind === 'monthly_last') {
+        const chosen = new Set(rule.months || []);
+        const all = chosen.size === 0;
+        rows.push(d.el('label', { text: 'Months' }), d.el('div', { class: 'daypick monthpick' },
+          d.el('button', { type: 'button', class: `btn${all ? ' on' : ''}`, text: 'Every month', onclick: () => setRule({ months: [] }) }),
+          ...R().MONTH_NAMES.map((/** @type {string} */ name, /** @type {number} */ i) => d.el('button', {
+            type: 'button', class: `btn${chosen.has(i + 1) ? ' on' : ''}`, text: name,
+            onclick: () => {
+              const set = new Set(chosen);
+              if (set.has(i + 1)) set.delete(i + 1);
+              else set.add(i + 1);
+              setRule({ months: [...set].sort((a, b) => a - b) });
+            },
+          }))));
+      }
       if (rule.kind === 'once') rows.push(d.el('label', { text: 'Date' }), d.el('input', { type: 'date', value: rule.date || '', onchange: (/** @type {any} */ e) => setRule({ date: e.target.value }) }));
       rows.push(d.el('label', { text: 'At (site time)' }), d.el('input', {
         type: 'time', step: '900', value: `${String(rule.hour).padStart(2, '0')}:${String(rule.minute).padStart(2, '0')}`,
@@ -169,7 +192,7 @@
           opt('disabled', 'DISABLED', 'The schedule never starts a run.', () => change('disable')),
           opt('dry_run', 'DRY RUN', 'Scheduled rehearsal. Steps, timers and capture run; nothing is written.', () => change('dry_run')),
           opt('armed', 'ARMED', 'Scheduled live run. Needs confirmation.', () => openArm())),
-        d.el('div', { class: 'mode-note', text: `${armedNote} Editing the rule, the windows or the blackout disarms back to dry run.` }));
+        d.el('div', { class: 'mode-note', text: `${armedNote} Editing the rule${monthlyOnly ? '' : ', the windows'} or the blackout disarms back to dry run.` }));
     }
 
     function renderRuns() {
@@ -188,6 +211,7 @@
     }
 
     function renderWeek() {
+      if (!grid) return;
       const { monday, tz } = weekStart();
       const now = Date.now();
       const todayParts = R().localParts(now, tz);
@@ -228,7 +252,7 @@
         renderAll();
         if (patch.schedule_uuid !== undefined) loadSchedule();
       };
-      let status = 'No blackout schedule. Test windows alone decide.';
+      let status = monthlyOnly ? 'No blackout schedule: every occurrence of the rule runs.' : 'No blackout schedule. Test windows alone decide.';
       if (b.schedule_uuid) {
         status = schedule === undefined ? 'Loading schedule...' : schedule === null
           ? 'Could not read this schedule. Runs are skipped until it can be read (fail closed).'
@@ -367,7 +391,7 @@
 
     /** @type {HTMLElement} */ (document.getElementById('saveBtn')).addEventListener('click', () => change('save', {
       rule: draft.rule,
-      windows: draft.windows,
+      windows: grid ? draft.windows : T().normalizeWindows([]),
       blackout: draft.blackout,
       scope: draft.scope,
       system_ids: draft.system_ids,
@@ -379,9 +403,10 @@
       renderAll();
       loadSchedule();
     });
-    /** @type {HTMLElement} */ (document.getElementById('weekPrev')).addEventListener('click', () => { weekOffset -= 1; renderWeek(); });
-    /** @type {HTMLElement} */ (document.getElementById('weekNext')).addEventListener('click', () => { weekOffset += 1; renderWeek(); });
-    /** @type {HTMLElement} */ (document.getElementById('weekNow')).addEventListener('click', () => { weekOffset = 0; renderWeek(); });
+    const onBtn = (/** @type {string} */ id, /** @type {() => void} */ fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
+    onBtn('weekPrev', () => { weekOffset -= 1; renderWeek(); });
+    onBtn('weekNext', () => { weekOffset += 1; renderWeek(); });
+    onBtn('weekNow', () => { weekOffset = 0; renderWeek(); });
 
     loadScheduleList();
     return {

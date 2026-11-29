@@ -165,7 +165,7 @@
         doc = result.doc;
         return later(view(result.note));
       },
-      planPreview: () => later(preview),
+      planPreview: (/** @type {any} */ payload) => later(payload && payload.test === 'waterside' ? (data.waterPreview || { ok: false, code: 'no_plant', kind: 'waterside', steps: [] }) : preview),
       start(/** @type {any} */ _payload) {
         return later({ ok: true, demo: true, state: 'IDLE', pending: false, writes: 0 });
       },

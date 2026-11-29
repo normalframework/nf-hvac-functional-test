@@ -45,6 +45,14 @@ function evaluateInterlocks(config, readings, memory, now) {
   if (wanted('smoke_alarm') && limits.smoke_alarm_status_abort && smoke && asBool(smoke.value) === true) {
     return { trip: 'smoke_alarm', memory: nextMemory };
   }
+  const hws = readings.supply_hot_water_temperature;
+  if (wanted('hw_supply_high') && hws && typeof hws.value === 'number' && hws.value > (limits.hot_water_supply_temperature_max_c ?? 90)) {
+    return { trip: 'hw_supply_high', memory: nextMemory };
+  }
+  const hwDp = readings.hot_water_differential_pressure;
+  if (wanted('hw_dp_high') && hwDp && typeof hwDp.value === 'number' && hwDp.value > (limits.hot_water_differential_pressure_max_pa ?? 250000)) {
+    return { trip: 'hw_dp_high', memory: nextMemory };
+  }
   const zone = readings.zone_air_temperature;
   if (wanted('zone_out_of_band') && zone && typeof zone.value === 'number') {
     const outside = zone.value < limits.zone_air_temperature_min_c || zone.value > limits.zone_air_temperature_max_c;

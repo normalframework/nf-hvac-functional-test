@@ -10,6 +10,10 @@
     ],
     "vav": [
       "vav"
+    ],
+    "plant": [
+      "plant",
+      "boiler"
     ]
   },
   "relationship_tags": [
@@ -339,6 +343,159 @@
         "max",
         "min"
       ]
+    },
+    {
+      "role": "supply_hot_water_temperature",
+      "tags": [
+        "hot",
+        "water",
+        "leaving",
+        "temp",
+        "sensor"
+      ],
+      "forbid": []
+    },
+    {
+      "role": "return_hot_water_temperature",
+      "tags": [
+        "hot",
+        "water",
+        "entering",
+        "temp",
+        "sensor"
+      ],
+      "forbid": []
+    },
+    {
+      "role": "supply_hot_water_temperature_setpoint",
+      "tags": [
+        "hot",
+        "water",
+        "leaving",
+        "temp",
+        "sp"
+      ],
+      "forbid": []
+    },
+    {
+      "role": "hot_water_differential_pressure",
+      "tags": [
+        "hot",
+        "water",
+        "delta",
+        "pressure",
+        "sensor"
+      ],
+      "forbid": []
+    },
+    {
+      "role": "hot_water_differential_pressure_setpoint",
+      "tags": [
+        "hot",
+        "water",
+        "delta",
+        "pressure",
+        "sp"
+      ],
+      "forbid": []
+    },
+    {
+      "role": "hot_water_pump_command",
+      "tags": [
+        "hot",
+        "water",
+        "pump",
+        "run",
+        "cmd"
+      ],
+      "forbid": []
+    },
+    {
+      "role": "pump_operating_status",
+      "tags": [
+        "pump",
+        "run",
+        "sensor"
+      ],
+      "forbid": []
+    },
+    {
+      "role": "hot_water_pump_speed_command",
+      "tags": [
+        "hot",
+        "water",
+        "pump",
+        "speed",
+        "cmd"
+      ],
+      "forbid": []
+    },
+    {
+      "role": "hot_water_pump_speed",
+      "tags": [
+        "hot",
+        "water",
+        "pump",
+        "speed",
+        "sensor"
+      ],
+      "forbid": []
+    },
+    {
+      "role": "hot_water_flow",
+      "tags": [
+        "hot",
+        "water",
+        "flow",
+        "sensor"
+      ],
+      "forbid": []
+    },
+    {
+      "role": "boiler_enable_command",
+      "tags": [
+        "boiler",
+        "enable",
+        "cmd"
+      ],
+      "forbid": []
+    },
+    {
+      "role": "boiler_operating_status",
+      "tags": [
+        "boiler",
+        "run",
+        "sensor"
+      ],
+      "forbid": []
+    },
+    {
+      "role": "boiler_firing_rate",
+      "tags": [
+        "boiler",
+        "sensor"
+      ],
+      "forbid": [
+        "run"
+      ]
+    },
+    {
+      "role": "terminal_unit_heating_valve_position_command",
+      "tags": [
+        "reheat",
+        "cmd"
+      ],
+      "forbid": []
+    },
+    {
+      "role": "terminal_unit_heating_valve_position_command",
+      "tags": [
+        "heat",
+        "cmd"
+      ],
+      "forbid": [],
+      "equip_type": "vav",
+      "fallback": true
     }
   ]
 }

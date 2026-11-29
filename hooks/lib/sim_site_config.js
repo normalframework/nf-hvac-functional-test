@@ -27,6 +27,7 @@ function kindOf(markers) {
   const m = markers.split(',');
   if (m.includes('ahu')) return 'ahu';
   if (m.includes('vav')) return 'vav';
+  if (m.includes('plant') || m.includes('boiler')) return 'plant';
   return null;
 }
 
@@ -56,21 +57,25 @@ function build(cat, listing, opts) {
   }));
   const model = loadHaystackModel({ equipment, points });
   let bound = 0;
-  const items = model.equipment.filter((e) => e.type === 'ahu' || e.type === 'vav').map((e) => {
+  const items = model.equipment.filter((e) => e.type === 'ahu' || e.type === 'vav' || e.type === 'plant').map((e) => {
     /** @type {Record<string, any>} */
     const pts = {};
     for (const [role, b] of Object.entries(e.points)) {
       const typed = /** @type {any} */ (b);
       const r = getRole(role);
       pts[role] = typed.writable && r && roleAllowsWrite(r) ? { uuid: typed.uuid, layer: LAYER, writable: true } : { uuid: typed.uuid, layer: LAYER };
+      if (typed.fallback) pts[role].bound_by = 'fallback_tags';
       bound += 1;
     }
     /** @type {any} */
     const item = { id: configId(e.id), type: e.type, points: pts };
     if (e.type === 'ahu') item.serves = model.equipment.filter((v) => v.type === 'vav' && v.ahuRef === e.id).map((v) => configId(v.id));
+    // One plant on the sim: it serves every box with a reheat valve.
+    if (e.type === 'plant') item.serves = model.equipment.filter((v) => v.type === 'vav' && v.points.terminal_unit_heating_valve_position_command).map((v) => configId(v.id));
     return item;
   });
-  items.sort((a, b) => (a.type === b.type ? a.id.localeCompare(b.id, undefined, { numeric: true }) : a.type === 'ahu' ? -1 : 1));
+  const rank = (/** @type {string} */ t) => (t === 'ahu' ? 0 : t === 'plant' ? 1 : 2);
+  items.sort((a, b) => (a.type === b.type ? a.id.localeCompare(b.id, undefined, { numeric: true }) : rank(a.type) - rank(b.type)));
   const vavs = items.filter((i) => i.type === 'vav').length;
   const config = {
     version: 1,

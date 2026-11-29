@@ -189,6 +189,8 @@ function catalog(rec, opts) {
       if (attrs.feeds) out.feeds = simId(attrs.feeds);
       if (attrs.isFedBy) out.isFedBy = simId(attrs.isFedBy);
       if (attrs.floor) out.floor = String(attrs.floor);
+      const plate = Object.fromEntries(['designFlow', 'designPressure', 'designHead'].filter((k) => attrs[k]).map((k) => [k, attrs[k]]));
+      if (Object.keys(plate).length) /** @type {any} */ (out).extra = plate;
       if (withExtras && /** @type {any} */ (opoint.EQUIPMENT_ATTRS)[attrs.id]) out.extra = /** @type {any} */ (opoint.EQUIPMENT_ATTRS)[attrs.id];
       return out;
     });
@@ -445,6 +447,11 @@ function stepPhysics(values, opts) {
  * sensor = fan pressure - b * Q^2. Replaced by EnergyPlus design values when a design file is loaded in the page.
  */
 const OFFICE_FAN = Object.freeze({ p0: 1000, a: 2.5, b: 3.5, eta: 0.65, minSpeed: 0.25, designFlowM3s: 10.0, designPressurePa: 750 });
+/**
+ * Illustrative hot-water pump sized to the 30 reheat coils: shutoff head h0 (kPa) at full speed, curve droop a and
+ * main piping loss k (kPa per (L/s)^2), branch design differential pressure, bypass flow and the design point.
+ */
+const OFFICE_PUMP = Object.freeze({ h0: 180, a: 6.7, k: 4, branchDpKpa: 40, bypassLs: 0.3, minSpeed: 0.3, designFlowLs: 2.5, designHeadKpa: 140 });
 
 const clamp = (/** @type {number} */ v, /** @type {number} */ lo, /** @type {number} */ hi) => Math.max(lo, Math.min(hi, v));
 const r1 = (/** @type {number} */ v) => Math.round(v * 10) / 10;
@@ -456,7 +463,7 @@ const num = (/** @type {any} */ v, /** @type {number} */ d) => (Number.isFinite(
  * the mixed air temperature; DX and gas commands move the supply air temperature; each box follows its airflow
  * setpoint up to what the duct static can deliver (one box is starved); damper position and zone temperature follow.
  * @param {Record<string, number>} values keyed by sourceId; not mutated
- * @param {{ feeds?: Record<string, string>, starve?: string, fan?: any }} opts
+ * @param {{ feeds?: Record<string, string>, starve?: string, fan?: any, pump?: any }} opts
  */
 function stepOffice(values, opts) {
   const next = { ...values };
@@ -464,6 +471,7 @@ function stepOffice(values, opts) {
   const ahus = Array.from(new Set(Object.keys(next).map((k) => (k.match(/^((?:rtu|ahu)-[0-9]+)\.sf-speed$/) || [])[1]).filter(Boolean)));
   const boxes = Array.from(new Set(Object.keys(next).map((k) => (k.match(/^(vav-[0-9][0-9-]*)\.flow-sp$/) || [])[1]).filter(Boolean)));
   const fan = { ...OFFICE_FAN, ...((opts && opts.fan) || {}) };
+  const pump = { ...OFFICE_PUMP, ...((opts && opts.pump) || {}) };
   /** Airflow a box asks for (L/s): its maximum while a max-cooling or purge override is on, else its setpoint. */
   const demand = (/** @type {string} */ b) => {
     const max = num(next[`${b}.flow-max`], 300);
@@ -540,7 +548,6 @@ function stepOffice(values, opts) {
     next[`${a}.dat`] = r1(dat);
     air[a] = { fanOn, staticPa, dat, flows };
   }
-  let reheatSum = 0;
   for (const b of boxes) {
     const src = air[feedsMap[b] || ahus[0]] || { fanOn: false, staticPa: 0, dat: 14, flows: {} };
     const max = num(next[`${b}.flow-max`], 300);
@@ -551,8 +558,10 @@ function stepOffice(values, opts) {
     const blade = capacity > 0 ? clamp(100 * Math.sqrt(Math.min(1, demand(b) / capacity)), 5, 100) : 100;
     if (`${b}.dmp` in next) next[`${b}.dmp`] = r1(blade);
     const rh = clamp(num(next[`${b}.rh-cmd`], 0), 0, 100);
-    reheatSum += rh;
-    const dat = src.dat + 0.2 * rh;
+    // Reheat needs hot water: scale by how far the plant's supply sits above the air (full at 60 °C).
+    const hws = num(next['hw-plant-1.hws-t'], 60);
+    const water = 'hw-plant-1.hw-flow' in next ? clamp((hws - src.dat) / (60 - 13), 0, 1.2) * (num(next['hw-plant-1.hw-flow'], 1) > 0.1 ? 1 : 0) : 1;
+    const dat = src.dat + 0.2 * rh * water;
     next[`${b}.dat`] = r1(dat);
     const zsp = num(next[`${b}.zat-sp`], 22);
     const zat = num(next[`${b}.zat`], zsp);
@@ -563,15 +572,67 @@ function stepOffice(values, opts) {
   }
   const plants = Array.from(new Set(Object.keys(next).map((k) => (k.match(/^(hw-plant-[0-9]+)\.pump-speed$/) || [])[1]).filter(Boolean)));
   for (const p of plants) {
-    const demand = boxes.length ? reheatSum / boxes.length : 0;
-    const spd = clamp(num(next[`${p}.pump-speed`], 55), 0, 100);
-    next[`${p}.dp`] = r1(70 * (spd / 100) ** 2);
-    next[`${p}.blr-fire`] = r1(clamp(15 + demand * 0.9, 0, 100));
-    next[`${p}.hws-t`] = r1(60);
-    next[`${p}.hwr-t`] = r1(60 - 4 - demand * 0.08);
+    const hyd = hotWater(next, p, boxes, pump);
+    Object.assign(next, hyd.values);
   }
   return next;
 }
+
+/**
+ * Hot-water loop for one plant (the sim plays the BAS): the pump follows a built-in differential pressure loop up to
+ * its VFD signal (which acts as the speed limit), the reheat valves set the loop resistance, the boiler holds the
+ * supply setpoint while it is enabled and the pump proves flow. Valves are linear, flow through each scales with the
+ * square root of the branch differential pressure, so with the pump curve H = h0 s^2 - a Q^2 and the main piping
+ * loss k Q^2 the loop solves in closed form: dp = h0 s^2 / (1 + (a + k) C^2), Q = C sqrt(dp).
+ * @param {Record<string, number>} next
+ * @param {string} p plant id
+ * @param {string[]} boxes
+ * @param {any} pump
+ */
+function hotWater(next, p, boxes, pump) {
+  /** @type {Record<string, number>} */
+  const out = {};
+  const pumpOn = onOff(next[`${p}.pump-cmd`], true);
+  const limit = clamp(num(next[`${p}.pump-speed`], 100), 0, 100) / 100;
+  const dpSp = num(next[`${p}.dp-sp`], 40);
+  // Loop conductance: each box valve (L/s at the branch design dp) plus a small bypass that keeps minimum flow.
+  let c = pump.bypassLs / Math.sqrt(pump.branchDpKpa);
+  let open = 0;
+  for (const b of boxes) {
+    const v = clamp(num(next[`${b}.rh-cmd`], 0), 0, 100) / 100;
+    c += (reheatDesignLs(num(next[`${b}.flow-max`], 300)) * v) / Math.sqrt(pump.branchDpKpa);
+    open += v;
+  }
+  const loss = pump.a + pump.k;
+  const sNeed = clamp(Math.sqrt((dpSp * (1 + loss * c * c)) / pump.h0), pump.minSpeed, 1);
+  const s0 = clamp(num(next[`${p}.pump-speed-fb`], 40) / 100, 0, 1);
+  const s = pumpOn ? clamp(s0 + 0.6 * (Math.min(sNeed, limit) - s0), 0, limit) : 0;
+  const dp = pumpOn ? (pump.h0 * s * s) / (1 + loss * c * c) : 0;
+  const q = pumpOn ? c * Math.sqrt(Math.max(dp, 0)) : 0;
+  out[`${p}.dp`] = r1(dp);
+  if (`${p}.pump-speed-fb` in next) out[`${p}.pump-speed-fb`] = r1(s * 100);
+  if (`${p}.pump-status` in next) out[`${p}.pump-status`] = pumpOn && s > 0.05 ? 1 : 0;
+  if (`${p}.hw-flow` in next) out[`${p}.hw-flow`] = Math.round(q * 100) / 100;
+  // Boiler: fires only when enabled and the pump proves flow, and pulls the supply toward its setpoint.
+  const enabled = onOff(next[`${p}.blr-en-cmd`], true);
+  const firing = enabled && q > 0.1;
+  const sp = num(next[`${p}.hws-sp`], 60);
+  const hws0 = num(next[`${p}.hws-t`], sp);
+  const load = boxes.length ? open / boxes.length : 0;
+  const target = firing ? sp - Math.max(0, load - 0.9) * 10 : 25;
+  const hws = hws0 + (target - hws0) * (firing ? 0.45 : 0.15);
+  out[`${p}.hws-t`] = r1(hws);
+  out[`${p}.hwr-t`] = r1(q > 0.05 ? hws - (2.5 + 9 * load) * Math.min(1, (hws - 20) / 40) : hws - 1);
+  out[`${p}.blr-fire`] = r1(firing ? clamp(12 + 80 * load + (sp - hws0) * 4, 0, 100) : 0);
+  if (`${p}.blr-status` in next) out[`${p}.blr-status`] = firing ? 1 : 0;
+  return { values: out, dp, q, speed: s, c };
+}
+
+/** Reheat coil design water flow (L/s) for a box, from its design maximum airflow (L/s). @param {number} maxLs */
+function reheatDesignLs(maxLs) {
+  return Math.round((0.05 + clamp((maxLs - 180) / 340, 0, 1) * 0.05) * 1000) / 1000;
+}
+
 
 /**
  * Starting values from the catalog initials, then one physics step.
@@ -643,6 +704,7 @@ async function run(sdk, ctx) {
   if (!isArmed(options)) {
     return { ok: true, skipped: 'disabled', created: 0, patched: 0, skipped_objects: 0 };
   }
+  if (String(unwrapOption(options.simulatorBackend) || 'local').trim() === 'device') return runDevice(http, options, ctx);
   if (!http || typeof http.get !== 'function') {
     return { ok: false, code: 'no_http' };
   }
@@ -756,6 +818,56 @@ async function run(sdk, ctx) {
     skipped_objects: planned.skip.length,
     points: cat.points.length,
   };
+}
+
+/** Object name of the BACnet sim device (sim-device/device.py). */
+const SIM_DEVICE_NAME = 'nfft-sim-device';
+
+/**
+ * Device backend: the sim objects live on a BACnet/IP sim device (sim-device/) that runs the same physics; NF has
+ * scanned and imported it, so the points are ordinary hpl:bacnet:1 points that NF's command service can write.
+ * This hook then only tags those points in the model layer and writes the simulation site config bound to them.
+ * It creates nothing, patches nothing and touches no point outside that one device.
+ * @param {any} http @param {any} options @param {any} ctx
+ */
+async function runDevice(http, options, ctx) {
+  /** @type {any[]} */
+  const found = [];
+  for (let offset = 0; offset < 2000; offset += 500) {
+    const body = unwrap(await http.post('/api/v1/point/query', {
+      layer: 'hpl:bacnet:1', page_size: 500, page_offset: offset,
+      structured_query: { field: { property: 'device_prop_object_name', text: SIM_DEVICE_NAME } },
+    }));
+    const pts = (body && body.points) || [];
+    found.push(...pts.filter((/** @type {any} */ p) => p.attrs && p.attrs.device_prop_object_name === SIM_DEVICE_NAME));
+    if (pts.length < 500) break;
+  }
+  const cat = catalog(undefined, { layout: 'office' });
+  const listing = { objects: found.filter((p) => String(p.name || '').startsWith(NAME_PREFIX)).map((p) => ({ uuid: p.uuid, objectId: { objectType: p.attrs.type || 'OBJECT_ANALOG_VALUE', instance: Number(p.attrs.instance) }, props: [{ property: 'PROP_OBJECT_NAME', value: { characterString: p.name } }] })) };
+  const missing = cat.points.filter((p) => !listing.objects.some((o) => o.props[0].value.characterString === p.name)).length;
+  if (!listing.objects.length) return { ok: true, skipped: 'no_sim_device', backend: 'device', created: 0, patched: 0 };
+  const tags = tagPayload(cat, listing, { create: [], patch: cat.points.map((p) => ({ name: p.name })) }, []).filter((t) => isModelRecord(t) || listing.objects.some((o) => o.uuid === t.uuid));
+  await http.post('/api/v1/point/points', { points: tags });
+  /** @type {{ bound: number, equipment: number } | null} */
+  let siteConfig = null;
+  if (ctx && typeof ctx.stateRoot === 'string' && missing === 0) {
+    /** @type {number | null} */
+    let priority = null;
+    try {
+      const env = unwrap(await http.get('/api/v1/platform/env?name=BACNET_PRIORITY'));
+      const hit = ((env && env.variables) || []).find((/** @type {any} */ x) => x && (x.id === 'BACNET_PRIORITY' || x.name === 'BACNET_PRIORITY'));
+      const n = hit ? Number(hit.integer !== undefined ? hit.integer : hit.string) : NaN;
+      if (Number.isInteger(n)) priority = n;
+    } catch {
+      /* older NF: the default priority 12 */
+    }
+    const built = simSiteConfig.build(cat, listing, { priority });
+    if (built) {
+      simSiteConfig.save(ctx.stateRoot, built.config);
+      siteConfig = { bound: built.bound, equipment: built.config.equipment.length };
+    }
+  }
+  return { ok: true, backend: 'device', created: 0, patched: 0, tagged: tags.length, missing, points: cat.points.length, layout: 'office', site_config: siteConfig };
 }
 
 /**
@@ -874,6 +986,11 @@ module.exports = {
   stepOffice,
   OFFICE_CREATE_BATCH,
   OFFICE_FAN,
+  OFFICE_PUMP,
+  hotWater,
+  reheatDesignLs,
+  SIM_DEVICE_NAME,
+  runDevice,
   OFFICE_PATCH_BATCH,
   assertNoUuid,
   tagPayload,

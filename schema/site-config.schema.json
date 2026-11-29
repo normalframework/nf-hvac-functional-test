@@ -21,6 +21,7 @@
     "logging": { "$ref": "#/$defs/logging" },
     "plan": { "$ref": "#/$defs/plan" },
     "vav_test": { "$ref": "#/$defs/vav_test" },
+    "water_test": { "$ref": "#/$defs/water_test" },
     "equipment": {
       "type": "array",
       "minItems": 1,
@@ -84,7 +85,9 @@
         "zone_air_temperature_max_c": { "type": "number", "minimum": 0, "maximum": 50 },
         "fan_status_loss_abort": { "type": "boolean" },
         "freeze_protection_status_abort": { "type": "boolean" },
-        "smoke_alarm_status_abort": { "type": "boolean" }
+        "smoke_alarm_status_abort": { "type": "boolean" },
+        "hot_water_supply_temperature_max_c": { "type": "number", "minimum": 20, "maximum": 120 },
+        "hot_water_differential_pressure_max_pa": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000000 }
       }
     },
     "logging": {
@@ -135,6 +138,9 @@
             "ahu.recirc",
             "ahu.economizer",
             "vav.max_cool",
+            "hw.pump_dp",
+            "hw.reheat_max",
+            "hw.boiler_enable",
             "recovery",
             "ahu.fan_off",
             "ahu.fan_min_speed",
@@ -162,6 +168,17 @@
         "ahu.valve_stroke": { "type": "integer", "minimum": 0, "maximum": 65535 },
         "ahu.startup_static": { "type": "integer", "minimum": 0, "maximum": 65535 },
         "ahu.economizer_mech": { "type": "integer", "minimum": 0, "maximum": 65535 }
+      }
+    },
+    "water_test": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reheat_valve_pct": { "type": "number", "minimum": 10, "maximum": 100 },
+        "min_capable_boxes": { "type": "integer", "minimum": 1, "maximum": 400 },
+        "dp_tolerance_frac": { "type": "number", "exclusiveMinimum": 0, "maximum": 0.5 },
+        "hws_tolerance_k": { "type": "number", "exclusiveMinimum": 0, "maximum": 20 },
+        "require_airside_first": { "type": "boolean" }
       }
     },
     "vav_test": {
@@ -200,7 +217,7 @@
       "required": ["id", "type", "points"],
       "properties": {
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
-        "type": { "enum": ["ahu", "vav"] },
+        "type": { "enum": ["ahu", "vav", "plant"] },
         "points": {
           "type": "object",
           "maxProperties": 64,
@@ -248,6 +265,7 @@
         },
         "layer": { "type": "string", "pattern": "^hpl:bacnet:[A-Za-z0-9_.:-]{1,64}$" },
         "writable": { "type": "boolean" },
+        "bound_by": { "enum": ["tags", "fallback_tags"], "description": "How discovery bound the role: its primary Haystack tag set or a fallback tag set (reported per box)." },
         "query": { "$ref": "#/$defs/query" }
       }
     },

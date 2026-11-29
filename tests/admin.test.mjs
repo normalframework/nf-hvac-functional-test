@@ -116,7 +116,7 @@ test('admin actions validate, discover, start, abort, and acknowledge', async ()
 
 test('the operator page has the safety elements, no inline code, and serves', async () => {
   const html = fs.readFileSync('static/index.html', 'utf8');
-  for (const id of ['modeBadge', 'modeText', 'stateLabel', 'rings', 'abortBtn', 'unknownBanner', 'attentionBox', 'retryBtn', 'ackBtn', 'commands', 'armDialog', 'armAck', 'armPhrase', 'armConfirm', 'weekGrid', 'airpath', 'devices', 'historyTable']) {
+  for (const id of ['modeBadge', 'modeText', 'stateLabel', 'rings', 'abortBtn', 'unknownBanner', 'attentionBox', 'retryBtn', 'ackBtn', 'commands', 'armDialog', 'armAck', 'armPhrase', 'armConfirm', 'simDash', 'seqView', 'airPanels', 'waterPanels', 'ruleBuilder', 'historyTable']) {
     assert.match(html, new RegExp(`id="${id}"`), id);
   }
   assert.match(html, /STATUS UNKNOWN/);

@@ -206,12 +206,15 @@ class NfClient {
     const data = point && point.hpldata;
     if (!data || !data.deviceAddress || !data.property || !data.property.objectId) return null;
     const device = data.deviceAddress;
-    if (!device.mac || !(Number(device.portId) > 0)) return null;
+    // Port 0 is NF's first BACnet interface; protobuf JSON may also omit a zero port. A negative or non-integer port
+    // has no route, so the read fails closed.
+    const port = device.portId === undefined || device.portId === null || device.portId === '' ? 0 : Number(device.portId);
+    if (!device.mac || !Number.isInteger(port) || port < 0) return null;
     return {
       mac: device.mac,
       net: Number(device.net) || 0,
       adr: device.adr || '',
-      portId: Number(device.portId),
+      portId: port,
       objectType: data.property.objectId.objectType,
       instance: Number(data.property.objectId.instance),
       hasPriorityArray: data.hasPriorityArray === true,

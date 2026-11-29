@@ -139,8 +139,8 @@ function semanticIssues(config) {
       checkAhuRoles(item, i, errors);
     }
     if (item.serves) {
-      if (item.type !== 'ahu') {
-        errors.push(issue('serves', `equipment.${i}.serves`, 'only ahu equipment may list serves'));
+      if (item.type !== 'ahu' && item.type !== 'plant') {
+        errors.push(issue('serves', `equipment.${i}.serves`, 'only ahu or plant equipment may list serves'));
       } else {
         for (const target of item.serves) {
           const found = byId.get(target);

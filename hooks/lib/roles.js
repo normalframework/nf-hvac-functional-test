@@ -5,7 +5,7 @@ const { functionalRoles } = require('./model/vocabulary');
 /**
  * @typedef {'read' | 'write' | 'readwrite'} Direction
  * @typedef {'yes' | 'no' | 'per_strategy' | 'mode_point' | 'bas_toggle' | 'recommended'} Requirement
- * @typedef {'ahu' | 'vav'} EquipmentType
+ * @typedef {'ahu' | 'vav' | 'plant'} EquipmentType
  * @typedef {{ min: number, max: number }} NumericClamp
  * @typedef {object} RoleDef
  * @property {string} id

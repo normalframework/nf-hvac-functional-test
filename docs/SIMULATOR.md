@@ -66,7 +66,7 @@ two-floor office site's NF model. ACME is a public placeholder name; no real nam
 | Hot-water plant `hw-plant-1` | 1 | one boiler, one VFD pump |
 | Single-duct VAV with hot-water reheat | 30 | 17 on floor 1, 13 on floor 2; two controller families tag reheat differently, as on the real site |
 
-The layout is `hooks/lib/sim_layout_office.json`; points are built by `hooks/lib/sim_office.js` (302 objects,
+The layout is `hooks/lib/sim_layout_office.json`; points are built by `hooks/lib/sim_office.js` (310 objects,
 names `nfft-sim.<equip>.<point>`). Points the functional tests need but the real site does not have (fan status and
 speed feedback, damper feedback, modulating cooling/heating valve commands, writable airflow setpoints on vendor-a
 boxes, box maximum airflow, purge points on five vendor-b boxes) carry `nfftSimOnly: "true"` and are marked "sim"
@@ -81,8 +81,8 @@ reports, not an EnergyPlus run. `simulatorFaults: starved_box` turns on the far-
 
 **Open-FDD roles.** Every point also gets `roleRef`, the Open-FDD role id (catalog pinned in
 `vendor/roles/openfdd-roles.json`, Open-FDD 5.0.22) matched from the same Haystack tags Open-FDD binds on
-(`hooks/lib/openfdd_roles.js`). 267 of 302 points bind to a 223P-grounded role, 4 to Open-FDD extension roles
-(223P has no class yet). Gaps: supply fan speed feedback, cooling capacity, heating stage command, HW pump speed
+(`hooks/lib/openfdd_roles.js`). 278 of 310 points carry an Open-FDD role (a few through Open-FDD extension roles where
+223P has no class yet). Gaps: supply fan speed feedback, cooling capacity, heating stage command, HW pump speed
 command and boiler firing rate have no Open-FDD role; vendor-a reheat (`heat,cmd`) only matches the catch-all; the HW
 differential pressure would bind as `hot_water_reset_request_count` (no hot-water pressure role in the catalog yet).
 
@@ -109,8 +109,72 @@ static within ±10% (min 25 Pa) of setpoint, fan speed below 95%, summed box air
 at 90% of its maximum; plus hook checks (completed, wrote, released, no attention) and the Open-FDD app's hook runs
 and FDD rows on the same model.
 
-**Known limit (NF 3.x):** NF local BACnet objects live on the `hpl:bacnet:local` layer, which has no HPL driver, so
-`/api/v2/command` cannot command them (`layer has no hpl driver`). The `nf_command` writer therefore cannot drive the
-simulator directly yet; the run fails safe in precheck or on the first read (`comm_loss`) with no write. Next step:
-expose the sim objects through a BACnet device NF scans (a virtual device or a small BACnet sim device on the local
-Docker network), so they appear as `hpl:bacnet:1` points and the unchanged writer reaches them.
+## Waterside functional test (test 2 of 2)
+
+Airside first, then waterside, as in test and balance. The waterside test is its own sequence set, plan, state
+machine and evidence report, run on the plant (equipment type `plant`):
+
+| Step | Writes | Checks |
+|---|---|---|
+| `hw.pump_dp` | pump command on | pump status proves on, loop DP on setpoint (±10 %, min 2 kPa), pump speed < 95 %, flow proven |
+| `hw.reheat_max` | pump on, every capable box's reheat valve to 100 % | DP and headroom as above, loop flow 85–110 % of the pump's design flow, each tested box's discharge air ≥ 5 K above the AHU supply air, HWS > HWR |
+| `hw.boiler_enable` | pump on, boiler enable on | boiler status follows the enable, boiler fires, HWS on setpoint (± 3 K), HWS > HWR |
+
+- The plan (`hooks/lib/plan_water.js`) is chosen when the enabled steps are only `hw.*` (admin `plan_preview`
+  with `{ test: "waterside" }` previews it). Interlocks: HWS above `hot_water_supply_temperature_max_c` (90 °C),
+  DP above `hot_water_differential_pressure_max_pa`, zone out of band, stale data, override conflict.
+- **Airside first:** `start` of a waterside test is refused with `airside_first` unless a completed run with a
+  non-skipped `ahu.*` or `vav.*` step ended in the last 14 days (`water_test.require_airside_first: false` turns
+  that off).
+- Waterside roles (pump command, status and speed, HW flow, DP and setpoint, HWS setpoint, boiler enable, status
+  and firing rate, VAV reheat valve) are an nfft extension in `hooks/lib/model/water_roles.js`; the vendored Open-FDD
+  role file is unchanged. One controller family tags reheat `heat,cmd`; those boxes bind through fallback tags
+  (`bound_by: fallback_tags`) and the report says so per box.
+- The ACME building adds eight sim-only plant points after every other point (device instances 303–310, so nothing
+  already scanned moves): pump command, status and speed feedback, DP setpoint, HW flow, HWS setpoint, boiler enable
+  and status. The plant equipment carries its pump nameplate (`designFlow`, `designHead`), and the RTU its fan
+  nameplate, which the page and the reports use for the design point.
+- **Physics:** a closed-form loop (`dp = h0 s² / (1 + (a + k) C²)`, C the summed valve conductance plus bypass) with
+  a built-in DP loop that sets pump speed, the boiler firing to hold HWS when enabled and flow is proven, and box
+  reheat scaled by hot-water availability.
+- `node scripts/sim-validate.mjs --suite waterside [--hold-water 10]` writes `evidence/evidence-waterside-<time>.*`
+  with DP, pump speed and flow, HW temperature and boiler trends, the pump operating point on its curve, and a
+  per-box reheat table. `--suite airside` (the default) is the airside report.
+
+**Why a sim device:** NF local BACnet objects live on the `hpl:bacnet:local` layer, which has no HPL driver, so
+`/api/v2/command` cannot command them (`layer has no hpl driver`). The office simulator therefore also ships as a
+small BACnet/IP device (below); NF scans it like any controller and the unchanged `nf_command` writer reaches it.
+
+## BACnet/IP sim device (`sim-device/`)
+
+`sim-device/` is a BACpypes3 container that serves the same 310 office points as real BACnet objects, with the same
+names (`nfft-sim.*`), and runs the same physics (`hooks/lib/sim.js`, through `sim-device/step.js`) every 60 s.
+
+- Points the plan may write (OA damper, valves, VAV airflow setpoints, purge commands, ...) are **commandable**
+  analog / binary values with a 16-slot priority array and a relinquish default; NF commands land in the priority
+  array and the physics reads the effective value. Relinquishing restores the default.
+- Sensors are plain analog / binary values the physics updates each step.
+- It never sends Who-Is or any broadcast, and only answers on its own address.
+
+Run it on the Docker network the NF container uses, with its own device instance and a fixed address:
+
+```bash
+docker build -t nfft-sim-device -f sim-device/Dockerfile .
+docker run -d --name nfft-sim-device --restart unless-stopped --network <nf-network> --ip <free-address> \
+  nfft-sim-device --name nfft-sim-device --instance 3990001 --address <free-address>/<prefix>
+```
+
+Add it to NF with a **unicast object scan of that one device only** (no network sweep, no broadcast), with import and
+polling on: `POST /api/v1/bacnet/scan` with
+`{"object":{"target":{"mac":"<base64 of IPv4 + port>","deviceId":3990001}},"autoImport":true,"autoPoll":"60s"}`.
+The points appear on `hpl:bacnet:1`. Then set the app option `simulatorBackend` to `device`: the sim hook stops
+creating local objects, tags the device's points in the model layer (by object name, only points of the device named
+`nfft-sim-device`) and writes the simulation site config bound to them. Delete any old `nfft-sim.*` local objects
+and retire their model rows so roles are not bound twice.
+
+Fixes found on the first device run, now in the hooks:
+
+- A tick-paced run waits in precheck (up to the 5 min fan-proof time plus 2 min) instead of failing `fan_not_stable`
+  at once; each tick hook was a fresh process, so the fan could never be seen running long enough.
+- Port 0 is NF's first BACnet interface: priority-array reads no longer refuse `portId` 0 (they failed `comm_loss`).
+- `sim-validate.mjs` samples the device's polled values, and detects the end of its own run by run id.

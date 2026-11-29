@@ -26,15 +26,23 @@
       { key: 'mat', label: 'Mixed air', need: ['mixed', 'air', 'temp', 'sensor'], q: 'temp' },
       { key: 'rat', label: 'Return air', need: ['return', 'air', 'temp', 'sensor'], q: 'temp' },
       { key: 'oaDamper', label: 'OA damper', need: ['outside', 'damper'], q: 'pct', prefer: ['sensor'] },
+      { key: 'raDamper', label: 'RA damper', need: ['return', 'damper'], q: 'pct', prefer: ['sensor'] },
       { key: 'cooling', label: 'Cooling', need: ['cool'], not: ['sp'], q: 'pct', prefer: ['sensor'] },
       { key: 'heating', label: 'Heating', need: ['heat', 'valve'], q: 'pct', prefer: ['sensor'] },
     ],
     plant: [
-      { key: 'hws', label: 'HW supply', need: ['hot', 'water', 'leaving', 'temp'], q: 'temp' },
-      { key: 'hwr', label: 'HW return', need: ['hot', 'water', 'entering', 'temp'], q: 'temp' },
+      { key: 'hws', label: 'HW supply', need: ['hot', 'water', 'leaving', 'temp'], not: ['sp'], q: 'temp' },
+      { key: 'hwsSp', label: 'HW supply setpoint', need: ['hot', 'water', 'leaving', 'temp', 'sp'], q: 'temp' },
+      { key: 'hwr', label: 'HW return', need: ['hot', 'water', 'entering', 'temp'], not: ['sp'], q: 'temp' },
       { key: 'dp', label: 'Loop DP', need: ['water', 'delta', 'pressure', 'sensor'], q: 'kpa' },
-      { key: 'pump', label: 'Pump speed', need: ['pump', 'speed'], q: 'pct' },
-      { key: 'boiler', label: 'Boiler firing', need: ['boiler'], not: ['temp', 'pressure'], q: 'pct' },
+      { key: 'dpSp', label: 'Loop DP setpoint', need: ['water', 'delta', 'pressure', 'sp'], q: 'kpa' },
+      { key: 'flow', label: 'Loop flow', need: ['water', 'flow', 'sensor'], q: 'lps' },
+      { key: 'pump', label: 'Pump speed', need: ['pump', 'speed'], q: 'pct', prefer: ['sensor'] },
+      { key: 'pumpCmd', label: 'Pump command', need: ['pump', 'run', 'cmd'], q: 'bool' },
+      { key: 'pumpStatus', label: 'Pump status', need: ['pump', 'run', 'sensor'], q: 'bool' },
+      { key: 'boiler', label: 'Boiler firing', need: ['boiler'], not: ['temp', 'pressure', 'run', 'enable'], q: 'pct' },
+      { key: 'boilerEn', label: 'Boiler enable', need: ['boiler', 'enable', 'cmd'], q: 'bool' },
+      { key: 'boilerStatus', label: 'Boiler status', need: ['boiler', 'run', 'sensor'], q: 'bool' },
     ],
     vav: [
       { key: 'zat', label: 'Zone', need: ['zone', 'air', 'temp', 'sensor'], q: 'temp' },
@@ -75,6 +83,7 @@
     if (q === 'pa' && /in\s*h|inH2O|inwc/i.test(u)) return v * 249.0889;
     if (q === 'kpa' && /psi|lbf/i.test(u)) return v * 6.894757;
     if (q === 'kpa' && /^Pa$/.test(u)) return v / 1000;
+    if (q === 'lps' && /gpm|gal/i.test(u)) return v / 15.850323;
     return v;
   }
 
@@ -88,6 +97,7 @@
       case 'pa': return imp ? `${(v / 249.0889).toFixed(2)} in. w.c.` : `${Math.round(v)} Pa`;
       case 'kpa': return imp ? `${(v / 6.894757).toFixed(1)} psi` : `${v.toFixed(1)} kPa`;
       case 'pct': return `${Math.round(v)} %`;
+      case 'lps': return imp ? `${(v * 15.850323).toFixed(1)} gpm` : `${v.toFixed(2)} L/s`;
       case 'bool': return v >= 0.5 ? 'On' : 'Off';
       default: return String(v);
     }
@@ -123,18 +133,47 @@
     }
     if (kind === 'vav') {
       const sp = points.find((p) => has(p.markers, ['air', 'flow', 'sp']) && !p.markers.includes('max') && !p.markers.includes('min'));
-      if (!sp) missing.push('airflow setpoint');
-      else if (!writable(sp)) missing.push('airflow setpoint is not writable');
+      // Same per-box fallback order as the planner: a writable airflow setpoint, else a writable purge point.
+      const purge = points.find((p) => has(p.markers, ['purge', 'cmd']));
+      const strategy = writable(sp) ? 'airflow_setpoint' : writable(purge) ? 'flush_point' : null;
+      if (!strategy) missing.push(!sp ? 'airflow setpoint' : 'writable airflow setpoint or purge point');
       if (!points.find((p) => has(p.markers, ['air', 'flow', 'sensor']))) missing.push('airflow sensor');
-      return { test: 'VAV max cooling', ok: missing.length === 0, missing };
+      return { test: 'VAV max cooling', ok: missing.length === 0, missing, strategy };
+    }
+    if (kind === 'plant') {
+      for (const [need, label] of /** @type {[string[], string][]} */ ([
+        [['hot', 'water', 'leaving', 'temp', 'sensor'], 'hot-water supply temperature'], [['hot', 'water', 'entering', 'temp', 'sensor'], 'hot-water return temperature'],
+        [['water', 'delta', 'pressure', 'sensor'], 'loop differential pressure'],
+      ])) if (!find(need)) missing.push(label);
+      if (!writable(find(['pump', 'run', 'cmd']))) missing.push('writable pump start command');
+      if (!writable(find(['boiler', 'enable', 'cmd']))) missing.push('writable boiler enable command');
+      return { test: 'Waterside functional test', ok: missing.length === 0, missing };
     }
     return { test: '', ok: false, missing: [] };
   }
 
   /**
+   * Nameplate design values from equipment attributes ("2.5 L/s", "40 gpm", "750 Pa", "140 kPa"), SI. Null when absent.
+   * @param {any} a equipment attrs
+   */
+  function nameplate(a) {
+    const num = (/** @type {any} */ v) => {
+      const m = /^\s*(-?[0-9.]+)\s*(.*)$/.exec(String(v === undefined || v === null ? '' : v));
+      return m && Number.isFinite(Number(m[1])) ? { v: Number(m[1]), u: m[2] } : null;
+    };
+    const f = num(a.designFlow);
+    const h = num(a.designHead);
+    const p = num(a.designPressure);
+    const flowLs = f ? (/cfm|ft/i.test(f.u) ? f.v * 0.471947 : /gpm|gal/i.test(f.u) ? f.v / 15.850323 : /m3\/s|m³\/s/i.test(f.u) ? f.v * 1000 : f.v) : null;
+    const headKpa = h ? toSI('kpa', h.v, h.u) : null;
+    const pressurePa = p ? toSI('pa', p.v, p.u) : null;
+    return flowLs === null && headKpa === null && pressurePa === null ? null : { flowLs, headKpa, pressurePa };
+  }
+
+  /**
    * Group model records into equipment cards.
    * @param {any[]} records model-layer rows (EQUIPMENT and POINT) with latestValue
-   * @param {{ now?: number, staleMs?: number }} [opts]
+   * @param {{ now?: number, staleMs?: number, source?: 'sim'|'live' }} [opts]
    */
   function summarize(records, opts) {
     const now = (opts && opts.now) || Date.now();
@@ -150,7 +189,7 @@
       if (r.pointType === 'SITE') { site = site || a.dis || r.name || ''; continue; }
       if (r.pointType === 'EQUIPMENT' || (m.includes('equip') && !a.equipRef)) {
         const id = a.id || r.name;
-        equips.set(id, { id, label: a.dis || r.name || id, markers: m, kind: kindOf(m), airRef: a.airRef || '', floor: a.floor || '', site: a.siteRef || '' });
+        equips.set(id, { id, label: a.dis || r.name || id, markers: m, kind: kindOf(m), airRef: a.airRef || a.isFedBy || '', floor: a.floor || '', site: a.siteRef || '', sim: String(id).startsWith('nfft-sim-'), design: nameplate(a) });
         continue;
       }
       if (!a.equipRef || m.includes('fdd') || m.includes('fault') || a.application_id === 'open-fdd' || a.type === 'fdd-result') continue;
@@ -174,16 +213,26 @@
         ready: readiness(e.kind, pts),
       };
     // Equipment the model no longer types (retired sim rows, untyped leftovers) only shows while it still reports.
-    }).filter((c) => !c.markers.includes('retired') && (c.kind !== 'other' || (c.points > 0 && !c.stale)));
+    }).filter((c) => !c.markers.includes('retired') && (c.kind !== 'other' || (c.points > 0 && !c.stale)))
+      // Source: 'sim' keeps the simulator's equipment only, 'live' everything else (the real site); unset keeps both.
+      .filter((c) => !(opts && opts.source) || (opts.source === 'sim' ? c.sim : !c.sim));
     cards.sort((a, b) => a.kind.localeCompare(b.kind) || String(a.floor).localeCompare(String(b.floor)) || a.id.localeCompare(b.id, undefined, { numeric: true }));
     const ahus = cards.filter((c) => c.kind === 'ahu');
     const vavs = cards.filter((c) => c.kind === 'vav');
     /** @type {Record<string, any[]>} */
     const floors = {};
     for (const v of vavs) (floors[v.floor || '—'] = floors[v.floor || '—'] || []).push(v);
+    // Boxes per air handler, from each box's airRef (or isFedBy); a box with no known air handler goes to the first.
+    /** @type {Record<string, any[]>} */
+    const servedBy = {};
+    for (const v of vavs) {
+      const ahu = ahus.find((x) => x.id === v.airRef) || ahus[0];
+      const k = ahu ? ahu.id : '';
+      (servedBy[k] = servedBy[k] || []).push(v);
+    }
     return {
-      site, ahus, plants: cards.filter((c) => c.kind === 'plant'), vavs, floors, other: cards.filter((c) => c.kind === 'other'),
-      counts: { equipment: cards.length, vavs: vavs.length, ahus: ahus.length, ready: cards.filter((c) => c.ready.ok).length, notReady: cards.filter((c) => c.ready.test && !c.ready.ok).length },
+      site, ahus, plants: cards.filter((c) => c.kind === 'plant'), vavs, floors, servedBy, other: cards.filter((c) => c.kind === 'other'),
+      counts: { equipment: cards.length, vavs: vavs.length, ahus: ahus.length, plants: cards.filter((c) => c.kind === 'plant').length, testable: cards.filter((c) => c.ready.test).length, ready: cards.filter((c) => c.ready.ok).length, notReady: cards.filter((c) => c.ready.test && !c.ready.ok).length },
     };
   }
 
@@ -200,5 +249,5 @@
   /** Readings of a card by key. @param {any} card */
   const byKey = (card) => Object.fromEntries((card.readings || []).map((/** @type {any} */ x) => [x.key, x]));
 
-  return { READINGS, summarize, readiness, format, toSI, scalar, zoneState, byKey, markersOf };
+  return { READINGS, summarize, readiness, format, toSI, scalar, zoneState, byKey, markersOf, nameplate };
 });

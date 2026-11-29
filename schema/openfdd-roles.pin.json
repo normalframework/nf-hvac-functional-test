@@ -1,14 +1,15 @@
 {
   "path": "vendor/roles/openfdd-roles.json",
-  "sha256": "43717ebc6187f678e3ee424b5e877f14dcd92e387bfdcedd7cbdb2f9b5eb85c1",
+  "sha256": "c36ff0ed62b4c31401f509ff7fd7dc1fc626ec783ea3717d694ea37fdc89b7cc",
   "version": "1.1.0-draft.1",
-  "pinned_to_tag": false,
-  "intended_tag": "v5.0.22",
+  "openfdd_release": "5.0.22",
+  "pinned_to_tag": true,
   "upstream": {
     "repo": "bbartling/open-fdd",
     "path": "roles/openfdd-roles.json",
-    "ref": "49d44e23f8be7da7aa34d10ff67cd50dee13d51b"
+    "ref": "v5.0.22",
+    "commit": "634b2dc648f1fecfb53aeff19567e8eb0a146a76"
   },
-  "source": "https://github.com/bbartling/open-fdd/blob/49d44e23f8be7da7aa34d10ff67cd50dee13d51b/roles/openfdd-roles.json",
-  "flip": "After the v5.0.22 tag exists, set pinned_to_tag to true, set upstream.ref to that exact tag, and set sha256 and version from the tagged file. Leave pinned_to_tag false until then. upstream.ref must stay a 40-character commit SHA while pinned_to_tag is false."
+  "source": "https://github.com/bbartling/open-fdd/blob/v5.0.22/roles/openfdd-roles.json",
+  "bump": "To move to a later Open-FDD release: copy roles/openfdd-roles.json from the new tag byte for byte, set upstream.ref to the tag, upstream.commit to the commit the tag points at, sha256, version and openfdd_release from that file, then run npm run build:roles and npm run roles:sync."
 }

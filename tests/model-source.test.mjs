@@ -18,6 +18,8 @@ const D = require('../static/tags-223p.js');
 const M = require('../static/model-source.js');
 const T = require('../static/graphic.js');
 const paging = require('../static/vendor/open-fdd/paging.js');
+const { loadHaystackModel } = require('../hooks/lib/nf/model/haystack');
+const { haystackProjection } = require('../hooks/lib/nf/model/vocabulary');
 
 const ROOT = path.join(__dirname, '..');
 const RECORDS = JSON.parse(fs.readFileSync(path.join(ROOT, 'static', 'demo-nf-records.json'), 'utf8'));
@@ -89,7 +91,7 @@ test('vendored Open-FDD modules are byte-identical to release/5.0.22', () => {
   assert.equal(sha('static/vendor/open-fdd/model.js'), '862d6b9ff3af5166dd005c4e8df68e90a216f2e6f2a7e323391e2b24c9f3c188');
   assert.equal(sha('static/vendor/open-fdd/paging.js'), 'a9f6d3ad3dd1500b1bdf577222342b832d5a6c2edb97d396722edb94c61e34dc');
   assert.equal(sha('tests/fixtures/open-fdd/static/model.js'), sha('static/vendor/open-fdd/model.js'));
-  assert.equal(sha('vendor/roles/openfdd-roles.json'), '43717ebc6187f678e3ee424b5e877f14dcd92e387bfdcedd7cbdb2f9b5eb85c1');
+  assert.equal(sha('vendor/roles/openfdd-roles.json'), 'c36ff0ed62b4c31401f509ff7fd7dc1fc626ec783ea3717d694ea37fdc89b7cc');
 });
 
 test('NF tags derive the whole graphic: two air handlers, unassigned VAV, every point bound to one Open-FDD role', () => {
@@ -335,4 +337,63 @@ test('applyTagFeeds matches nfft-sim- prefixed ids to AHU / VAV labels', () => {
   assert.deepEqual(merged.model.ahus[1].terminals.map((t) => t.label), ['VAV-21 North']);
   assert.deepEqual(merged.model.unassigned.map((t) => t.label), ['VAV-99 Unassigned']);
   assert.ok(!merged.model.warnings.some((w) => /VAV-01/.test(w)));
+});
+
+/** The functional-test hooks' own binding of the same NF records (uuid -> role). */
+function hookRoles(records) {
+  const equipment = records.model.filter((r) => r.pointType === 'EQUIPMENT')
+    .map((r) => ({ id: r.attrs.id, attrs: r.attrs, ahuRef: r.attrs.airRef || r.attrs.ahuRef }));
+  const points = records.points.map((p) => ({ uuid: p.uuid, attrs: p.attrs, equipRef: p.attrs.equipRef }));
+  const out = new Map();
+  for (const e of loadHaystackModel({ equipment, points }).equipment) for (const p of Object.values(e.points)) out.set(p.uuid, p.role);
+  return out;
+}
+
+test('shared model: Open-FDD\'s rdf hook, the built-in Turtle and the hooks bind the same NF points to the same roles', async () => {
+  const nf = fakeNf();
+  const ofdd = openFdd(nf);
+  const viaOpenFdd = await source(nf, ofdd).src.get();
+  const alone = await source(fakeNf(), null).src.get();
+  assert.equal(viaOpenFdd.source, 'open-fdd');
+  assert.equal(alone.source, 'built-in');
+  // One Turtle: Open-FDD's paged answer is byte-identical to the vendored modelToTurtle over the same records.
+  const local = M.localTurtle(RECORDS, shared);
+  const read = await M.readOpenFdd(ofdd.call, { known: null, signal: null, pageLimit: 4000, maxPages: 500 });
+  assert.equal(read.turtle, local);
+  assert.equal(read.snapshot, M.sha256(local));
+  assert.equal(viaOpenFdd.snapshot, read.snapshot);
+  assert.equal(alone.snapshot, read.snapshot);
+  // One set of bindings, whichever source the page used.
+  const roles = (m) => m.bindings.map((b) => [b.point, b.role]).sort((a, b) => a[0].localeCompare(b[0]));
+  assert.deepEqual(roles(viaOpenFdd.model), roles(alone.model));
+  assert.equal(viaOpenFdd.model.bindings.length, RECORDS.points.length);
+  // And the hooks, which never read that Turtle, bind each nfft role to the same point.
+  const nfft = new Set(haystackProjection().roles.map((r) => r.role));
+  const hook = hookRoles(RECORDS);
+  let same = 0;
+  for (const b of viaOpenFdd.model.bindings) {
+    if (!nfft.has(b.role)) continue;
+    assert.equal(hook.get(b.point), b.role, b.label || b.point);
+    same += 1;
+  }
+  for (const [uuid, role] of hook) {
+    const g = viaOpenFdd.model.bindings.find((b) => b.point === uuid);
+    if (g) assert.equal(g.role, role, uuid);
+  }
+  assert.ok(same >= 60, `same ${same}`);
+});
+
+test('the snapshot is the sha256 of the Turtle: values and attribute order leave it, a tag edit moves it', () => {
+  const base = M.sha256(M.localTurtle(RECORDS, shared));
+  assert.match(base, /^[0-9a-f]{64}$/);
+  assert.equal(M.sha256(M.localTurtle(RECORDS, shared)), base, 'stable across builds');
+  const values = structuredClone(RECORDS);
+  for (const p of values.points) p.latestValue = 1234;
+  assert.equal(M.sha256(M.localTurtle(values, shared)), base, 'present values are not model');
+  const reordered = structuredClone(RECORDS);
+  for (const p of reordered.points) p.attrs = Object.fromEntries(Object.entries(p.attrs).reverse());
+  assert.equal(M.sha256(M.localTurtle(reordered, shared)), base, 'attribute order is not model');
+  const retagged = structuredClone(RECORDS);
+  retagged.points.find((r) => r.attrs.id === 'ahu-1.mat').attrs.markers = 'point,his';
+  assert.notEqual(M.sha256(M.localTurtle(retagged, shared)), base, 'a tag edit is a new model');
 });

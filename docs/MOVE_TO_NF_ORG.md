@@ -39,36 +39,33 @@ Jobs, both Node 20 and Node 22:
 - `npm run roles:sync`
 - `npm audit --audit-level=high`
 
-`roles:sync` fetches `roles/openfdd-roles.json` from the public commit in `schema/openfdd-roles.pin.json`. It needs outbound HTTPS to `raw.githubusercontent.com`. It does not use a token. No Actions secrets are required for the current workflow.
+`roles:sync` fetches `roles/openfdd-roles.json` from the public tag and commit in `schema/openfdd-roles.pin.json`. It needs outbound HTTPS to `raw.githubusercontent.com`. It does not use a token. No Actions secrets are required for the current workflow.
 
 - [ ] Confirm the org repository has no required secret this workflow does not already have (there are none today).
 - [ ] `roles:sync` is green on `main` before the push.
-- [ ] Leave `pinned_to_tag` false. The flip is a later edit, after the tag exists.
+- [x] Pin flipped to the `v5.0.22` tag (see below).
 
-## Open-FDD 5.0.22 pin (do not flip yet)
+## Open-FDD 5.0.22 pin (flipped to the tag)
 
 `schema/openfdd-roles.pin.json`:
 
-| Field | Current value |
+| Field | Value |
 | --- | --- |
 | version | `1.1.0-draft.1` |
-| sha256 | `43717ebc6187f678e3ee424b5e877f14dcd92e387bfdcedd7cbdb2f9b5eb85c1` |
-| pinned_to_tag | `false` |
-| intended_tag | `v5.0.22` |
-| upstream.ref | `49d44e23f8be7da7aa34d10ff67cd50dee13d51b` |
+| openfdd_release | `5.0.22` |
+| sha256 | `c36ff0ed62b4c31401f509ff7fd7dc1fc626ec783ea3717d694ea37fdc89b7cc` |
+| pinned_to_tag | `true` |
+| upstream.ref | `v5.0.22` |
+| upstream.commit | `634b2dc648f1fecfb53aeff19567e8eb0a146a76` |
 | upstream path | `bbartling/open-fdd` `roles/openfdd-roles.json` |
 
-Open-FDD tags use a `v` prefix (`v5.0.21` is the newest tag). `v5.0.22` is not tagged. The vendored file's `openfdd_release` field says `5.0.22` and `status` is `draft`. Role names are the 223P names. Wire units are the QUDT local names (`DEG_C`, `PA`, `PERCENT`, `PERCENT_RH`, `L-PER-SEC`). Haystack markers are the overlay. Issue #8 records why the hook does not run SHACL.
+The vendored file is the tagged file byte for byte. Its `status` is still `draft`. Role names are the 223P names. Wire units are the QUDT local names (`DEG_C`, `PA`, `PERCENT`, `PERCENT_RH`, `L-PER-SEC`). Haystack markers are the overlay. Issue #8 records why the hook does not run SHACL.
 
-When `v5.0.22` exists, flip in one commit:
+To adopt a later Open-FDD release in one commit:
 
-1. Set `pinned_to_tag` to `true`.
-2. Set `upstream.ref` to the exact tag name.
-3. Replace `vendor/roles/openfdd-roles.json` with the tagged file.
-4. Set `sha256` and `version` from that file.
-5. `npm run roles:sync` must pass. A renamed role fails the job.
-
-Until that commit, `upstream.ref` stays a 40-character commit SHA.
+1. Replace `vendor/roles/openfdd-roles.json` with the file at the new tag, byte for byte.
+2. Set `upstream.ref` to the tag, `upstream.commit` to the commit it points at, and `sha256`, `version`, `openfdd_release` from the file.
+3. `npm run build:roles`, then `npm run roles:sync` and `npm run check`. A renamed role, a moved tag or a changed nfft role fails the job.
 
 ## Bench dry run
 

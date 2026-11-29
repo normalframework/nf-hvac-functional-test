@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { getRole, listRoles, isKnownRole, roleAllowsWrite, valueInClamp } = require('../hooks/lib/roles');
+const { getRole, listRoles, isKnownRole, roleAllowsWrite, valueInClamp } = require('../hooks/lib/nf/roles');
 
 /**
  * @param {string} id

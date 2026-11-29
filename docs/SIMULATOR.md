@@ -40,7 +40,7 @@ Haystack upserts include a `SITE` record (`nfft-sim-site`), `EQUIPMENT` records 
 
 ## Operating point extras
 
-For the Operating point tab the catalog also carries (code-defined in `hooks/lib/sim_opoint.js`, so the demo fixture is unchanged): `chw-pump-1` with speed, flow, loop DP, DP setpoint, kW and run points; `hw-pump-1` with the same set; AHU-1 with fan speed feedback, static setpoint, supply airflow and fan kW; nameplate attributes (`designFlow`, `designHead` or `designPressure`, `designPower`) on those; and two deliberately incomplete items, `chw-pump-2` (setpoint, kW and run only, no nameplate) and AHU-2 (no new points), which demo the "Missing data" text. Readings follow the valve demand and the fan speed on every tick. All points are `nfft-sim.` objects like the rest.
+For the Operating point tab the catalog also carries (code-defined in `hooks/lib/sim/sim_opoint.js`, so the demo fixture is unchanged): `chw-pump-1` with speed, flow, loop DP, DP setpoint, kW and run points; `hw-pump-1` with the same set; AHU-1 with fan speed feedback, static setpoint, supply airflow and fan kW; nameplate attributes (`designFlow`, `designHead` or `designPressure`, `designPower`) on those; and two deliberately incomplete items, `chw-pump-2` (setpoint, kW and run only, no nameplate) and AHU-2 (no new points), which demo the "Missing data" text. Readings follow the valve demand and the fan speed on every tick. All points are `nfft-sim.` objects like the rest.
 
 ## Enabling on a bench station
 
@@ -68,7 +68,7 @@ no real names, addresses or hosts are used.
 | Hot-water plant `hw-plant-1` | 1 | one boiler, one VFD pump |
 | Single-duct VAV with hot-water reheat | 36 | 18 per floor in three zone groups (perimeter north, perimeter east, core, tagged `zoneGroup`); two controller families tag reheat differently, as on the real site |
 
-The layout is `hooks/lib/sim_layout_office.json`; points are built by `hooks/lib/sim_office.js` (364 objects,
+The layout is `hooks/lib/sim/sim_layout_office.json`; points are built by `hooks/lib/sim/sim_office.js` (364 objects,
 names `nfft-sim.<equip>.<point>`). Points the functional tests need but the real site does not have (fan status and
 speed feedback, damper feedback, modulating cooling/heating valve commands, writable airflow setpoints on vendor-a
 boxes, box maximum airflow, purge points on five vendor-b boxes) carry `nfftSimOnly: "true"` and are marked "sim"
@@ -96,7 +96,7 @@ mode, simulated values).
 
 **Open-FDD roles.** Every point also gets `roleRef`, the Open-FDD role id (catalog pinned in
 `vendor/roles/openfdd-roles.json`, Open-FDD 5.0.22) matched from the same Haystack tags Open-FDD binds on
-(`hooks/lib/openfdd_roles.js`). 326 of 364 points carry an Open-FDD role (a few through Open-FDD extension roles where
+(`hooks/lib/nf/openfdd_roles.js`). 326 of 364 points carry an Open-FDD role (a few through Open-FDD extension roles where
 223P has no class yet). Gaps: supply fan speed feedback, cooling capacity, heating stage command, HW pump speed
 command and boiler firing rate have no Open-FDD role; vendor-a reheat (`heat,cmd`) only matches the catch-all; the HW
 differential pressure would bind as `hot_water_reset_request_count` (no hot-water pressure role in the catalog yet).
@@ -106,10 +106,10 @@ differential pressure would bind as `hot_water_reset_request_count` (no hot-wate
 `testTarget` selects where the same hooks and plan run:
 
 - **simulation** (default): the config the sim hook writes for its own objects (`local/sim-site-config.json`,
-  `hooks/lib/sim_site_config.js`); the `siteConfig` option is ignored. Roles come from nfft's own Haystack map.
+  `hooks/lib/sim/sim_site_config.js`); the `siteConfig` option is ignored. Roles come from nfft's own Haystack map.
 - **live**: only the reviewed `siteConfig` option. A run with live writes is refused (`sim_signoff_required`)
   unless a passed simulation run with the **same plan fingerprint** was signed off (`admin` action `signoff`). The
-  fingerprint (`static/evidence.js` `planFingerprint`) covers plan steps, limits, interlocks, write policy, VAV test
+  fingerprint (`hooks/lib/hvac/checks/evidence.js` `planFingerprint`) covers plan steps, limits, interlocks, write policy, VAV test
   settings and per-equipment role coverage, not uuids or ids. Dry-run on live needs no sign-off. Every interlock,
   the priority check and the dry-run default are unchanged.
 
@@ -135,14 +135,14 @@ machine and evidence report, run on the plant (equipment type `plant`):
 | `hw.reheat_max` | pump on, every capable box's reheat valve to 100 % | DP and headroom as above, loop flow 85–110 % of the pump's design flow, each tested box's discharge air ≥ 5 K above the AHU supply air, HWS > HWR |
 | `hw.boiler_enable` | pump on, boiler enable on | boiler status follows the enable, boiler fires, HWS on setpoint (± 3 K), HWS > HWR |
 
-- The plan (`hooks/lib/plan_water.js`) is chosen when the enabled steps are only `hw.*` (admin `plan_preview`
+- The plan (`hooks/lib/hvac/waterside/plan_water.js`) is chosen when the enabled steps are only `hw.*` (admin `plan_preview`
   with `{ test: "waterside" }` previews it). Interlocks: HWS above `hot_water_supply_temperature_max_c` (90 °C),
   DP above `hot_water_differential_pressure_max_pa`, zone out of band, stale data, override conflict.
 - **Airside first:** `start` of a waterside test is refused with `airside_first` unless a completed run with a
   non-skipped `ahu.*` or `vav.*` step ended in the last 14 days (`water_test.require_airside_first: false` turns
   that off).
 - Waterside roles (pump command, status and speed, HW flow, DP and setpoint, HWS setpoint, boiler enable, status
-  and firing rate, VAV reheat valve) are an nfft extension in `hooks/lib/model/water_roles.js`; the vendored Open-FDD
+  and firing rate, VAV reheat valve) are an nfft extension in `hooks/lib/hvac/waterside/water_roles.js`; the vendored Open-FDD
   role file is unchanged. One controller family tags reheat `heat,cmd`; those boxes bind through fallback tags
   (`bound_by: fallback_tags`) and the report says so per box.
 - The ACME building adds eight sim-only plant points after the original 30 boxes (device instances 303–310, so nothing
@@ -163,7 +163,7 @@ small BACnet/IP device (below); NF scans it like any controller and the unchange
 ## BACnet/IP sim device (`sim-device/`)
 
 `sim-device/` is a BACpypes3 container that serves the same 364 office points as real BACnet objects, with the same
-names (`nfft-sim.*`), and runs the same physics (`hooks/lib/sim.js`, through `sim-device/step.js`) every 60 s.
+names (`nfft-sim.*`), and runs the same physics (`hooks/lib/sim/sim.js`, through `sim-device/step.js`) every 60 s.
 
 - Points the plan may write (OA damper, valves, VAV airflow setpoints, purge commands, ...) are **commandable**
   analog / binary values with a 16-slot priority array and a relinquish default; NF commands land in the priority

@@ -1,4 +1,4 @@
-// Operator view of the run state machine (lib/machine.js). Pure: maps the engine phase and step clock
+// Operator view of the run state machine (hooks/lib/hvac/sequence/machine.js). Pure: maps the engine phase and step clock
 // to the page's states and countdowns. Engine phases stay the source of truth.
 //   IDLE -> SCHEDULED -> PRECHECK -> OVERRIDE (step n) -> SETTLE -> CAPTURE -> RELEASE -> REPORT -> IDLE
 // NEEDS_ATTENTION sits off the path: a release could not be verified and an operator must act.
@@ -40,7 +40,7 @@
   }
 
   /**
-   * @param {any} status admin status (see lib/admin.js status())
+   * @param {any} status admin status (see hooks/lib/nf/admin.js status())
    * @param {{ now: number, nextRunAt?: number | null, triggerMode?: string }} ctx
    */
   function view(status, ctx) {

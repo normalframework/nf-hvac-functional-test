@@ -3,11 +3,11 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { airflowTarget } = require('../hooks/lib/vav/airflow_setpoint');
-const { flushEffective } = require('../hooks/lib/vav/flush_point');
-const { basToggleEffect } = require('../hooks/lib/vav/bas_toggle');
-const { executeVav, orderRelease } = require('../hooks/lib/vav/execute');
-const { applyDefaults } = require('../hooks/lib/config/defaults');
+const { airflowTarget } = require('../hooks/lib/hvac/vav/airflow_setpoint');
+const { flushEffective } = require('../hooks/lib/hvac/vav/flush_point');
+const { basToggleEffect } = require('../hooks/lib/hvac/vav/bas_toggle');
+const { executeVav, orderRelease } = require('../hooks/lib/hvac/vav/execute');
+const { applyDefaults } = require('../hooks/lib/nf/config/defaults');
 
 const config = applyDefaults({
   version: 1,

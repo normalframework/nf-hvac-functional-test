@@ -1,12 +1,12 @@
 'use strict';
 
 const { encodeValue, readArray, slotMatches } = require('./verify');
-const { NfError, errorText } = require('../nf/client');
-const { formatDuration } = require('../nf/duration');
+const { NfError, errorText } = require('../client');
+const { formatDuration } = require('../duration');
 
 class NfCommandWriter {
   /**
-   * @param {{ client: InstanceType<typeof import('../nf/client').NfClient>, ledger: InstanceType<typeof import('../ledger').Ledger>, priority: number, duration_s: number }} options
+   * @param {{ client: InstanceType<typeof import('../client').NfClient>, ledger: InstanceType<typeof import('../ledger').Ledger>, priority: number, duration_s: number }} options
    */
   constructor(options) {
     this.client = options.client;

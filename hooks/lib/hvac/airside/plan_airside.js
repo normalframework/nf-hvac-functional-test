@@ -1,9 +1,9 @@
 'use strict';
 
-const { applyDefaults } = require('./config/defaults');
-const { evaluateWrite } = require('./model/writable');
-const Strategies = require('../../static/ftest-strategies.js');
-const { buildWaterPlan, isWaterStep } = require('./plan_water');
+const { applyDefaults } = require('../../nf/config/defaults');
+const { evaluateWrite } = require('../../nf/model/writable');
+const Strategies = require('../vav/strategies.js');
+const { buildWaterPlan, isWaterStep } = require('../waterside/plan_water');
 
 const REQUIRED_AHU_READS = [
   'discharge_air_temperature',

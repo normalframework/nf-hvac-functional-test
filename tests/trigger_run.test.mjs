@@ -7,9 +7,9 @@ const require = createRequire(import.meta.url);
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const Trigger = require('../static/trigger.js');
-const { writeTrigger } = require('../hooks/lib/trigger_store');
-const { readState, writeState } = require('../hooks/lib/persist');
-const { runTrigger } = require('../hooks/lib/trigger_run');
+const { writeTrigger } = require('../hooks/lib/nf/trigger_store');
+const { readState, writeState } = require('../hooks/lib/nf/persist');
+const { runTrigger } = require('../hooks/lib/nf/trigger_run');
 
 const CHI = 'America/Chicago';
 const NOON = Date.parse('2026-11-26T18:00:00Z');

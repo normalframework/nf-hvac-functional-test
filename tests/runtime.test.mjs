@@ -6,9 +6,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createSession, tick } = require('../hooks/lib/admin');
-const { buildPlan } = require('../hooks/lib/plan');
-const { readState, writeState } = require('../hooks/lib/persist');
+const { createSession, tick } = require('../hooks/lib/nf/admin');
+const { buildPlan } = require('../hooks/lib/hvac/airside/plan_airside');
+const { readState, writeState } = require('../hooks/lib/nf/persist');
 const {
   boundedQuery,
   createFactory,
@@ -17,7 +17,7 @@ const {
   modelFromBindings,
   nfBaseUrl,
   resolveQueryBindings,
-} = require('../hooks/lib/runtime');
+} = require('../hooks/lib/nf/runtime');
 
 function exampleConfig() {
   return JSON.parse(fs.readFileSync('examples/site-config.example.json', 'utf8'));

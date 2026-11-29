@@ -8,7 +8,6 @@ COPY hooks/lib hooks/lib
 COPY schema schema
 COPY vendor/roles vendor/roles
 COPY vendor/open-fdd vendor/open-fdd
-COPY static/evidence.js static/evidence.js
 COPY sim-device sim-device
 ENV NFFT_SIM_STEP_S=60
 ENTRYPOINT ["python", "sim-device/device.py"]

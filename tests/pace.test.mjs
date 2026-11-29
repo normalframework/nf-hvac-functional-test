@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { releaseEntries } = require('../hooks/lib/writers/release');
+const { releaseEntries } = require('../hooks/lib/nf/writers/release');
 
 test('a paced release waits for the next tick instead of sleeping', async () => {
   let slept = false;

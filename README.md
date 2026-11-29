@@ -61,7 +61,7 @@ A vendor-neutral example (vendor A = writable setpoint, vendor B = boolean flush
 
 ## Development
 
-Requires Node.js 20 or newer (CI runs 20 and 22). Tests use `node:test` (`tests/*.test.mjs`) and do not open network connections. The layout follows the Open-FDD NF app: `hooks/*.js` with `hooks/lib/`, a flat `static/` page with `static/vendor/` (ECharts 5.5.1, Oxigraph 0.5.13, Open-FDD's `units.js`, `theme.js`, `model.js` and `paging.js`), `tests/` with `tests/fixtures/`, and `types/`.
+Requires Node.js 20 or newer (CI runs 20 and 22). Tests use `node:test` (`tests/*.test.mjs`) and do not open network connections. The layout follows the Open-FDD NF app: `hooks/*.js` with `hooks/lib/` grouped into `hvac/` (the test algorithms), `nf/` and `sim/` (see [docs/HVAC-ALGORITHMS.md](docs/HVAC-ALGORITHMS.md)), a flat `static/` page with `static/vendor/` (ECharts 5.5.1, Oxigraph 0.5.13, Open-FDD's `units.js`, `theme.js`, `model.js` and `paging.js`), `tests/` with `tests/fixtures/`, and `types/`.
 
 ```bash
 npm ci

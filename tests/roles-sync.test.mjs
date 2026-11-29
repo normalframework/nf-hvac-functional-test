@@ -6,14 +6,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { haystackProjection } = require('../hooks/lib/model/vocabulary');
+const { haystackProjection } = require('../hooks/lib/nf/model/vocabulary');
 const {
   assertPinReady,
   assertSameRoleNames,
   diffRoleNames,
   readOpenfddPin,
   roleNames,
-} = require('../hooks/lib/roles_sync');
+} = require('../hooks/lib/nf/roles_sync');
 
 test('the roles pin stays on a commit and is not flipped to v5.0.22', () => {
   const pin = readOpenfddPin();

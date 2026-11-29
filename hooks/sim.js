@@ -1,7 +1,7 @@
 'use strict';
 
-const { run } = require('./lib/sim');
-const { defaultStateRoot } = require('./lib/runtime');
+const { run } = require('./lib/sim/sim');
+const { defaultStateRoot } = require('./lib/nf/runtime');
 
 /**
  * Optional local-object simulator. No-op unless enableSimulator is true and

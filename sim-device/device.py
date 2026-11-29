@@ -3,7 +3,7 @@ nfft-sim-device: a BACnet/IP device that hosts the ACME building simulator's obj
 
 Writable points (commands, setpoints the functional test overrides) are commandable objects with a priority array,
 so NF's command service writes them exactly as it would on a real controller. Every minute the present values go
-through the same physics the sim hook uses (sim-device/step.js -> hooks/lib/sim.js) and the sensor objects are
+through the same physics the sim hook uses (sim-device/step.js -> hooks/lib/sim/sim.js) and the sensor objects are
 updated. Only this device's own objects are ever changed. It answers Who-Is but never sends one.
 
     python device.py --name nfft-sim-device --instance 3990001 --address <free-address>/<prefix>

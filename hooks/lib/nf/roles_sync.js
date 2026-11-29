@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const PIN_FILE = path.join(__dirname, '..', '..', 'schema', 'openfdd-roles.pin.json');
+const PIN_FILE = path.join(__dirname, '..', '..', '..', 'schema', 'openfdd-roles.pin.json');
 
 /**
  * @param {string} [file]

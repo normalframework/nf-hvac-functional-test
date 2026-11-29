@@ -1,9 +1,9 @@
 'use strict';
 
-const { createSession } = require('./lib/admin');
-const { ensureRuntime } = require('./lib/runtime');
-const { runTrigger } = require('./lib/trigger_run');
-const { readTrigger } = require('./lib/trigger_store');
+const { createSession } = require('./lib/nf/admin');
+const { ensureRuntime } = require('./lib/nf/runtime');
+const { runTrigger } = require('./lib/nf/trigger_run');
+const { readTrigger } = require('./lib/nf/trigger_store');
 const Rrule = require('../static/rrule.js');
 
 /** @type {any} */

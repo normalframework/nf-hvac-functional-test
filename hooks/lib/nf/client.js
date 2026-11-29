@@ -1,6 +1,6 @@
 'use strict';
 
-const { parsePriorityArray } = require('../writers/verify');
+const { parsePriorityArray } = require('./writers/verify');
 
 /** BACnet array_index meaning the whole array. */
 const BACNET_ARRAY_ALL = 4294967295;

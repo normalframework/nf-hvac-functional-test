@@ -6,16 +6,16 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const sim = require('../hooks/lib/sim.js');
-const office = require('../hooks/lib/sim_office.js');
-const roles = require('../hooks/lib/openfdd_roles.js');
-const simConfig = require('../hooks/lib/sim_site_config.js');
-const signoff = require('../hooks/lib/signoff.js');
-const E = require('../static/evidence.js');
-const { validateSiteConfig } = require('../hooks/lib/config');
-const { modelFromBindings, parseSiteConfig } = require('../hooks/lib/runtime.js');
-const { buildPlan } = require('../hooks/lib/plan.js');
-const { runnableSteps } = require('../hooks/lib/runner.js');
+const sim = require('../hooks/lib/sim/sim.js');
+const office = require('../hooks/lib/sim/sim_office.js');
+const roles = require('../hooks/lib/nf/openfdd_roles.js');
+const simConfig = require('../hooks/lib/sim/sim_site_config.js');
+const signoff = require('../hooks/lib/nf/signoff.js');
+const E = require('../hooks/lib/hvac/checks/evidence.js');
+const { validateSiteConfig } = require('../hooks/lib/nf/config');
+const { modelFromBindings, parseSiteConfig } = require('../hooks/lib/nf/runtime.js');
+const { buildPlan } = require('../hooks/lib/hvac/airside/plan_airside.js');
+const { runnableSteps } = require('../hooks/lib/hvac/sequence/runner.js');
 
 const cat = sim.catalog(undefined, { layout: 'office' });
 const fakeListing = () => ({ objects: cat.points.map((p, i) => ({ uuid: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, props: [{ property: 'PROP_OBJECT_NAME', value: { characterString: p.name } }] })) });

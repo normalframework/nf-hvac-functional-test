@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { convertToSi, convertFromSi, deviceNumber } = require('../hooks/lib/units');
+const { convertToSi, convertFromSi, deviceNumber } = require('../hooks/lib/nf/units');
 
 test('converts common unit tokens to SI', () => {
   const temp = convertToSi(32, 'degF', 'DEG_C');

@@ -14,7 +14,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const opoint = require('./sim_opoint.js');
 const office = require('./sim_office.js');
-const openfddRoles = require('./openfdd_roles.js');
+const openfddRoles = require('../nf/openfdd_roles.js');
 const simSiteConfig = require('./sim_site_config.js');
 
 const CONFIRM_PHRASE = 'CREATE_LOCAL_SIM';
@@ -70,7 +70,7 @@ let cachedRecords = null;
  */
 function demoRecords(file) {
   if (cachedRecords && !file) return cachedRecords;
-  const dest = file || path.join(__dirname, '../../static/demo-nf-records.json');
+  const dest = file || path.join(__dirname, '../../../static/demo-nf-records.json');
   const rec = JSON.parse(fs.readFileSync(dest, 'utf8'));
   if (!file) cachedRecords = rec;
   return rec;

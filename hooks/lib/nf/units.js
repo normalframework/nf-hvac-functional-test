@@ -4,7 +4,7 @@ const { getRole } = require('./roles');
 
 // Unit factors come from Open-FDD's units.js (vendor/open-fdd/units.js, byte-identical to Open-FDD v5.0.22), so the
 // two apps convert with one table. This file only maps Open-FDD's SI units onto the unit ids the roles use.
-const ofdd = require('../../vendor/open-fdd/units.js');
+const ofdd = require('../../../vendor/open-fdd/units.js');
 
 /** Open-FDD canonical SI unit -> role unit id. Quantities with no role unit here (power, energy, ppm) fail closed. */
 const SI_ID = { '°C': 'DEG_C', Pa: 'PA', 'L/s': 'L-PER-SEC', '%': 'PERCENT' };

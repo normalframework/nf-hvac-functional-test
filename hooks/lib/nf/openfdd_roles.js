@@ -5,7 +5,7 @@
  * present. The most specific match wins; on a tie a 223P-grounded role beats an extension and an equipment-scoped
  * role beats a generic one. Points with no match, or only the catch-all extension roles, are reported as gaps.
  */
-const CATALOG = require('../../vendor/roles/openfdd-roles.json');
+const CATALOG = require('../../../vendor/roles/openfdd-roles.json');
 
 const QTY = ['temp', 'pressure', 'flow', 'humidity', 'speed', 'power'];
 const CATCH_ALL = new Set(['test_operating_mode_command', 'operating_status']);

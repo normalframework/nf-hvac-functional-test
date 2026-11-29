@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createState, next } = require('../hooks/lib/machine');
+const { createState, next } = require('../hooks/lib/hvac/sequence/machine');
 
 const EVENTS = [
   { type: 'START', now: 0, runId: 'run_table', steps: [] },

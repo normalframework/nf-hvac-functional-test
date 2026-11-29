@@ -2,17 +2,17 @@
 
 const { createState, next } = require('./machine');
 const { evaluateInterlocks } = require('./interlocks');
-const { convertToSi, deviceNumber, siUnitFor } = require('./units');
-const { getRole } = require('./roles');
+const { convertToSi, deviceNumber, siUnitFor } = require('../../nf/units');
+const { getRole } = require('../../nf/roles');
 const { assessPriority, economizerEligible } = require('./capability');
-const { Sampler } = require('./sampler');
-const { createManifest, openStep, finishManifest, writeManifest } = require('./manifest');
-const { allocateRunSeq } = require('./run_seq');
-const { releaseEntries, recover } = require('./writers/release');
-const { parsePriorityArray, slotMatches } = require('./writers/verify');
-const { guardWrite } = require('./writers/guard');
-const { createWriter, createReleaseWriters } = require('./writers');
-const { executeVav, orderRelease } = require('./vav/execute');
+const { Sampler } = require('../../nf/sampler');
+const { createManifest, openStep, finishManifest, writeManifest } = require('../../nf/manifest');
+const { allocateRunSeq } = require('../../nf/run_seq');
+const { releaseEntries, recover } = require('../../nf/writers/release');
+const { parsePriorityArray, slotMatches } = require('../../nf/writers/verify');
+const { guardWrite } = require('../../nf/writers/guard');
+const { createWriter, createReleaseWriters } = require('../../nf/writers');
+const { executeVav, orderRelease } = require('../vav/execute');
 
 class Runner {
   /**

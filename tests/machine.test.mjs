@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createState, next } = require('../hooks/lib/machine');
+const { createState, next } = require('../hooks/lib/hvac/sequence/machine');
 
 const steps = [
   { step_id: 'ahu.baseline', hold_ms: 0, writes: [] },
@@ -92,7 +92,7 @@ test('economizer skip and a tick gap do not leave the run active', () => {
 });
 
 test('every abnormal event from every active phase goes through RELEASING', () => {
-  const { createState, next } = require('../hooks/lib/machine');
+  const { createState, next } = require('../hooks/lib/hvac/sequence/machine');
   const steps = [
     { step_id: 'ahu.baseline', writes: [], hold_ms: 1000 },
     { step_id: 'ahu.recirc', writes: [{ role: 'cooling_valve_position_command', value: 0 }], hold_ms: 1000 },

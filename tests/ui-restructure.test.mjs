@@ -14,13 +14,13 @@ function loadBrowser(file) {
 
 test('sequence view: the code viewer cuts out exactly the function behind a state', () => {
   const { NfftSequenceView: S } = loadBrowser('static/sequence-view.js');
-  const runner = fs.readFileSync('hooks/lib/runner.js', 'utf8');
+  const runner = fs.readFileSync('hooks/lib/hvac/sequence/runner.js', 'utf8');
   const cut = S.extract(runner, 'precheck');
   assert.ok(cut);
   assert.match(cut.lines.join('\n'), /async precheck\(\)/);
   assert.match(cut.lines.join('\n'), /fan_not_stable/);
   assert.ok(!cut.lines.join('\n').includes('async writeStep('), 'stops at the end of the method');
-  const plan = fs.readFileSync('hooks/lib/plan.js', 'utf8');
+  const plan = fs.readFileSync('hooks/lib/hvac/airside/plan_airside.js', 'utf8');
   assert.match(S.extract(plan, 'RECIRC_WRITES').lines.join('\n'), /outdoor_air_intake_damper_position_command/);
   // Every mapped symbol exists in its file.
   for (const byState of Object.values(S.CODE)) {

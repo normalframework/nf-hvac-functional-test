@@ -24,6 +24,7 @@
     "roles:sync": "node scripts/check-role-sync.js",
     "build:demo": "node scripts/build-demo.js && node scripts/build-demo-acme.js",
     "check": "npm run lint && npm run typecheck && npm test && npm run coverage && npm run validate:examples && npm run scan",
-    "build:roles": "node scripts/build-roles-223p.js"
+    "build:roles": "node scripts/build-roles-223p.js",
+    "sync:browser": "node scripts/sync-browser-copies.js"
   }
 }

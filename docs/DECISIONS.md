@@ -8,7 +8,7 @@ Gaps and departures from `docs/DESIGN.md`. The design remains the spec except wh
 
 ## D2. Schema and defaults
 
-`schema/site-config.schema.json` is JSON Schema 2020-12, checked with Ajv. The schema describes operator input. Omitted fields take the defaults in `hooks/lib/config/defaults.js`. `dry_run` defaults to true. `bacnet_priority` defaults to 8.
+`schema/site-config.schema.json` is JSON Schema 2020-12, checked with Ajv. The schema describes operator input. Omitted fields take the defaults in `hooks/lib/nf/config/defaults.js`. `dry_run` defaults to true. `bacnet_priority` defaults to 8.
 
 ## D3. Priorities 1 and 2
 
@@ -62,7 +62,7 @@ Indexed components `equipment_id`, `role`, `source_uuid`. No protocol driver. Sh
 
 Owner requirement, applied before any sequencer was written.
 
-The Haystack tag adapter is the primary model input. It reads NF point tags and layers directly. `hooks/lib/plan.js` is pure. RDF input does not build a model (D19).
+The Haystack tag adapter is the primary model input. It reads NF point tags and layers directly. `hooks/lib/hvac/airside/plan_airside.js` is pure. RDF input does not build a model (D19).
 
 `schema/haystack-role-map.json` is versioned. `mergeMaps` overlays a site file onto the shipped Haystack map.
 
@@ -78,11 +78,11 @@ Interlocks whose input points are unbound are omitted from the plan. Required AH
 
 ## D18. Haystack role matching
 
-Matching is longest tag set, then a hard rule: a `cmd` marker keeps only roles that list `cmd`. An equal-length tie assigns no role and is reported on the model `ambiguous` list. Setpoint roles forbid `max` and `min`. The shipped map uses Haystack 4 tokens (`cool`, `heat`, `freezeStat`, `ductStatic`, damper tags without `air`). `class` and comma-separated `markers` are tag sources. Role ids stay in `hooks/lib/roles.js` and `schema/haystack-role-map.json`.
+Matching is longest tag set, then a hard rule: a `cmd` marker keeps only roles that list `cmd`. An equal-length tie assigns no role and is reported on the model `ambiguous` list. Setpoint roles forbid `max` and `min`. The shipped map uses Haystack 4 tokens (`cool`, `heat`, `freezeStat`, `ductStatic`, damper tags without `air`). `class` and comma-separated `markers` are tag sources. Role ids stay in `hooks/lib/nf/roles.js` and `schema/haystack-role-map.json`.
 
 ## D19. RDF input is refused until the shared role file lands
 
-`hooks/lib/model/rdf.js` no longer splits Turtle. `loadRdfModel`, `parseTtl`, and `loadRdfMap` throw `RdfInputDisabledError`. `schema/rdf-role-map.json` is removed so local-name types cannot bind a role. `matchRoleIri` matches the full IRI and returns null on zero or several roles. `schema/shared-role-file.pin.json` records Oxigraph 0.5.13, the 223P ontology sha256, and a null role-file hash. `checkVendoredRoleFile` fails when a vendored file's sha256 differs from that pin.
+`hooks/lib/nf/model/rdf.js` no longer splits Turtle. `loadRdfModel`, `parseTtl`, and `loadRdfMap` throw `RdfInputDisabledError`. `schema/rdf-role-map.json` is removed so local-name types cannot bind a role. `matchRoleIri` matches the full IRI and returns null on zero or several roles. `schema/shared-role-file.pin.json` records Oxigraph 0.5.13, the 223P ontology sha256, and a null role-file hash. `checkVendoredRoleFile` fails when a vendored file's sha256 differs from that pin.
 
 Vendoring Oxigraph and the shared role file waits on the review that names the role file. The Node hook still has no Python, so OntoEnv and Shifty stay in CI. Haystack planning is unchanged. The follow-up steps are in `docs/superpowers/plans/2026-11-26-rdf-alignment.md`.
 
@@ -98,7 +98,7 @@ A corrupt JSONL line is skipped wherever it sits, so one bad line cannot hide ea
 
 ## D21. Role names come from the vendored Open-FDD vocabulary
 
-`vendor/roles/openfdd-roles.json` is `roles/openfdd-roles.json` from Open-FDD commit `49d44e23f8be7da7aa34d10ff67cd50dee13d51b` (vocabulary `1.1.0-draft.1`, file field `openfdd_release` `5.0.22`, status `draft`). `schema/openfdd-roles.pin.json` records that commit, sha256 `43717ebc6187f678e3ee424b5e877f14dcd92e387bfdcedd7cbdb2f9b5eb85c1`, and `pinned_to_tag: false`. The intended tag is `v5.0.22`. CI compares role names to that commit and fails if they differ. It does not fetch the tag. `hooks/lib/roles.js` keeps only the entries whose consumer is `nf-hvac-functional-test`. The id is the 223P role name. Haystack markers, including custom markers, are the binding and are read from that file. Wire units are the QUDT tokens (`DEG_C`, `PA`, `PERCENT` on a 0 to 100 scale, `PERCENT_RH`, `L-PER-SEC`). They are not fractions. Older names in the file's `aliases` still resolve.
+`vendor/roles/openfdd-roles.json` is `roles/openfdd-roles.json` from Open-FDD commit `49d44e23f8be7da7aa34d10ff67cd50dee13d51b` (vocabulary `1.1.0-draft.1`, file field `openfdd_release` `5.0.22`, status `draft`). `schema/openfdd-roles.pin.json` records that commit, sha256 `43717ebc6187f678e3ee424b5e877f14dcd92e387bfdcedd7cbdb2f9b5eb85c1`, and `pinned_to_tag: false`. The intended tag is `v5.0.22`. CI compares role names to that commit and fails if they differ. It does not fetch the tag. `hooks/lib/nf/roles.js` keeps only the entries whose consumer is `nf-hvac-functional-test`. The id is the 223P role name. Haystack markers, including custom markers, are the binding and are read from that file. Wire units are the QUDT tokens (`DEG_C`, `PA`, `PERCENT` on a 0 to 100 scale, `PERCENT_RH`, `L-PER-SEC`). They are not fractions. Older names in the file's `aliases` still resolve.
 
 The RDF pin in `schema/shared-role-file.pin.json` is unchanged. That path is still the absent Turtle file. This JSON vocabulary does not turn the RDF adapter back on.
 
@@ -116,7 +116,7 @@ The trigger hook runs on a fixed one-minute NF schedule and evaluates the stored
 
 ## D24. Page state view
 
-`hooks/lib/machine.js` is unchanged. The page maps its phases to operator states (`static/stateview.js`): IDLE or SCHEDULED (trigger on), PRECHECK, OVERRIDE (step written but not confirmed), SETTLE, CAPTURE, RELEASE (RELEASING and RECOVERY), REPORT (COMPLETE, ABORTED, FAILED), and NEEDS_ATTENTION off the path. Countdowns come from `step_started_at`, `hold_ms`, `settle_ms` and `max_total_ms` in the admin `status` answer. The admin hook reads the tick hook's state file, because the two hooks run as separate processes.
+`hooks/lib/hvac/sequence/machine.js` is unchanged. The page maps its phases to operator states (`static/stateview.js`): IDLE or SCHEDULED (trigger on), PRECHECK, OVERRIDE (step written but not confirmed), SETTLE, CAPTURE, RELEASE (RELEASING and RECOVERY), REPORT (COMPLETE, ABORTED, FAILED), and NEEDS_ATTENTION off the path. Countdowns come from `step_started_at`, `hold_ms`, `settle_ms` and `max_total_ms` in the admin `status` answer. The admin hook reads the tick hook's state file, because the two hooks run as separate processes.
 
 ## Open questions
 

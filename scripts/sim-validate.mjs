@@ -16,14 +16,14 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
-const sim = require('../hooks/lib/sim.js');
-const simConfig = require('../hooks/lib/sim_site_config.js');
-const { validateSiteConfig } = require('../hooks/lib/config');
-const { modelFromBindings } = require('../hooks/lib/runtime.js');
-const { buildPlan } = require('../hooks/lib/plan.js');
-const { runnableSteps } = require('../hooks/lib/runner.js');
-const { planHash } = require('../hooks/lib/signoff.js');
-const E = require('../static/evidence.js');
+const sim = require('../hooks/lib/sim/sim.js');
+const simConfig = require('../hooks/lib/sim/sim_site_config.js');
+const { validateSiteConfig } = require('../hooks/lib/nf/config');
+const { modelFromBindings } = require('../hooks/lib/nf/runtime.js');
+const { buildPlan } = require('../hooks/lib/hvac/airside/plan_airside.js');
+const { runnableSteps } = require('../hooks/lib/hvac/sequence/runner.js');
+const { planHash } = require('../hooks/lib/nf/signoff.js');
+const E = require('../hooks/lib/hvac/checks/evidence.js');
 const { renderHtml } = require('./evidence-html.cjs');
 
 const APP = 'nf-hvac-functional-test';

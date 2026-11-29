@@ -35,7 +35,7 @@ async function releaseEntries(options) {
 
 /**
  * Release anything the ledger still has open, then cancel leftover ftest commands.
- * @param {{ ledger: InstanceType<typeof import('../ledger').Ledger>, writers: Record<string, any>, client?: InstanceType<typeof import('../nf/client').NfClient> | null, retries: number, backoff_s: number[], sleep: (ms: number) => Promise<void>, keepRunId?: string, onlyRunId?: string }} options
+ * @param {{ ledger: InstanceType<typeof import('../ledger').Ledger>, writers: Record<string, any>, client?: InstanceType<typeof import('../client').NfClient> | null, retries: number, backoff_s: number[], sleep: (ms: number) => Promise<void>, keepRunId?: string, onlyRunId?: string }} options
  */
 async function recover(options) {
   const open = options.ledger.openOverrides().filter((entry) => {
@@ -75,7 +75,7 @@ async function recover(options) {
 
 /**
  * @param {InstanceType<typeof import('../ledger').Ledger>} ledger
- * @param {InstanceType<typeof import('../nf/client').NfClient>} client
+ * @param {InstanceType<typeof import('../client').NfClient>} client
  */
 async function cancelOrphanCommands(ledger, client) {
   const listed = await client.listCommands();
@@ -89,7 +89,7 @@ async function cancelOrphanCommands(ledger, client) {
 
 /**
  * @param {InstanceType<typeof import('../ledger').Ledger>} ledger
- * @param {InstanceType<typeof import('../nf/client').NfClient> | null | undefined} client
+ * @param {InstanceType<typeof import('../client').NfClient> | null | undefined} client
  */
 async function restorePeriods(ledger, client) {
   const pending = ledger.openPeriods();

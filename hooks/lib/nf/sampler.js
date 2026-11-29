@@ -18,7 +18,7 @@ function shadowUuid(name) {
 
 class Sampler {
   /**
-   * @param {{ client: InstanceType<typeof import('./nf/client').NfClient>, layer?: string }} options
+   * @param {{ client: InstanceType<typeof import('./client').NfClient>, layer?: string }} options
    */
   constructor(options) {
     this.client = options.client;

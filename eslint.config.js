@@ -31,6 +31,11 @@ module.exports = [
     },
   },
   {
+    // Shared by the hooks (CommonJS) and the page (browser global); the page gets a generated copy in static/.
+    files: ['hooks/lib/hvac/checks/evidence.js', 'hooks/lib/hvac/vav/strategies.js'],
+    languageOptions: { globals: { ...globals.browser } },
+  },
+  {
     files: ['static/echarts-global.js'],
     languageOptions: { sourceType: 'module' },
   },

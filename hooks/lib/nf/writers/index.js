@@ -38,7 +38,7 @@ class UnsupportedBackendWriter {
 }
 
 /**
- * @param {{ config: any, confirmLive?: boolean, client: InstanceType<typeof import('../nf/client').NfClient>, ledger: InstanceType<typeof import('../ledger').Ledger> }} options
+ * @param {{ config: any, confirmLive?: boolean, client: InstanceType<typeof import('../client').NfClient>, ledger: InstanceType<typeof import('../ledger').Ledger> }} options
  */
 function createWriter(options) {
   const { config, ledger } = options;
@@ -55,7 +55,7 @@ function createWriter(options) {
 /**
  * Writers for release. The live-write gate does not apply: each ledger entry
  * is released by the backend that wrote it.
- * @param {{ config: any, client: InstanceType<typeof import('../nf/client').NfClient>, ledger: InstanceType<typeof import('../ledger').Ledger> }} options
+ * @param {{ config: any, client: InstanceType<typeof import('../client').NfClient>, ledger: InstanceType<typeof import('../ledger').Ledger> }} options
  */
 function createReleaseWriters(options) {
   /** @type {Record<string, any>} */

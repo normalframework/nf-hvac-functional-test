@@ -1,3 +1,5 @@
+// GENERATED browser copy of hooks/lib/hvac/checks/evidence.js. Do not edit here: edit the source and run `npm run sync:browser`.
+// The page cannot load from hooks/, so this file is the only reason the code exists twice; a test keeps them identical.
 /**
  * Functional-test evidence: pass/fail checks over one-minute trend samples taken while the existing hooks ran a
  * sequence, the fan operating point on the design fan curve, the per-box override strategy, and a config/plan

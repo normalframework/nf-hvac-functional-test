@@ -1,9 +1,9 @@
 'use strict';
 
-const Rrule = require('../../static/rrule.js');
-const Timetable = require('../../static/timetable.js');
-const Trigger = require('../../static/trigger.js');
-const { NfClient } = require('./nf/client');
+const Rrule = require('../../../static/rrule.js');
+const Timetable = require('../../../static/timetable.js');
+const Trigger = require('../../../static/trigger.js');
+const { NfClient } = require('./client');
 const { readState, writeState } = require('./persist');
 const { readTrigger, writeTrigger } = require('./trigger_store');
 const { nfBaseUrl } = require('./runtime');

@@ -7,8 +7,8 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
-const { loadHaystackModel } = require('./model');
-const { getRole, roleAllowsWrite } = require('./roles');
+const { loadHaystackModel } = require('../nf/model');
+const { getRole, roleAllowsWrite } = require('../nf/roles');
 
 const FILE = 'sim-site-config.json';
 const LAYER = 'hpl:bacnet:1';

@@ -41,7 +41,7 @@ function parsePriorityArray(slots) {
 }
 
 /**
- * @param {InstanceType<typeof import('../nf/client').NfClient>} client
+ * @param {InstanceType<typeof import('../client').NfClient>} client
  * @param {{ uuid: string }} entry
  * @returns {Promise<(number | boolean | string | null)[] | 'unreadable'>}
  */
@@ -51,7 +51,7 @@ async function readArray(client, entry) {
 }
 
 /**
- * @param {InstanceType<typeof import('../nf/client').NfClient>} client
+ * @param {InstanceType<typeof import('../client').NfClient>} client
  * @param {{ uuid: string, priority: number }} entry
  * @returns {Promise<'empty' | 'held' | 'unreadable'>}
  */

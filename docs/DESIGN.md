@@ -319,11 +319,11 @@ Point binding options, in order of precedence per role: the data model (section 
 
 ### 5.3 Data-model-driven planning
 
-The test plan is not hard-coded per site or per box. `hooks/lib/plan.js` is a pure function: internal model plus site policy in, ordered steps and a capability report out. The same planner run on a different model produces a different plan.
+The test plan is not hard-coded per site or per box. `hooks/lib/hvac/airside/plan_airside.js` is a pure function: internal model plus site policy in, ordered steps and a capability report out. The same planner run on a different model produces a different plan.
 
 Two adapters build the same internal model:
 
-- Haystack tags are the primary input. NF points are read as tag sets and layers. Tags come from a `tags` array, marker values on `attrs` (`m:`, `M`, `marker`, or `true`), and from the `class` and comma-separated `markers` attributes. `equipRef` / `ahuRef` attach the point. `schema/haystack-role-map.json` (version field) maps a tag set to one 223P-derived role. Tag names follow Haystack 4 (`cool` / `heat`, `freezeStat`, `ductStatic`, damper tags without an extra `air` marker). The longest matching tag set wins. A `cmd` marker keeps only roles whose tag set includes `cmd`. If two roles still tie, the point gets no role and is listed on `ambiguous`. Forbidden markers are per role (`max` and `min` on setpoint roles). A site may overlay that file; no code change is required to add a tag set. Role names live only in `hooks/lib/roles.js` and this map.
+- Haystack tags are the primary input. NF points are read as tag sets and layers. Tags come from a `tags` array, marker values on `attrs` (`m:`, `M`, `marker`, or `true`), and from the `class` and comma-separated `markers` attributes. `equipRef` / `ahuRef` attach the point. `schema/haystack-role-map.json` (version field) maps a tag set to one 223P-derived role. Tag names follow Haystack 4 (`cool` / `heat`, `freezeStat`, `ductStatic`, damper tags without an extra `air` marker). The longest matching tag set wins. A `cmd` marker keeps only roles whose tag set includes `cmd`. If two roles still tie, the point gets no role and is listed on `ambiguous`. Forbidden markers are per role (`max` and `min` on setpoint roles). A site may overlay that file; no code change is required to add a tag set. Role names live only in `hooks/lib/nf/roles.js` and this map.
 - RDF/223P is not an input in this build. `loadRdfModel` throws `RdfInputDisabledError` (`rdf_input_disabled`) and does not parse Turtle. The hand-written splitter dropped namespaces, kept local names, under-counted triples, and threw on a real 223P export. `schema/rdf-role-map.json` is gone. Those type names were not 223P or Brick terms, and a shared local name such as `brick:Sensor` and `urn:local:Sensor` must not bind the same role. `matchRoleIri` keeps a role only when exactly one full IRI hits the role table. Haystack remains the path that builds a plan.
 
 Writable versus read-only is a model fact, not a per-box branch. A point is model-writable only when it carries a `writable` marker (a `cmd` or `sp` tag alone is not enough). The role registry still has to allow writes. An explicit config binding must also set `writable: true`; that flag cannot promote a point the model marks read-only. If the model says writable and a later priority-array or readback probe disagrees, the point is skipped with `no_priority_array` or `write_not_effective` and is not written.
@@ -487,20 +487,15 @@ app.json
 package.json
 hooks-update/{tick,admin,trigger}.json
 hooks/{tick,admin,trigger}.js          thin adapters: load config, build runner, call it
-hooks/lib/
-  config/        schema + validate
-  roles.js       role registry, units, directions, clamps
-  resolve.js     role binding and unit conversion
-  capability.js  AHU and VAV capability detection
-  machine.js     pure state machine
-  runner.js      effect executor with injected clock, nf, ledger, sampler
-  interlocks.js
-  ledger.js      write-ahead JSONL ledger
-  writers/       nf_command.js, dry_run.js
-  vav/           bas_toggle.js, flush_point.js, airflow_setpoint.js
-  sampler.js     shadow sampling and period boost
-  manifest.js
-  nf/            client.js (REST), types
+hooks/lib/            grouped by job; see docs/HVAC-ALGORITHMS.md
+  hvac/airside/  plan_airside.js (AHU steps)
+  hvac/vav/      execute.js, bas_toggle.js, flush_point.js, airflow_setpoint.js, strategies.js
+  hvac/waterside/ plan_water.js, water_roles.js
+  hvac/checks/   evidence.js (pass/fail rules)
+  hvac/sequence/ machine.js (pure state machine), runner.js (effect executor with injected clock, nf, ledger, sampler), interlocks.js, capability.js
+  nf/            admin, runtime, ledger (write-ahead JSONL), sampler, manifest, roles, units, client.js (REST),
+                 config/ (schema + validate), writers/ (nf_command.js, dry_run.js), model/ (binding)
+  sim/           simulator
 schema/site-config.schema.json
 static/          operator page; pure modules shared with hooks and tests (rrule, timetable, trigger, stateview,
                  touchmap); functional test graphic (s223, haystack-bind, tags-223p, model-source, graphic, schematic, graphic-view); operating point tab (oppoint-math, oppoint-model, oppoint-view, schematic)

@@ -10,13 +10,13 @@ const { createFake } = require('./fixtures/fake/server');
 const { DeviceObject } = require('./fixtures/fake/device');
 const { VirtualClock } = require('./fixtures/fake/clock');
 const { NfClient } = require('../hooks/lib/nf/client');
-const { Ledger } = require('../hooks/lib/ledger');
-const { loadHaystackModel } = require('../hooks/lib/model');
-const { buildPlan } = require('../hooks/lib/plan');
-const { applyDefaults } = require('../hooks/lib/config/defaults');
-const { Runner, runnableSteps } = require('../hooks/lib/runner');
-const { next } = require('../hooks/lib/machine');
-const { shadowUuid } = require('../hooks/lib/sampler');
+const { Ledger } = require('../hooks/lib/nf/ledger');
+const { loadHaystackModel } = require('../hooks/lib/nf/model');
+const { buildPlan } = require('../hooks/lib/hvac/airside/plan_airside');
+const { applyDefaults } = require('../hooks/lib/nf/config/defaults');
+const { Runner, runnableSteps } = require('../hooks/lib/hvac/sequence/runner');
+const { next } = require('../hooks/lib/hvac/sequence/machine');
+const { shadowUuid } = require('../hooks/lib/nf/sampler');
 
 const LAYER = 'hpl:bacnet:1';
 

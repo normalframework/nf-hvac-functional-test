@@ -7,9 +7,9 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const sim = require('../hooks/lib/sim.js');
+const sim = require('../hooks/lib/sim/sim.js');
 const OV = require('../static/overview-model.js');
-const E = require('../static/evidence.js');
+const E = require('../hooks/lib/hvac/checks/evidence.js');
 
 /** Fake DOM: enough of Element for dom.js, flow-anim.js and the views. Path length from M/H/V/L commands. */
 class FakeNode {

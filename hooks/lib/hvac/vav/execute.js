@@ -1,8 +1,8 @@
 'use strict';
 
 const { airflowTarget } = require('./airflow_setpoint');
-const { deviceNumber } = require('../units');
-const { guardWrite } = require('../writers/guard');
+const { deviceNumber } = require('../../nf/units');
+const { guardWrite } = require('../../nf/writers/guard');
 const { flushEffective } = require('./flush_point');
 const { basToggleEffect } = require('./bas_toggle');
 

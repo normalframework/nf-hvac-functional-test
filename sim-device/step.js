@@ -1,7 +1,7 @@
 'use strict';
 // One physics step for the BACnet sim device: reads { values } (sourceId -> number) on stdin, prints the next values.
-// Same catalog and stepPhysics the sim hook uses (hooks/lib/sim.js), so the device and the hook never disagree.
-const sim = require('../hooks/lib/sim.js');
+// Same catalog and stepPhysics the sim hook uses (hooks/lib/sim/sim.js), so the device and the hook never disagree.
+const sim = require('../hooks/lib/sim/sim.js');
 
 const opts = JSON.parse(process.env.NFFT_SIM_OPTIONS || '{}');
 const cat = sim.catalog(undefined, { layout: 'office' });

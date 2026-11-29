@@ -2,7 +2,7 @@
 
 const path = require('node:path');
 const { readJson, writeJsonAtomic } = require('./persist');
-const Trigger = require('../../static/trigger.js');
+const Trigger = require('../../../static/trigger.js');
 
 /**
  * @param {string} root

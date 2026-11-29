@@ -4,10 +4,10 @@ const path = require('node:path');
 const { validateSiteConfig } = require('./config');
 const { Ledger } = require('./ledger');
 const { loadHaystackMap, loadHaystackModel } = require('./model');
-const { NfClient } = require('./nf/client');
-const { buildPlan } = require('./plan');
+const { NfClient } = require('./client');
+const { buildPlan } = require('../hvac/airside/plan_airside');
 const { getRole, roleAllowsWrite } = require('./roles');
-const { Runner } = require('./runner');
+const { Runner } = require('../hvac/sequence/runner');
 
 /**
  * Directory that holds state.json. Tests inject session.root and never use this.
@@ -15,7 +15,7 @@ const { Runner } = require('./runner');
  */
 function defaultStateRoot() {
   if (process.env.NF_HVAC_STATE_DIR) return process.env.NF_HVAC_STATE_DIR;
-  return path.join(__dirname, '..', '..', 'local');
+  return path.join(__dirname, '..', '..', '..', 'local');
 }
 
 /**
@@ -198,11 +198,11 @@ function parseSiteConfig(sdk) {
  */
 function simulatorConfig(sdk) {
   const options = { ...((sdk && sdk.config) || {}), ...((sdk && sdk.options) || {}) };
-  const sim = require('./sim');
+  const sim = require('../sim/sim');
   if (!sim.isArmed(options)) return null;
   const layout = String(sim.unwrapOption ? sim.unwrapOption(options.simulatorLayout) || 'office' : options.simulatorLayout || 'office');
   if (layout.trim() === 'demo') return null;
-  return require('./sim_site_config').load(sdk.stateRoot || defaultStateRoot());
+  return require('../sim/sim_site_config').load(sdk.stateRoot || defaultStateRoot());
 }
 
 /**

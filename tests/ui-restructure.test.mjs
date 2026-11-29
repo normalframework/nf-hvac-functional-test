@@ -57,7 +57,8 @@ test('page: Airside and Waterside are separate windows, each with its own state 
   for (const id of ['airView', 'airMachine', 'waterView', 'waterMachine', 'seqView', 'seqViewW', 'suiteSeg']) assert.match(html, new RegExp(`id="${id}"`));
   for (const f of ['flow-anim.js', 'airside-view.js', 'waterside-view.js']) {
     assert.match(html, new RegExp(`src="${f}"`));
-    assert.match(fs.readFileSync('nfft-manifest.json', 'utf8'), new RegExp(`static/${f}`));
+    // nfft-manifest.json is the deploy file list kept outside git; check it only where it exists (not in CI).
+    if (fs.existsSync('nfft-manifest.json')) assert.match(fs.readFileSync('nfft-manifest.json', 'utf8'), new RegExp(`static/${f}`));
   }
   assert.ok(html.indexOf('src="flow-anim.js"') < html.indexOf('src="airside-view.js"'));
   assert.ok(!html.includes('id="waterPlant"'));

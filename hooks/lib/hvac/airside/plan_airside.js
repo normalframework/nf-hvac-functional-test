@@ -358,4 +358,4 @@ function buildPlan(model, configInput) {
   };
 }
 
-module.exports = { buildPlan };
+module.exports = { buildPlan, REQUIRED_AHU_READS, RECIRC_WRITES, ECONOMIZER_WRITES };

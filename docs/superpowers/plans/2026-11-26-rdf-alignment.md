@@ -1,5 +1,7 @@
 # RDF alignment implementation plan
 
+> **Status (2026-11-29): history.** Task 1 shipped (RDF input refused in the hooks, D19). Oxigraph 0.5.13 is vendored for the graphic only. The remaining tasks (vendoring a shared 223P role Turtle, an RDF planner in the hooks, the OntoEnv/Shifty CI job, the 122-triple export check) are not nfft work: RDF stays in the Open-FDD NF app and nfft binds NF Haystack tags with the Open-FDD roles file (D29). Persistent-graph and SPARQL follow-ups are tracked on Open-FDD.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Stop the hand-written Turtle reader from binding roles, then accept RDF only through vendored Oxigraph 0.5.13 and the shared 223P role file keyed by IRI.

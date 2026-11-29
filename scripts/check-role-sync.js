@@ -1,19 +1,27 @@
 'use strict';
 
+// Checks the vendored Open-FDD role file against its pin and against Open-FDD itself: the local bytes, the file
+// at the pinned release tag and the file at the commit that tag points at must all have the pinned sha256, the
+// pinned version and release, and the same role names. Needs the network (raw.githubusercontent.com).
+
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { assertPinReady, assertSameRoleNames, readOpenfddPin, roleNames } = require('../hooks/lib/nf/roles_sync');
+const {
+  assertDocMatchesPin,
+  assertPinReady,
+  assertSameRoleNames,
+  readOpenfddPin,
+  roleNames,
+  upstreamUrls,
+} = require('../hooks/lib/nf/roles_sync');
 
 const ROOT = path.join(__dirname, '..');
 
 /**
- * @param {string} repo
- * @param {string} ref
- * @param {string} filePath
+ * @param {string} url
  */
-async function fetchUpstream(repo, ref, filePath) {
-  const url = `https://raw.githubusercontent.com/${repo}/${ref}/${filePath}`;
+async function fetchBytes(url) {
   const response = await fetch(url);
   if (!response.ok) {
     throw new Error(`Open-FDD roles fetch failed ${response.status} ${url}`);
@@ -21,30 +29,30 @@ async function fetchUpstream(repo, ref, filePath) {
   return Buffer.from(await response.arrayBuffer());
 }
 
+/** @param {Buffer} bytes */
+const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
+
 async function main() {
   const pin = assertPinReady(readOpenfddPin());
-  const localPath = path.join(ROOT, pin.path);
-  const localBytes = fs.readFileSync(localPath);
-  const localHash = crypto.createHash('sha256').update(localBytes).digest('hex');
+  const localBytes = fs.readFileSync(path.join(ROOT, pin.path));
+  const localHash = sha256(localBytes);
   if (localHash !== pin.sha256) {
     throw new Error(`Vendored roles sha256 ${localHash} does not match pin ${pin.sha256}`);
   }
-  const local = JSON.parse(localBytes.toString('utf8'));
-  if (local.version !== pin.version) {
-    throw new Error(`Vendored roles version ${local.version} does not match pin ${pin.version}`);
+  const local = assertDocMatchesPin(pin, JSON.parse(localBytes.toString('utf8')));
+  for (const url of upstreamUrls(pin)) {
+    const remoteBytes = await fetchBytes(url);
+    const remoteHash = sha256(remoteBytes);
+    if (remoteHash !== pin.sha256) {
+      throw new Error(`Open-FDD ${url} sha256 ${remoteHash} does not match pin ${pin.sha256}`);
+    }
+    if (!remoteBytes.equals(localBytes)) {
+      throw new Error(`Open-FDD ${url} bytes differ from the vendored file`);
+    }
+    const remote = assertDocMatchesPin(pin, JSON.parse(remoteBytes.toString('utf8')));
+    assertSameRoleNames(roleNames(local), roleNames(remote));
   }
-  const upstream = pin.upstream;
-  const remoteBytes = await fetchUpstream(upstream.repo, upstream.ref, upstream.path);
-  const remoteHash = crypto.createHash('sha256').update(remoteBytes).digest('hex');
-  if (remoteHash !== pin.sha256) {
-    throw new Error(`Open-FDD ${upstream.ref} sha256 ${remoteHash} does not match pin ${pin.sha256}`);
-  }
-  const remote = JSON.parse(remoteBytes.toString('utf8'));
-  assertSameRoleNames(roleNames(local), roleNames(remote));
-  if (remote.version !== pin.version) {
-    throw new Error(`Open-FDD roles version ${remote.version} does not match pin ${pin.version}`);
-  }
-  console.log(`roles: pinned ${pin.version} at ${upstream.ref} (${local.roles.length} names). intended tag ${pin.intended_tag} is not flipped.`);
+  console.log(`roles: ${pin.version} pinned to ${pin.upstream.repo} ${pin.upstream.ref} (${pin.upstream.commit}), ${local.roles.length} roles, sha256 ${pin.sha256}`);
 }
 
 main().catch((error) => {

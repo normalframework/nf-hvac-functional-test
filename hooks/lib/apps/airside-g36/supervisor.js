@@ -3,7 +3,7 @@
  * Airside supervisory reset: Guideline 36 duct static pressure and supply air temperature trim and respond on each
  * air handler, written as supervisory setpoints through one NF command per air handler.
  *
- * Safety (core/supervisory.js and docs/OPTIMIZATION-SAFETY.md):
+ * Safety (core/supervisory.js and docs/AIRSIDE-RESETS.md, docs/SAFETY_CLASSES.md):
  * - Off by default: an air handler is only touched when the per-site scope enables it for optimization
  *   (core/scope.js, parent gating) and the site config allow-lists the output under optimization.airside.outputs.
  *   Role direction comes from the functional-test vocabulary, where these setpoints are read-only, so the allow-list

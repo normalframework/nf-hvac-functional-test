@@ -1,6 +1,8 @@
 # Airside Guideline 36 trim and respond
 
-Status: reference implementation, simulator only. Nothing in this app writes to equipment.
+Status: reference blocks plus the `airside` hook ([docs/AIRSIDE-RESETS.md](../../docs/AIRSIDE-RESETS.md)), which writes
+supervisory setpoints only when the scope, the site config allow-list and both dry-run flags allow it. Run it on the
+simulator first.
 
 Production Guideline 36 sequences are planned as the LBNL Modelica CDL sequences compiled to NF JavaScript with
 [normalframework/obc](https://github.com/normalframework/obc) (see also normalframework/gl36-demo). This app keeps a
@@ -13,10 +15,10 @@ The app is split so each layer can be replaced on its own:
 
 | Layer | Files | Role |
 |---|---|---|
-| Logic | `hooks/lib/apps/airside-g36/reference/trim_respond.js` (today); CDL-generated modules (later) | Pure functions and closures. No I/O, no point names. |
+| Logic | `hooks/lib/apps/airside-g36/reference/trim_respond.js` (`js` engine); `generated/obc/` (`cdl` engine), picked by the `airsideEngine` option | Pure functions and closures. No I/O, no point names. |
 | Binding | `hooks/lib/apps/airside-g36/binding.js` | Maps Open-FDD roles from the NF data model to the logic's connectors, per AHU and per zone. Reports gaps. |
-| Adapter, simulator | `hooks/lib/apps/airside-g36/tr_scenario.js` (JS teaching plant); EnergyPlus over `cosim-http/1.0` (later) | Feeds bound inputs from a plant model and records outputs. |
-| Adapter, field | `hooks/lib/core/supervisory.js` with the core writers | Optimization-class writes: priority, clamps, stale-data watchdog, supervisory lock. Not enabled by this app. |
+| Adapter, simulator | `hooks/lib/apps/airside-g36/tr_scenario.js` (JS teaching plant); EnergyPlus over `cosim-http/1.0` (`scripts/airside-closed-loop.mjs`, and the sim device) | Feeds bound inputs from a plant model and records outputs. |
+| Adapter, field | `hooks/airside.js`, `hooks/lib/apps/airside-g36/supervisor.js`, `hooks/lib/core/supervisory.js` | Optimization-class writes: priority, clamps, stale-data watchdog, functional-test pre-emption. Off by default. |
 
 Equipment is selected only through the data model: any AHU with zones whose `airRef` points at it binds. Scope
 ([docs/SCOPE.md](../../docs/SCOPE.md)) then limits it: trim and respond runs only on an air handler enabled for
@@ -63,5 +65,5 @@ fix, are in [generated/obc](../../generated/obc/README.md). `tests/obc-generated
 respond next to `createDuctStaticTR`: they agree while trimming, at the limits and across a fan stop and restart,
 once the CDL block's extra time step after the delay is lined up. When responding they differ on purpose: Guideline 36
 and the CDL block apply the trim every time step and add the response on top, while the field program behind
-`createDuctStaticTR` responds without trimming. The reference blocks stay the cross-check; no hook runs the generated
-code yet. See [docs/CDL_COVERAGE.md](../../docs/CDL_COVERAGE.md).
+`createDuctStaticTR` responds without trimming. The `airside` hook runs either one (`airsideEngine`); closed-loop numbers are in
+[docs/AIRSIDE-RESETS.md](../../docs/AIRSIDE-RESETS.md). See [docs/CDL_COVERAGE.md](../../docs/CDL_COVERAGE.md).

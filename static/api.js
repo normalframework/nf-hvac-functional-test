@@ -107,6 +107,8 @@
       status: () => admin('status'),
       trigger: (/** @type {string} */ op, /** @type {any} */ payload) => admin('trigger', { ...(payload || {}), op }),
       planPreview: (/** @type {any} */ payload) => admin('plan_preview', payload || {}),
+      /** Per-site equipment scope (get, set). Changes the scope file only; writes no point. */
+      scope: (/** @type {string} */ op, /** @type {any} */ payload) => admin('scope', { ...(payload || {}), op }),
       target: () => admin('target'),
       /** One of this app's deployed files as text (the State machine code viewer). Read only. */
       async appFile(/** @type {string} */ file) {

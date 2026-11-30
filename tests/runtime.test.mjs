@@ -119,6 +119,12 @@ test('the factory refuses a bad config and builds a dry-run runner from uuids', 
     },
   };
   const factory = createFactory(session, { options: { siteConfig: exampleConfig(), nfBaseUrl: 'http://127.0.0.1:9' } });
+  // Default scope: nothing enabled for functional tests, so no runner.
+  assert.equal(await factory({ confirm_live: true }), null);
+  assert.equal(session.last_error, 'scope_empty');
+  const Scope = require('../hooks/lib/core/scope.js');
+  require('../hooks/lib/core/scope_store.js').save(root, Scope.setFlags(Scope.emptyScope(),
+    exampleConfig().equipment.map((/** @type {any} */ e) => ({ id: e.id, cls: 'functional_test', on: true }))));
   const runner = await factory({ confirm_live: true });
   assert.ok(runner);
   assert.equal(queries, 0);

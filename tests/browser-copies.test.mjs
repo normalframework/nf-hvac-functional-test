@@ -8,7 +8,7 @@ const { plan, COPIES } = require('../scripts/sync-browser-copies.js');
 
 test('browser copies: the page copy of each shared file is the hooks/lib source plus its generated header', () => {
   for (const item of plan()) assert.equal(item.current, item.text, `${item.copy} is stale: run npm run sync:browser`);
-  assert.deepEqual(COPIES.map(([s]) => s), ['hooks/lib/core/evidence.js', 'hooks/lib/apps/functional-test/vav/strategies.js']);
+  assert.deepEqual(COPIES.map(([s]) => s), ['hooks/lib/core/evidence.js', 'hooks/lib/apps/functional-test/vav/strategies.js', 'hooks/lib/core/scope.js', 'hooks/lib/apps/airside-g36/reference/trim_respond.js', 'hooks/lib/apps/airside-g36/tr_scenario.js']);
 });
 
 test('browser copies: the page loads them, and the shared code itself lives only under hooks/lib', () => {

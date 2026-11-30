@@ -8,6 +8,8 @@ const { NfClient } = require('../../core/client');
 const { buildPlan } = require('./airside/plan_airside');
 const { getRole, roleAllowsWrite } = require('../../core/roles');
 const { Runner } = require('../../core/sequence/runner');
+const Scope = require('../../core/scope');
+const ScopeStore = require('../../core/scope_store');
 
 /**
  * Directory that holds state.json. Tests inject session.root and never use this.
@@ -138,8 +140,14 @@ function createFactory(session, sdk) {
         session.last_error = 'site_config';
         return null;
       }
+      // Only equipment enabled for functional tests in the per-site scope, with parent gating (core/scope.js).
+      const scoped = Scope.applyToConfig(validated.config, ScopeStore.load(session.root), 'functional_test');
+      if (!scoped.config) {
+        session.last_error = 'scope_empty';
+        return null;
+      }
       const client = session.client || new NfClient({ baseUrl: nfBaseUrl(sdk), sleep: async () => {} });
-      const resolved = await resolveQueryBindings(validated.config, client);
+      const resolved = await resolveQueryBindings(scoped.config, client);
       // A scheduled dry-run rehearsal is dry-run even when the site policy allows live writes.
       let config = args && args.dry_run === true ? { ...resolved, dry_run: true } : resolved;
       if (args && args.system_id) config = { ...config, _system_id: args.system_id };

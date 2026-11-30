@@ -646,3 +646,27 @@ details.legacy > summary { cursor: pointer; font-weight: 700; padding: 4px 0; }
 .pc-curve-chart { height: 280px; }
 .pc-curve p { font-size: 11px; margin: 4px 0 0; }
 .pc-missing { margin: 4px 0; padding-left: 18px; font-size: 12px; }
+
+/* Guideline 36 trim and respond panel (g36-tr-view.js). */
+.tr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 1000px) { .tr-grid { grid-template-columns: 1fr; } }
+.tr-card { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+.tr-card-h { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 4px; }
+.banner.tr-sim { background: #fef3c7; color: #78350f; border: 1px solid #fcd34d; padding: 6px 10px; border-radius: 6px; margin: 6px 0; font-weight: 600; }
+[data-theme="dark"] .banner.tr-sim { background: #451a03; color: #fde68a; border-color: #92400e; }
+.tr-bind { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; font-size: 12px; margin: 0; }
+.tr-bind dt { color: var(--muted); }
+.tr-bind dd { margin: 0; }
+
+/* Equipment scope (scope-view.js): indicator pills and the checkbox tree. */
+.pill.scope-on { background: var(--good); color: #04111d; }
+.pill.scope-off { background: var(--cell-line); color: var(--muted); }
+.pill.scope-parent { background: var(--warm); color: #04111d; }
+button.scope-pill { border: 0; cursor: pointer; font: inherit; }
+.scope-branch { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 8px 0; }
+.scope-branch > summary { cursor: pointer; padding: 2px 0; }
+.scope-table td { vertical-align: middle; }
+.scope-name.d1 { padding-left: 28px; }
+.scope-name.d2 { padding-left: 48px; }
+.scope-name.d3 { padding-left: 68px; }
+.scope-line { margin: 4px 0 6px; }

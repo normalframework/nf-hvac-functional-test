@@ -86,6 +86,23 @@
     const airView = g.NfftAirsideView.mount({ api, host: $('airView'), feed, status: () => (statusOk ? status : null), preview: () => preview, units: () => simulator.units() });
     // Psychrometric chart and airside performance curves: same model feed and units as the airside window.
     const psychro = g.NfftPsychroView.mount({ host: $('airPsychro'), feed, units: () => simulator.units() });
+    // Guideline 36 trim and respond reference panel: simulator data for the zones the model lists.
+    // Per-equipment scope (default off, stored per site): the Scope tab, the header indicator, and the panels that use it.
+    const scopeCtl = g.NfScopeView.createController({ api, demo });
+    const scopeView = g.NfScopeView.mount({ host: $('scopeView'), feed, ctl: scopeCtl });
+    const trPanel = g.NfG36TrView.mount({ host: $('airTR'), feed, units: () => simulator.units(), scope: scopeCtl });
+    function renderScopePill() {
+      const m = feed.model();
+      const pill = $('scopePill');
+      if (!m) { pill.textContent = 'Scope · reading model'; pill.className = 'pill scope-pill scope-off'; return; }
+      const ind = g.NfScopeView.indicator(scopeCtl.get(), g.NfScopeView.treeFromOverview(m));
+      pill.textContent = scopeCtl.error() ? 'Scope · unreadable, treated as off' : ind.text;
+      pill.className = `pill scope-pill ${ind.any && !scopeCtl.error() ? 'scope-on' : 'scope-off'}`;
+    }
+    scopeCtl.onChange(() => { renderScopePill(); if (tab === 'airside') trPanel.render(); });
+    $('scopePill').addEventListener('click', () => showTab('scope'));
+    scopeCtl.load();
+    Promise.resolve(feed.ensure()).then(renderScopePill, renderScopePill);
     const waterView = g.NfftWatersideView.mount({ api, host: $('waterView'), feed, status: () => (statusOk ? status : null), preview: () => waterPreview, units: () => simulator.units() });
     for (const [View, name, pv] of [[g.NfftAirsideView, 'simAir', () => preview], [g.NfftWatersideView, 'simWater', () => waterPreview]]) {
       const host = document.createElement('div');
@@ -104,7 +121,7 @@
       simulator.setUnits(simulator.units() === 'si' ? 'imperial' : 'si');
       syncUnits();
       renderTab();
-      if (tab === 'airside') psychro.render();
+      if (tab === 'airside') { psychro.render(); trPanel.render(); }
     });
     const live = () => (statusOk ? status : null);
     const sequence = g.NfftSequenceView.mount({ api, demo, host: $('seqView'), status: live, preview: () => preview, suite: 'airside' });
@@ -291,6 +308,8 @@
       // The 223P model check (Oxigraph) only loads when its section is opened.
       const modelCheck = /** @type {HTMLDetailsElement} */ ($('airModelCheck'));
       if (tab === 'airside') psychro.activate(); else psychro.deactivate();
+      if (tab === 'airside') trPanel.activate(); else trPanel.deactivate();
+      if (tab === 'scope') scopeView.activate(); else scopeView.deactivate();
       if (tab === 'airside') { airView.activate(); airOp.activate(); if (modelCheck.open) graphic.activate(); else graphic.deactivate(); } else { airView.deactivate(); graphic.deactivate(); airOp.deactivate(); }
       if (tab === 'waterside') { waterView.activate(); waterOp.activate(); } else { waterView.deactivate(); waterOp.deactivate(); }
       if (tab === 'sim') simulator.activate();

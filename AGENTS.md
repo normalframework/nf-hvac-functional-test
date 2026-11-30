@@ -45,6 +45,10 @@ Details in `docs/SAFETY_CLASSES.md`.
   functional test pre-empts.
 - NF ships its own Guideline 36. The Guideline 36 code here is an open reference that can be verified in the
   simulator; never run two supervisors on one AHU or plant.
+- Per-equipment scope (`docs/SCOPE.md`): every model item has `optimization` and `functional_test` flags, default
+  OFF, stored per site in `scope.json`. Hooks act only on enabled items with parent gating (a box under an air
+  handler that is not enabled is out); trim and respond counts requests only from enabled zones. Never hard-code
+  scope in an app; read it with `hooks/lib/core/scope.js`.
 - Everything works in simulation first. Field use is an attended handoff: a person and a coding agent tune the hook
   on the real equipment with the launch checks and keep that tuned hook in their own private repository.
 

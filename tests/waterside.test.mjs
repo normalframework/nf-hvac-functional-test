@@ -147,6 +147,9 @@ test('abort from the admin hook reaches a run held by the tick hook through the 
   // A start still pending is cancelled before it writes anything.
   const cfg = JSON.parse(fs2.readFileSync('examples/site-config.example.json', 'utf8'));
   adminSession.options = { siteConfig: JSON.stringify(cfg) };
+  assert.equal((await act(adminSession, 'start', { confirm_live: true, live: true, run_id: 'r0' })).code, 'scope_empty');
+  const changes = cfg.equipment.map((/** @type {any} */ e) => ({ id: e.id, cls: 'functional_test', on: true }));
+  assert.equal((await act(adminSession, 'scope', { op: 'set', changes })).ok, true);
   const started = await act(adminSession, 'start', { confirm_live: true, live: true, run_id: 'r1' });
   assert.equal(started.pending, true);
   const asked = await act(adminSession, 'abort');

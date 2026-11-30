@@ -13,6 +13,9 @@ const ROOT = path.join(__dirname, '..');
 const COPIES = [
   ['hooks/lib/core/evidence.js', 'static/evidence.js'],
   ['hooks/lib/apps/functional-test/vav/strategies.js', 'static/ftest-strategies.js'],
+  ['hooks/lib/core/scope.js', 'static/scope-core.js'],
+  ['hooks/lib/apps/airside-g36/reference/trim_respond.js', 'static/g36-trim-respond.js'],
+  ['hooks/lib/apps/airside-g36/tr_scenario.js', 'static/g36-tr-scenario.js'],
 ];
 
 /** @param {string} source */

@@ -32,7 +32,7 @@ module.exports = [
   },
   {
     // Shared by the hooks (CommonJS) and the page (browser global); the page gets a generated copy in static/.
-    files: ['hooks/lib/core/evidence.js', 'hooks/lib/apps/functional-test/vav/strategies.js'],
+    files: ['hooks/lib/core/evidence.js', 'hooks/lib/apps/functional-test/vav/strategies.js', 'hooks/lib/core/scope.js', 'hooks/lib/apps/airside-g36/reference/trim_respond.js', 'hooks/lib/apps/airside-g36/tr_scenario.js'],
     languageOptions: { globals: { ...globals.browser } },
   },
   {

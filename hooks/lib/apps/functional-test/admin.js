@@ -8,6 +8,8 @@ const { ulid } = require('../../core/ulid');
 const Rrule = require('../../../../static/rrule.js');
 const Trigger = require('../../../../static/trigger.js');
 const { readTrigger, writeTrigger } = require('./trigger_store');
+const Scope = require('../../core/scope');
+const ScopeStore = require('../../core/scope_store');
 
 const ACTIVE = new Set(['PRECHECK', 'BASELINE', 'STEP', 'RECOVERY', 'RELEASING', 'NEEDS_ATTENTION']);
 
@@ -236,6 +238,48 @@ function startGate(session, args) {
   return signoff.gate(session.root || require('./runtime').defaultStateRoot(), session.options, config, args);
 }
 
+/**
+ * Functional tests act only on equipment enabled for them in the per-site scope (core/scope.js), with parent gating.
+ * A start whose config has nothing in scope is refused before anything is queued.
+ * @param {any} session
+ */
+function scopeGate(session) {
+  const config = configInForce(session);
+  if (!config) return { ok: true };
+  const root = session.root || require('./runtime').defaultStateRoot();
+  const applied = Scope.applyToConfig(config, ScopeStore.load(root), 'functional_test');
+  if (!applied.config) return { ok: false, code: 'scope_empty', excluded: applied.excluded.length };
+  return { ok: true };
+}
+
+/**
+ * Read or change the per-site equipment scope. Changes only the scope file in the app state folder; no point writes.
+ * @param {any} session @param {any} args
+ */
+function scopeAction(session, args) {
+  const root = session.root || require('./runtime').defaultStateRoot();
+  const op = String(args.op || 'get');
+  const current = ScopeStore.load(root);
+  if (op === 'get') return { ok: true, writes: 0, scope: current };
+  const nowIso = new Date(nowOf(session)).toISOString();
+  try {
+    if (op === 'set') {
+      let changes = args.changes;
+      if (typeof changes === 'string') changes = JSON.parse(changes);
+      if (!Array.isArray(changes) || changes.length > Scope.MAX_ITEMS) return { ok: false, code: 'bad_changes', writes: 0 };
+      return { ok: true, writes: 0, scope: ScopeStore.save(root, Scope.setFlags(current, changes, undefined, nowIso)) };
+    }
+    if (op === 'tuning') {
+      let tuning = args.tuning;
+      if (typeof tuning === 'string') tuning = JSON.parse(tuning);
+      return { ok: true, writes: 0, scope: ScopeStore.save(root, Scope.setTuning(current, String(args.id || ''), tuning, nowIso)) };
+    }
+  } catch (error) {
+    return { ok: false, code: 'bad_scope', message: String(/** @type {any} */ (error).message || error), writes: 0 };
+  }
+  return { ok: false, code: 'unknown_op', writes: 0 };
+}
+
 /** @param {any} session @param {any} args */
 function signoffAction(session, args) {
   const signoff = require('./signoff');
@@ -287,6 +331,8 @@ async function adminAction(session, action, args = {}) {
     if (!gated.ok) return { ...gated, writes: 0 };
     const ordered = airsideFirstGate(session, args);
     if (!ordered.ok) return { ...ordered, writes: 0 };
+    const scoped = scopeGate(session);
+    if (!scoped.ok) return { ...scoped, writes: 0 };
     const runId = args.run_id || ulid();
     if (session.root) {
       const saved = readState(session.root);
@@ -328,6 +374,7 @@ async function adminAction(session, action, args = {}) {
     return session.last;
   }
   if (action === 'signoff') return signoffAction(session, args);
+  if (action === 'scope') return scopeAction(session, args);
   if (action === 'target') return targetInfo(session);
   if (action === 'status') return status(session);
   if (action === 'trigger') {

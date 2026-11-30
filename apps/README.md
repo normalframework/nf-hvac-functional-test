@@ -8,7 +8,7 @@ first: the JS teaching plant and the EnergyPlus co-simulation (`docs/COSIM_CONTR
 | App | Folder | Safety class | Status |
 |---|---|---|---|
 | Functional test (AHU, VAV max cooling, hot-water waterside) | [functional-test](functional-test/) | Functional test | Implemented |
-| Airside Guideline 36 trim and respond | [airside-g36](airside-g36/) | Optimization | Added in a later change |
+| Airside Guideline 36 trim and respond | [airside-g36](airside-g36/) | Optimization (reference, simulator only) | Reference implementation |
 | Chiller plant dashboards and plant trim and respond | [chiller-plant](chiller-plant/) | Read only, then optimization | Added in a later change |
 | Boiler plant | [boiler-plant](boiler-plant/) | Optimization | Placeholder |
 | Optimal start | [optimal-start](optimal-start/) | Optimization | Placeholder |
@@ -33,6 +33,12 @@ NF runs hooks from `hooks/` and serves the page from `static/` of one app root, 
 See [docs/SAFETY_CLASSES.md](../docs/SAFETY_CLASSES.md). In short: functional tests are short, attended overrides that
 always release; optimization sequences are continuous supervisory writes at a lower BACnet priority with a stale-data
 watchdog, clamps and a supervisory lock that a functional test pre-empts.
+
+## Equipment scope
+
+Every item in the data model has `optimization` and `functional_test` enable flags, default OFF and stored per site.
+Hooks act only on enabled items, with parent gating; out-of-scope equipment stays on its local control. See
+[docs/SCOPE.md](../docs/SCOPE.md).
 
 ## Simulation first, private field hooks
 

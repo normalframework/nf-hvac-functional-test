@@ -226,7 +226,7 @@
       if (r.pointType === 'SITE') { site = site || a.dis || r.name || ''; if (elevationM === null) elevationM = elevation(a.geoElevation); continue; }
       if (r.pointType === 'EQUIPMENT' || (m.includes('equip') && !a.equipRef)) {
         const id = a.id || r.name;
-        equips.set(id, { id, label: a.dis || r.name || id, markers: m, kind: kindOf(m), airRef: a.airRef || a.isFedBy || '', floor: a.floor || '', zoneGroup: a.zoneGroup || '', site: a.siteRef || '', sim: String(id).startsWith('nfft-sim-'), design: nameplate(a) });
+        equips.set(id, { id, label: a.dis || r.name || id, markers: m, kind: kindOf(m), airRef: a.airRef || a.isFedBy || '', plantRef: a.chilledWaterPlantRef || a.hotWaterPlantRef || a.condenserWaterPlantRef || a.plantRef || '', floor: a.floor || '', zoneGroup: a.zoneGroup || '', site: a.siteRef || '', sim: String(id).startsWith('nfft-sim-'), design: nameplate(a) });
         continue;
       }
       if (!a.equipRef || m.includes('fdd') || m.includes('fault') || a.application_id === 'open-fdd' || a.type === 'fdd-result') continue;

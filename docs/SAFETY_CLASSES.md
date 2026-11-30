@@ -24,6 +24,11 @@ Two kinds of hooks write to equipment. They share the core writers and release p
   equipment; the optimization relinquishes and waits until the lock is free and its inputs are fresh again.
 - Dry-run and simulator targets first, like functional tests.
 
+## Scope
+
+Both classes act only on equipment enabled for them in the per-site scope, with parent gating; everything else stays
+on its local control. Scope is OFF by default. See [SCOPE.md](SCOPE.md).
+
 ## One supervisor per equipment
 
 NF ships its own Guideline 36 applications. Two supervisors on one AHU or plant would fight. The Guideline 36 code

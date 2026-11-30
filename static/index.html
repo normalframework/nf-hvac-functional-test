@@ -58,6 +58,13 @@
 <script defer src="psychro-model.js"></script>
 <script defer src="airside-curves.js"></script>
 <script defer src="psychro-view.js"></script>
+<!-- Per-equipment scope (generated copy of hooks/lib/core/scope.js) and the Scope tab. -->
+<script defer src="scope-core.js"></script>
+<script defer src="scope-view.js"></script>
+<!-- Guideline 36 trim and respond reference (generated copies of hooks/lib/apps/airside-g36/) and its panel. -->
+<script defer src="g36-trim-respond.js"></script>
+<script defer src="g36-tr-scenario.js"></script>
+<script defer src="g36-tr-view.js"></script>
 <script defer src="waterside-view.js"></script>
 <script defer src="sequence-view.js"></script>
 <script defer src="nf-schedule-view.js"></script>
@@ -74,6 +81,7 @@
   <div class="spacer"></div>
   <div id="modeBadge" class="mode-badge unknown" role="status" aria-live="polite"><span class="mode-dot"></span><b id="modeText">STATUS UNKNOWN</b><span id="modeSub" class="mode-sub"></span></div>
   <span id="demoPill" class="pill demo-pill" hidden>DEMO · fixture data · no station</span>
+  <button id="scopePill" class="pill scope-pill scope-off" type="button" title="Equipment enabled for optimization and functional tests. Open the Scope tab.">Scope · reading model</button>
   <button id="abortBtn" class="btn danger" type="button" hidden>Abort and release</button>
   <button class="btn" id="unitsToggle" type="button" title="Display units">°C · SI</button>
   <button class="btn" id="themeToggle" type="button">☾ dark</button>
@@ -85,6 +93,7 @@
   <button type="button" data-tab="machine">State machine</button>
   <button type="button" data-tab="schedule">Schedule</button>
   <button type="button" data-tab="history">Run history</button>
+  <button type="button" data-tab="scope">Scope</button>
 </nav>
 <main>
   <div id="err" role="alert"></div>
@@ -98,9 +107,14 @@
     <div id="simDash"></div>
   </section>
 
+  <section class="tab" id="tab-scope">
+    <div id="scopeView"></div>
+  </section>
+
   <section class="tab" id="tab-airside">
     <div id="airView"></div>
     <div id="airPsychro" class="mt"></div>
+    <div id="airTR" class="mt"></div>
     <div class="panel">
       <h2>Supply fan operating point <span class="hint">fan curve, duct system curve and the live operating point, from the data model · read only</span>
         <button class="btn" type="button" id="airRefresh">Re-read model</button>

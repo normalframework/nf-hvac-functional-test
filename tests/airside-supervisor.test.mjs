@@ -265,3 +265,10 @@ test('airside: NF live reads without a timestamp count as fresh; a failed read s
   assert.match(st.ahus[0].reason, /^watchdog:oat/);
   assert.equal(nf.commands.length, 0);
 });
+
+test('cdl engine returns setpoints rounded to 1e-4 (no K conversion noise)', async () => {
+  const hist = Array.from({ length: 30 }, (_, i) => ({ t: i * 60, fan: true, oat: 30, reqP: 0, reqC: 0 }));
+  const r = Engines.replay('cdl', hist);
+  assert.equal(r.satSp, 12);
+  assert.equal(Math.round(r.dspSp * 1e4) / 1e4, r.dspSp);
+});

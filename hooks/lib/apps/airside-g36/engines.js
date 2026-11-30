@@ -127,9 +127,11 @@ function replayCdl(history, p) {
     const oat = h.oat === null ? null : h.oat + K;
     satSp = oat === null ? null : sat({ TOut: oat, u1SupFan: h.fan, uOpeMod: h.fan ? 1 : 7, uZonTemResReq: h.reqC }).TAirSupSet - K;
   }
+  // The CDL blocks work in K: 285.15 - 273.15 leaves float noise (11.999999999999943), so round what gets written.
+  const r4 = (/** @type {number | null} */ v) => (Number.isFinite(v) ? Math.round(/** @type {number} */ (v) * 1e4) / 1e4 : null);
   return {
-    dspSp: Number.isFinite(dspSp) ? /** @type {number} */ (dspSp) : null,
-    satSp: Number.isFinite(satSp) ? /** @type {number} */ (satSp) : null,
+    dspSp: r4(dspSp),
+    satSp: r4(satSp),
     tMax: null,
     status: { dsp: 'ok', sat: satSp === null ? 'null' : 'ok' },
   };

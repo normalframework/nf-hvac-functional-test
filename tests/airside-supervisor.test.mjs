@@ -27,6 +27,7 @@ function siteConfig(extra = {}) {
           { equipment: 'ahu-1', role: 'discharge_air_temperature_setpoint', min: 12, max: 18 },
         ],
         priority: 13,
+        dry_run: false,
       },
     },
     equipment: [
@@ -225,4 +226,14 @@ test('admin airside action: status reads the last run, release cancels every g36
   const rel = await adminAction(session, 'airside', { op: 'release' });
   assert.deepEqual(rel.cancelled, ['g36-ahu-1']);
   assert.deepEqual(nf.commands.map((c) => c.name), ['ftest-run-ahu-1']);
+});
+
+test('airside stays dry run when only the site dry_run is false', async () => {
+  const config = siteConfig();
+  delete config.optimization.airside.dry_run;
+  assert.equal(policyOf(config).dryRun, true);
+  config.optimization.airside.dry_run = false;
+  assert.equal(policyOf(config).dryRun, false);
+  config.dry_run = true;
+  assert.equal(policyOf(config).dryRun, true);
 });

@@ -8,7 +8,7 @@
  *   (core/scope.js, parent gating) and the site config allow-lists the output under optimization.airside.outputs.
  *   Role direction comes from the functional-test vocabulary, where these setpoints are read-only, so the allow-list
  *   is the only write authorization; `writable` on the binding is neither needed nor read.
- * - Dry run unless the site config says dry_run false: compute, record, write nothing.
+ * - Dry run unless both the site config and optimization.airside say dry_run false: compute, record, write nothing.
  * - Functional tests pre-empt: while a run is active (state.json phase) every air handler is released and nothing is
  *   written.
  * - Stale or missing inputs release the air handler (watchdog); every value is clamped to the allow-list range and the
@@ -96,7 +96,9 @@ function policyOf(config) {
     sharedPriority: a.shared_priority === true,
     maxAgeS: Number.isFinite(a.max_input_age_s) ? a.max_input_age_s : 300,
     leaseS: Number.isFinite(a.command_lease_s) ? a.command_lease_s : 180,
-    dryRun: !(config && config.dry_run === false),
+    // Live only when both the site (dry_run) and the airside block (optimization.airside.dry_run) say false, so a
+    // site config made live for functional tests does not make optimization live too.
+    dryRun: !(config && config.dry_run === false) || a.dry_run !== false,
   };
 }
 

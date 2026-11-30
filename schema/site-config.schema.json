@@ -197,6 +197,7 @@
               }
             },
             "priority": { "type": "integer", "minimum": 3, "maximum": 16, "description": "BACnet priority the writes must land at (default 13). NF's command service writes at its BACNET_PRIORITY; writes stop when the two differ." },
+            "dry_run": { "type": "boolean", "description": "Optimization writes happen only when this and the site dry_run are both false. Default true." },
             "shared_priority": { "type": "boolean", "description": "Allow writes when the functional test uses the same command priority. Pre-emption then relies on the hook releasing while a run is active." },
             "max_input_age_s": { "type": "number", "minimum": 30, "maximum": 3600 },
             "command_lease_s": { "type": "number", "minimum": 60, "maximum": 1800 }

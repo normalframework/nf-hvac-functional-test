@@ -44,6 +44,7 @@ const config = {
         { equipment: ahuId, role: 'discharge_air_temperature_setpoint', min: 12, max: 18 },
       ],
       priority: 13,
+      dry_run: false,
     },
   },
 };

@@ -1,0 +1,53 @@
+{
+  "kind": "plant-layout",
+  "version": 1,
+  "sample": true,
+  "quality": "design",
+  "note": "SAMPLE data for demo building 2: a generic large office with a chilled-water plant, for the simulator only. Not a real site; ratings are round teaching numbers, not a selection.",
+  "site": { "id": "sample-office", "dis": "Sample large office", "elevationM": 180, "floorAreaM2": 46000 },
+  "plant": {
+    "id": "chw-plant-1",
+    "dis": "Chilled water plant",
+    "type": "chilled_water",
+    "arrangement": "primary-variable, dedicated condenser pumps and tower cells per chiller",
+    "design": {
+      "chwSupplyC": 6.7,
+      "chwReturnC": 12.2,
+      "cwSupplyC": 29.4,
+      "cwReturnC": 35.0,
+      "wetBulbC": 25.6,
+      "towerApproachK": 3.8,
+      "chwDpKpa": 103,
+      "cwSupplyMinC": 18.3,
+      "peakLoadKw": 2900
+    },
+    "chillers": [
+      { "id": "ch-1", "dis": "Chiller 1", "capacityKw": 1407, "powerKw": 226, "chwFlowLs": 61.0, "minPlr": 0.15, "drive": "constant-speed" },
+      { "id": "ch-2", "dis": "Chiller 2", "capacityKw": 1407, "powerKw": 226, "chwFlowLs": 61.0, "minPlr": 0.15, "drive": "constant-speed" },
+      { "id": "ch-3", "dis": "Chiller 3", "capacityKw": 703, "powerKw": 120, "chwFlowLs": 30.5, "minPlr": 0.10, "drive": "variable-speed" }
+    ],
+    "towers": [
+      { "id": "ct-1", "dis": "Cooling tower cell 1", "serves": "ch-1", "fanKw": 30, "cwFlowLs": 70.0 },
+      { "id": "ct-2", "dis": "Cooling tower cell 2", "serves": "ch-2", "fanKw": 30, "cwFlowLs": 70.0 },
+      { "id": "ct-3", "dis": "Cooling tower cell 3", "serves": "ch-3", "fanKw": 15, "cwFlowLs": 35.0 }
+    ],
+    "chwPumps": [
+      { "id": "chwp-1", "dis": "CHW pump 1", "flowLs": 61.0, "headKpa": 240, "powerKw": 22, "vfd": true },
+      { "id": "chwp-2", "dis": "CHW pump 2", "flowLs": 61.0, "headKpa": 240, "powerKw": 22, "vfd": true },
+      { "id": "chwp-3", "dis": "CHW pump 3", "flowLs": 30.5, "headKpa": 240, "powerKw": 11, "vfd": true }
+    ],
+    "cwPumps": [
+      { "id": "cwp-1", "dis": "CW pump 1", "serves": "ch-1", "flowLs": 70.0, "headKpa": 210, "powerKw": 30, "vfd": false },
+      { "id": "cwp-2", "dis": "CW pump 2", "serves": "ch-2", "flowLs": 70.0, "headKpa": 210, "powerKw": 30, "vfd": false },
+      { "id": "cwp-3", "dis": "CW pump 3", "serves": "ch-3", "flowLs": 35.0, "headKpa": 210, "powerKw": 15, "vfd": false }
+    ]
+  },
+  "ahus": [
+    { "id": "ahu-1", "dis": "AHU-1", "coolingKw": 640 },
+    { "id": "ahu-2", "dis": "AHU-2", "coolingKw": 640 },
+    { "id": "ahu-3", "dis": "AHU-3", "coolingKw": 640 },
+    { "id": "ahu-4", "dis": "AHU-4", "coolingKw": 640 },
+    { "id": "ahu-5", "dis": "AHU-5", "coolingKw": 420 },
+    { "id": "ahu-6", "dis": "AHU-6", "coolingKw": 420 }
+  ]
+}

@@ -151,7 +151,10 @@
       if (!isEquip || markers.includes('retired')) continue;
       const id = a.id || r.name;
       if (!id) continue;
-      items.push({ id, kind: kindOfMarkers(markers), parent: parentRefOf(a), label: a.dis || r.name || id });
+      const kind = kindOfMarkers(markers);
+      // Air handlers and plants are systems: a plant ref on an air handler says which plant serves it, not a parent.
+      const parent = kind === 'ahu' || kind.endsWith('plant') ? null : kind === 'zone' ? (a.airRef || a.isFedBy || null) : parentRefOf(a);
+      items.push({ id, kind, parent, label: a.dis || r.name || id });
     }
     return buildTree(items);
   }

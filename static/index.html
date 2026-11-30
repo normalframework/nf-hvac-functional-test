@@ -65,6 +65,11 @@
 <script defer src="g36-trim-respond.js"></script>
 <script defer src="g36-tr-scenario.js"></script>
 <script defer src="g36-tr-view.js"></script>
+<!-- Chiller plant app (generated copies of hooks/lib/apps/chiller-plant/) and its tab. -->
+<script defer src="plant-model.js"></script>
+<script defer src="plant-sim.js"></script>
+<script defer src="plant-dash.js"></script>
+<script defer src="chiller-plant-view.js"></script>
 <script defer src="waterside-view.js"></script>
 <script defer src="sequence-view.js"></script>
 <script defer src="nf-schedule-view.js"></script>
@@ -90,6 +95,7 @@
   <button type="button" data-tab="sim" class="on">Simulator</button>
   <button type="button" data-tab="airside">Airside</button>
   <button type="button" data-tab="waterside">Waterside</button>
+  <button type="button" data-tab="plant">Chiller plant</button>
   <button type="button" data-tab="machine">State machine</button>
   <button type="button" data-tab="schedule">Schedule</button>
   <button type="button" data-tab="history">Run history</button>
@@ -105,6 +111,10 @@
 
   <section class="tab on" id="tab-sim">
     <div id="simDash"></div>
+  </section>
+
+  <section class="tab" id="tab-plant">
+    <div id="plantView"></div>
   </section>
 
   <section class="tab" id="tab-scope">

@@ -63,7 +63,11 @@
     }
 
     $('demoPill').hidden = !demo;
-    if (demo) $('footer').textContent = 'Demo mode: the ACME building sim (36 VAV boxes, frames from static/demo-acme.json) and fixture data from examples/site-config.example.json on a 60x clock. Nothing is sent to any station.';
+    if (demo) {
+      $('footer').textContent = api.building === 'chiller-plant'
+        ? 'Demo mode, building 2: a SAMPLE large office with a chilled-water plant (static/demo-chiller-plant.json), values from the plant teaching model. Nothing is sent to any station.'
+        : 'Demo mode, building 1: the ACME building sim (36 VAV boxes, frames from static/demo-acme.json) and fixture data from examples/site-config.example.json on a 60x clock. Nothing is sent to any station.';
+    }
 
     const machine = g.NfftMachineView.mount($('machineSvg'));
     /** @type {any} */
@@ -82,7 +86,7 @@
     let nfScheduleAt = 0;
     const simulator = g.NfftSimulatorView.mount({ api, demo, notify, host: $('simDash'), runInfo: () => runInfo(), preview: () => preview });
     // Airside and Waterside windows read the same model as the Simulator tab (same source switch and units).
-    const feed = { ensure: () => simulator.ensure(), model: () => simulator.model() };
+    const feed = { ensure: () => simulator.ensure(), model: () => simulator.model(), records: () => simulator.records() };
     const airView = g.NfftAirsideView.mount({ api, host: $('airView'), feed, status: () => (statusOk ? status : null), preview: () => preview, units: () => simulator.units() });
     // Psychrometric chart and airside performance curves: same model feed and units as the airside window.
     const psychro = g.NfftPsychroView.mount({ host: $('airPsychro'), feed, units: () => simulator.units() });
@@ -91,6 +95,7 @@
     const scopeCtl = g.NfScopeView.createController({ api, demo });
     const scopeView = g.NfScopeView.mount({ host: $('scopeView'), feed, ctl: scopeCtl });
     const trPanel = g.NfG36TrView.mount({ host: $('airTR'), feed, units: () => simulator.units(), scope: scopeCtl });
+    const plantView = g.NfChillerPlantView.mount({ host: $('plantView'), feed, units: () => simulator.units(), scope: scopeCtl });
     function renderScopePill() {
       const m = feed.model();
       const pill = $('scopePill');
@@ -122,6 +127,7 @@
       syncUnits();
       renderTab();
       if (tab === 'airside') { psychro.render(); trPanel.render(); }
+      if (tab === 'plant') plantView.render();
     });
     const live = () => (statusOk ? status : null);
     const sequence = g.NfftSequenceView.mount({ api, demo, host: $('seqView'), status: live, preview: () => preview, suite: 'airside' });
@@ -310,6 +316,7 @@
       if (tab === 'airside') psychro.activate(); else psychro.deactivate();
       if (tab === 'airside') trPanel.activate(); else trPanel.deactivate();
       if (tab === 'scope') scopeView.activate(); else scopeView.deactivate();
+      if (tab === 'plant') plantView.activate(); else plantView.deactivate();
       if (tab === 'airside') { airView.activate(); airOp.activate(); if (modelCheck.open) graphic.activate(); else graphic.deactivate(); } else { airView.deactivate(); graphic.deactivate(); airOp.deactivate(); }
       if (tab === 'waterside') { waterView.activate(); waterOp.activate(); } else { waterView.deactivate(); waterOp.deactivate(); }
       if (tab === 'sim') simulator.activate();

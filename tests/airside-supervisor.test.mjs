@@ -59,11 +59,22 @@ function fakeNf(values) {
       if (nf.realShape) return { results: refs.map((r) => (nf.failed && nf.failed.has(r.uuid) ? { point: r, error: 'timeout' } : { point: r, value: {}, scalar: nf.values[r.uuid] === undefined ? '' : String(nf.values[r.uuid]), hplValue: {} })) };
       return { results: refs.map((r) => ({ point: r, scalar: nf.values[r.uuid] === undefined ? '' : String(nf.values[r.uuid]), ts: new Date(nf.ts[r.uuid] ?? nf.now).toISOString() })) };
     },
-    async listCommands() { return { commands: nf.commands.map((c) => ({ id: String(c.id), name: c.name })) }; },
+    async listCommands() { return { commands: nf.commands.map((c) => ({ id: String(c.id), name: c.name, activeWrites: [...(c.active || [])].map((uuid) => ({ point: { uuid } })) })) }; },
     async startCommand({ name }) { const c = { id: nf.nextId++, name }; nf.commands.push(c); return { id: String(c.id) }; },
     async extendCommand(id, exp) { nf.extended.push({ id, exp }); return {}; },
     async cancelCommand(id) { nf.cancelled.push(String(id)); nf.commands = nf.commands.filter((c) => String(c.id) !== String(id)); return {}; },
-    async writeInCommand(spec) { nf.writes.push(spec); return { errors: [] }; },
+    async writeInCommand(spec) {
+      // Like NF: a cancel_on_conflict write to a point this command already holds is an exclusivity violation.
+      const c = nf.commands.find((x) => String(x.id) === String(spec.command_id));
+      c.active = c.active || new Set();
+      const errors = [];
+      for (const w of spec.writes) {
+        if (spec.cancel_on_conflict && c.active.has(w.point.uuid)) errors.push({ point: w.point, error: { message: 'Exclusivity violation' } });
+        else c.active.add(w.point.uuid);
+      }
+      nf.writes.push(spec);
+      return { errors };
+    },
   };
   return nf;
 }

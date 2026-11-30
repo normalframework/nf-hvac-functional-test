@@ -237,14 +237,25 @@ async function runAirside(o) {
     if (policy.dryRun) { await release('dry_run'); row.writes.push(...writes.map((w) => ({ kind: 'would_write', ...w }))); row.action = 'dry_run'; finish(); continue; }
     if (!gate.ok) { await release(String(gate.reason)); finish(); continue; }
     try {
-      const cmd = await holdCommand(o.client, prev.command, `g36-${ahu.id}`, policy.leaseS, o.nowMs);
+      const held = await holdCommand(o.client, prev.command, `g36-${ahu.id}`, policy.leaseS, o.nowMs);
+      const cmd = { id: held.id, name: held.name };
       prev.command = cmd;
-      const reply = await o.client.writeInCommand({
-        command_id: cmd.id,
-        cancel_on_conflict: true,
-        writes: writes.map((w) => ({ point: { uuid: w.uuid, layer: w.layer }, priority: gate.priority, value: { real: w.value } })),
-      });
-      const errors = (reply && reply.errors) || [];
+      // NF refuses a second cancel_on_conflict write to a point the same command already holds ("Exclusivity
+      // violation"). A point's first write sets cancel_on_conflict (it stays on that active write); later updates
+      // of the value inside the command send it false.
+      const fresh = writes.filter((w) => !held.active.has(w.uuid));
+      const update = writes.filter((w) => held.active.has(w.uuid));
+      /** @type {any[]} */
+      const errors = [];
+      for (const [batch, coc] of /** @type {[any[], boolean][]} */ ([[fresh, true], [update, false]])) {
+        if (!batch.length) continue;
+        const reply = await o.client.writeInCommand({
+          command_id: cmd.id,
+          cancel_on_conflict: coc,
+          writes: batch.map((w) => ({ point: { uuid: w.uuid, layer: w.layer }, priority: gate.priority, value: { real: w.value } })),
+        });
+        errors.push(...((reply && reply.errors) || []));
+      }
       row.action = errors.length ? 'write_failed' : 'write';
       row.reason = errors.length ? JSON.stringify(errors[0]).slice(0, 200) : '';
       row.writes.push(...writes.map((w) => ({ kind: 'write', priority: gate.priority, command: cmd.name, ...w })));
@@ -290,7 +301,9 @@ async function readAll(client, refs, readAtMs) {
 
 /**
  * Reuse this air handler's command when NF still lists it, renewing its lease; otherwise start a new one.
+ * The returned set lists the points the command already holds (NF's activeWrites).
  * @param {any} client @param {{ id: string, name: string } | undefined} held @param {string} name @param {number} leaseS @param {number} nowMs
+ * @returns {Promise<{ id: string, name: string, active: Set<string> }>}
  */
 async function holdCommand(client, held, name, leaseS, nowMs) {
   const listed = await client.listCommands();
@@ -298,10 +311,11 @@ async function holdCommand(client, held, name, leaseS, nowMs) {
     || ((listed && listed.commands) || []).find((/** @type {any} */ c) => c.name === name);
   if (found) {
     await client.extendCommand(found.id, new Date(nowMs + leaseS * 1000).toISOString());
-    return { id: String(found.id), name };
+    const active = new Set(((found.activeWrites || [])).map((/** @type {any} */ w) => w && w.point && w.point.uuid).filter(Boolean));
+    return { id: String(found.id), name, active };
   }
   const started = await client.startCommand({ name, duration: formatDuration(leaseS) });
-  return { id: String(started.id), name };
+  return { id: String(started.id), name, active: new Set() };
 }
 
 /**

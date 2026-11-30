@@ -305,4 +305,6 @@ function loadAdapter(file, layout) {
   return new CosimAdapter(JSON.parse(fs.readFileSync(file, 'utf8')), layout);
 }
 
-module.exports = { CosimAdapter, validateBinding, loadAdapter, TRANSFORMS };
+const { modelDownloadSupport, idfPath, parseModelInfo, verifyIdf } = require('./cosim_model.js');
+
+module.exports = { CosimAdapter, validateBinding, loadAdapter, TRANSFORMS, modelDownloadSupport, idfPath, parseModelInfo, verifyIdf };

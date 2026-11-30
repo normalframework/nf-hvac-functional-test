@@ -679,3 +679,8 @@ button.scope-pill { border: 0; cursor: pointer; font: inherit; }
 .cp-note { margin: 4px 2px 0; font-size: 11px; }
 .cp-gaps { margin-top: 10px; font-size: 12px; }
 .cp-gaps ul { margin: 4px 0; padding-left: 18px; max-height: 220px; overflow: auto; }
+
+/* Download IDF control on the simulator engine line (idf-download.js). */
+.sim-idf { margin-top: 4px; }
+.idf-btn[disabled] { opacity: .55; cursor: not-allowed; }
+.idf-meta { font-family: var(--mono, monospace); font-size: 12px; }

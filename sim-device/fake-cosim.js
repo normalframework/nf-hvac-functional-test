@@ -6,6 +6,7 @@
 // live EnergyPlus service with the same contract.
 //   node sim-device/fake-cosim.js [--port 8093]
 const http = require('node:http');
+const crypto = require('node:crypto');
 const office = require('../hooks/lib/sim/sim_office.js');
 
 const clamp = (/** @type {number} */ v, /** @type {number} */ lo, /** @type {number} */ hi) => Math.max(lo, Math.min(hi, v));
@@ -212,7 +213,9 @@ const WORKER_OUTPUTS = Object.freeze({
  * - missingOutputs: worker names whose rows come back null with source and quality "missing" (default: damper
  *   position and the hot-water temperatures, as on the worker at 9f6c3e1);
  * - warmupPolls: session GETs that report "starting" before "running".
- * @param {{ port?: number, layout?: any, startMinute?: number, coilAvailability?: boolean, nullRelease?: boolean, applyLag?: boolean, silentUnknown?: boolean, missingOutputs?: string[], warmupPolls?: number }} [o]
+ * - modelDownload true: advertise model_download and serve GET /v1/sessions/{id}/model and /v1/models/{bundle}/idf
+ *   (a fake IDF); idfCorrupt true reports a SHA-256 that does not match the bytes.
+ * @param {{ port?: number, layout?: any, startMinute?: number, coilAvailability?: boolean, nullRelease?: boolean, applyLag?: boolean, silentUnknown?: boolean, missingOutputs?: string[], warmupPolls?: number, modelDownload?: boolean, idfCorrupt?: boolean }} [o]
  * @returns {Promise<{ url: string, close: () => Promise<void>, sessions: Map<string, any> }>}
  */
 function startFakeWorker(o = {}) {
@@ -220,7 +223,7 @@ function startFakeWorker(o = {}) {
   const coils = o.coilAvailability !== false;
   const missingOutputs = new Set(o.missingOutputs || ['damper_position', 'hw_supply_temp', 'hw_return_temp']);
   const CONTRACT = 'cosim-http/1.0';
-  const capabilities = { contract_version: CONTRACT, supports_null_release: o.nullRelease !== false, supports_command_correlation: true, vav_max_flow_strategy: 'scheduled_minimum_air_flow_fraction_to_terminal_maximum', oa_recirc_strategy: 'outdoor_air_controller_mass_flow_override', coil_off_strategy: coils ? 'availability_schedule_override' : null };
+  const capabilities = { contract_version: CONTRACT, model_download: o.modelDownload === true, supports_null_release: o.nullRelease !== false, supports_command_correlation: true, vav_max_flow_strategy: 'scheduled_minimum_air_flow_fraction_to_terminal_maximum', oa_recirc_strategy: 'outdoor_air_controller_mass_flow_override', coil_off_strategy: coils ? 'availability_schedule_override' : null };
   /** @type {Map<string, any>} */
   const sessions = new Map();
   let n = 0;
@@ -284,6 +287,19 @@ function startFakeWorker(o = {}) {
       const info = (/** @type {any} */ x) => ({ session_id: x.id, model_id: x.P.modelId, status: x.status, energyplus_version: null, timestep_minutes: x.P.step, mode: 'fake', error: null, engine: 'fake', warmup_typical_steps: 0, capabilities });
       if (req.method === 'GET' && parts.join('/') === 'v1/health') return send(200, { ok: true, contract_version: CONTRACT, engine: 'fake', mode: 'fake', bundles: [P0.modelId], capabilities });
       if (req.method === 'GET' && parts.join('/') === 'v1/capabilities') return send(200, { contract_version: CONTRACT, capabilities });
+      // Model download (only with modelDownload: true): a fake IDF, NOT an EnergyPlus model.
+      const fakeIdf = `! Fake IDF from the contract test double, not an EnergyPlus model.\nVersion,24.2;\nBuilding,${P0.modelId};\n`;
+      const fakeSha = crypto.createHash('sha256').update(o.idfCorrupt ? `${fakeIdf}x` : fakeIdf).digest('hex');
+      if (o.modelDownload === true && req.method === 'GET' && parts.length === 4 && parts[0] === 'v1' && parts[1] === 'models' && parts[3] === 'idf') {
+        if (decodeURIComponent(parts[2]) !== P0.modelId) return send(404, { detail: 'unknown bundle' });
+        res.writeHead(200, { 'Content-Type': 'text/plain', 'X-EnergyPlus-Version': '24.2.0-fake', 'X-IDF-SHA256': fakeSha });
+        res.end(fakeIdf);
+        return undefined;
+      }
+      if (o.modelDownload === true && req.method === 'GET' && parts.length === 4 && parts[0] === 'v1' && parts[1] === 'sessions' && parts[3] === 'model') {
+        if (!sessions.get(parts[2])) return send(404, { detail: 'session not found' });
+        return send(200, { model_id: P0.modelId, bundle: P0.modelId, energyplus_version: '24.2.0-fake', idf_version: '24.2', idf_sha256: fakeSha, idf_bytes: Buffer.byteLength(fakeIdf), idf_url: `/v1/models/${P0.modelId}/idf` });
+      }
       if (req.method === 'POST' && parts.join('/') === 'v1/sessions') {
         if (body.model_id !== P0.modelId) return send(404, { detail: `unknown model_id ${body.model_id}` });
         n += 1;

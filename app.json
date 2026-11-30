@@ -150,6 +150,14 @@
       "defaultValue": {
         "string": "local"
       }
+    },
+    {
+      "name": "cosimUrl",
+      "description": "Base URL of the co-sim worker (cosim-http/1.0) that runs the simulator's EnergyPlus model. Used only by the page's Download IDF button, read-only. Empty: no download.",
+      "optionType": "TYPE_STRING",
+      "defaultValue": {
+        "string": ""
+      }
     }
   ]
 }

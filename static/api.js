@@ -110,6 +110,8 @@
       /** Per-site equipment scope (get, set). Changes the scope file only; writes no point. */
       scope: (/** @type {string} */ op, /** @type {any} */ payload) => admin('scope', { ...(payload || {}), op }),
       target: () => admin('target'),
+      /** EnergyPlus model IDF from the co-sim worker via the admin hook (op info or idf). Read only. */
+      cosimModel: (/** @type {string} */ op, /** @type {any} */ payload) => admin('cosim_model', { ...(payload || {}), op }),
       /** One of this app's deployed files as text (the State machine code viewer). Read only. */
       async appFile(/** @type {string} */ file) {
         const body = await api(`/api/v1/apps/${encodeURIComponent(appId())}/files/${String(file).replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/')}`);

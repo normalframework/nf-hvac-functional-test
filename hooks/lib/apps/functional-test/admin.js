@@ -291,6 +291,20 @@ function signoffAction(session, args) {
   return { ...signoff.signOff(session.root || require('./runtime').defaultStateRoot(), report, config), writes: 0 };
 }
 
+/**
+ * Model IDF for the page's Download IDF button. Read-only: fetches from the co-sim worker named by the cosimUrl app
+ * option and writes no point. op 'info' returns the EnergyPlus version and SHA-256; op 'idf' adds the text.
+ * Gated: no cosimUrl, a worker without model_download, or a hash mismatch each return their own code.
+ * @param {any} session @param {any} args
+ */
+async function cosimModelAction(session, args) {
+  const { relayIdf } = require('../../sim/cosim_model');
+  const baseUrl = session.options && session.options.cosimUrl;
+  if (!baseUrl) return { ok: false, code: 'no_cosim_url', writes: 0 };
+  const r = await relayIdf({ baseUrl: String(baseUrl), bundle: String(args.model || ''), withText: args.op === 'idf', fetchImpl: session.fetchImpl });
+  return { ...r, writes: 0 };
+}
+
 /** Target, plan hash and sign-offs for the page. @param {any} session */
 function targetInfo(session) {
   const signoff = require('./signoff');
@@ -375,6 +389,7 @@ async function adminAction(session, action, args = {}) {
   }
   if (action === 'signoff') return signoffAction(session, args);
   if (action === 'scope') return scopeAction(session, args);
+  if (action === 'cosim_model') return cosimModelAction(session, args);
   if (action === 'target') return targetInfo(session);
   if (action === 'status') return status(session);
   if (action === 'trigger') {

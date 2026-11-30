@@ -80,6 +80,12 @@ test('sim site config binds only sim objects and plans every sequence with per-b
   const built = simConfig.build(cat, fakeListing());
   const v = validateSiteConfig(built.config);
   assert.ok(v.ok, JSON.stringify(v.errors));
+  const air = built.config.optimization.airside;
+  assert.deepEqual(air.outputs.map((o) => `${o.equipment}:${o.role}:${o.min}-${o.max}`).sort(), [
+    'rtu_1:discharge_air_static_pressure_setpoint:25-400', 'rtu_1:discharge_air_temperature_setpoint:12-18',
+  ]);
+  assert.equal(air.priority, built.config.write.bacnet_priority);
+  assert.equal(air.shared_priority, true);
   const plan = buildPlan(modelFromBindings(v.config), v.config);
   assert.ok(plan.ready);
   assert.deepEqual(plan.steps.map((s) => s.status), ['included', 'included', 'included', 'included', 'included']);

@@ -77,10 +77,24 @@ function build(cat, listing, opts) {
   const rank = (/** @type {string} */ t) => (t === 'ahu' ? 0 : t === 'plant' ? 1 : 2);
   items.sort((a, b) => (a.type === b.type ? a.id.localeCompare(b.id, undefined, { numeric: true }) : rank(a.type) - rank(b.type)));
   const vavs = items.filter((i) => i.type === 'vav').length;
+  const priority = opts && Number.isInteger(opts.priority) ? opts.priority : 12;
+  // Airside resets on the simulator: allow-list each AHU's writable static pressure and supply air temperature
+  // setpoints. Nothing is written until the scope enables the AHU for optimization (default off). One NF writes
+  // every command at its own priority, so the functional test and the resets share it; the hook releases while a
+  // test is active.
+  /** @type {any[]} */
+  const outputs = [];
+  // The vendored roles mark setpoints read-only (the functional test never writes them), so the object's own
+  // writable marker decides here.
+  for (const e of model.equipment.filter((x) => x.type === 'ahu')) {
+    const w = (/** @type {string} */ role) => { const b = /** @type {any} */ (e.points)[role]; return !!(b && b.writable); };
+    if (w('discharge_air_static_pressure_setpoint')) outputs.push({ equipment: configId(e.id), role: 'discharge_air_static_pressure_setpoint', min: 25, max: 400 });
+    if (w('discharge_air_temperature_setpoint')) outputs.push({ equipment: configId(e.id), role: 'discharge_air_temperature_setpoint', min: 12, max: 18 });
+  }
   const config = {
     version: 1,
     dry_run: false,
-    write: { backend: 'nf_command', bacnet_priority: opts && Number.isInteger(opts.priority) ? opts.priority : 12, command_lease_s: 300, keepalive_s: 60, verify_s: 30, release_retries: 6, release_backoff_s: [5, 10, 20, 40, 60, 120] },
+    write: { backend: 'nf_command', bacnet_priority: priority, command_lease_s: 300, keepalive_s: 60, verify_s: 30, release_retries: 6, release_backoff_s: [5, 10, 20, 40, 60, 120] },
     limits: { max_total_minutes: 150, max_tick_gap_s: 90, max_comm_failures: 3, max_boxes_overridden: Math.max(1, vavs), max_sample_age_s: 180 },
     interlocks: {
       duct_static_pressure_max_pa: 1000, mixed_air_temperature_min_c: 7, discharge_air_temperature_min_c: 5,
@@ -102,6 +116,7 @@ function build(cat, listing, opts) {
     vav_test: { strategy: 'auto_per_box', per_box_strategy: ['airflow_setpoint', 'flush_point'], ahu_mode: 'auto', batch_size: 10, batch_delay_s: 5, min_capable_boxes: 1, airflow_setpoint_default_m3s: null },
     equipment: items,
   };
+  if (outputs.length) /** @type {any} */ (config).optimization = { airside: { outputs, priority, shared_priority: true, dry_run: false } };
   return { config, bound, missing };
 }
 

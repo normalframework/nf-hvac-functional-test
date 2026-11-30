@@ -71,6 +71,8 @@ async function readSlot(client, entry) {
  */
 function slotMatches(slot, value) {
   if (slot === value) return true;
+  // Analog slots are 32-bit BACnet REALs: 152.7 reads back as 152.6999969482422.
+  if (typeof slot === 'number' && typeof value === 'number' && Number.isFinite(value)) return Math.fround(slot) === Math.fround(value);
   if (typeof slot === 'number' && typeof value === 'boolean') return slot === (value ? 1 : 0);
   if (typeof slot === 'boolean' && typeof value === 'number') return value === (slot ? 1 : 0);
   return false;

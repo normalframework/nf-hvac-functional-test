@@ -1,7 +1,6 @@
 # Agent context
 
 Read this before changing code or docs in this repository. It is the current context for coding agents.
-`docs/CURSOR_PROMPT.md` is the historical v0.1 build prompt; do not follow its PR plan.
 
 ## What this is
 

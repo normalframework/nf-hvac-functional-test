@@ -1,6 +1,6 @@
 // Schedule tab: when the functional test runs (a monthly rule: Nth or last weekday, chosen months, a time), the
 // trigger mode (disabled / dry run / armed), next runs, and the NF occupancy schedule as a read-only blackout.
-// The weekly test-window grid (week-grid.js) is optional: it mounts only when the page has a #weekGrid element.
+// Test windows are not edited here: the monthly rule and the occupancy blackout decide when a run happens.
 // Edits stay in a draft until Save. Browser global NfftScheduleView.
 (function (root) {
   'use strict';
@@ -34,18 +34,8 @@
     let schedule;
     /** @type {{ uuid: string, name: string }[]} */
     let scheduleList = [];
-    let weekOffset = 0;
     /** @type {{ id: string, label: string }[]} */
     let systems = [];
-    const gridHost = document.getElementById('weekGrid');
-    const grid = gridHost && /** @type {any} */ (root).NfftWeekGrid ? /** @type {any} */ (root).NfftWeekGrid.mount(gridHost, {
-      onChange(/** @type {any} */ windows) {
-        draft = { ...draft, windows: T().normalizeWindows(windows) };
-        renderAll();
-      },
-    }) : null;
-    // Without the grid there are no test windows: the monthly rule and the occupancy blackout decide.
-    const monthlyOnly = !grid;
 
     const dirty = () => saved && draft && JSON.stringify([saved.rule, saved.windows, saved.blackout, saved.scope, saved.system_ids, saved.stagger_minutes, saved.roster]) !== JSON.stringify([draft.rule, draft.windows, draft.blackout, draft.scope, draft.system_ids, draft.stagger_minutes, draft.roster]);
 
@@ -55,7 +45,7 @@
     function load(view) {
       saved = Tr().normalize(view.trigger);
       draft = JSON.parse(JSON.stringify(saved));
-      if (!grid) draft.windows = T().normalizeWindows([]);
+      draft.windows = T().normalizeWindows([]);
       ctx.onChange(saved, view);
       renderAll();
       loadSchedule();
@@ -105,7 +95,7 @@
     function renderBuilder() {
       const rule = draft.rule;
       const checked = R().normalizeRule(rule);
-      const kindList = monthlyOnly ? ['monthly_nth', 'monthly_last', ...(['monthly_nth', 'monthly_last'].includes(rule.kind) ? [] : [rule.kind])] : R().KINDS;
+      const kindList = ['monthly_nth', 'monthly_last', ...(['monthly_nth', 'monthly_last'].includes(rule.kind) ? [] : [rule.kind])];
       const kinds = d.el('div', { class: 'seg flush' }, ...kindList.map((/** @type {string} */ kind) => d.el('button', {
         type: 'button', class: rule.kind === kind ? 'on' : '', text: /** @type {any} */ (KIND_LABELS)[kind],
         onclick: () => {
@@ -192,7 +182,7 @@
           opt('disabled', 'DISABLED', 'The schedule never starts a run.', () => change('disable')),
           opt('dry_run', 'DRY RUN', 'Scheduled rehearsal. Steps, timers and capture run; nothing is written.', () => change('dry_run')),
           opt('armed', 'ARMED', 'Scheduled live run. Needs confirmation.', () => openArm())),
-        d.el('div', { class: 'mode-note', text: `${armedNote} Editing the rule${monthlyOnly ? '' : ', the windows'} or the blackout disarms back to dry run.` }));
+        d.el('div', { class: 'mode-note', text: `${armedNote} Editing the rule or the blackout disarms back to dry run.` }));
     }
 
     function renderRuns() {
@@ -201,45 +191,6 @@
         d.el('i', { class: 'diamond' }),
         d.el('div', { class: 'when' }, d.el('b', { text: run.local }), d.el('span', { class: 'sub', text: run.utc })),
         d.el('span', { class: `chip ${run.runs ? 'go' : 'no'}`, text: run.runs ? (saved && saved.mode === 'armed' && !dirty() ? 'live run' : 'dry run') : `skip: ${run.reason}` })))) : d.el('p', { class: 'muted', text: 'No upcoming runs for this rule.' }));
-    }
-
-    function weekStart() {
-      const tz = draft.rule.tz;
-      const p = R().localParts(Date.now(), tz);
-      const monday = Date.UTC(p.y, p.m - 1, p.d) - p.dow * DAY_MS + weekOffset * 7 * DAY_MS;
-      return { monday, tz };
-    }
-
-    function renderWeek() {
-      if (!grid) return;
-      const { monday, tz } = weekStart();
-      const now = Date.now();
-      const todayParts = R().localParts(now, tz);
-      const startUtc = R().zonedToUtc(new Date(monday).getUTCFullYear(), new Date(monday).getUTCMonth() + 1, new Date(monday).getUTCDate(), 0, 0, tz);
-      const endUtc = startUtc + 7 * DAY_MS + 2 * 3600000;
-      const runs = Tr().preview(draft, startUtc, schedule, 12).filter((/** @type {any} */ r) => r.at < endUtc);
-      const days = Array.from({ length: 7 }, (_, i) => {
-        const t = new Date(monday + i * DAY_MS);
-        const day = { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() };
-        const events = schedule ? schedule.events.filter((/** @type {any} */ e) => T().eventMatches(e, day)).map((/** @type {any} */ e) => e.name) : [];
-        const dayRuns = runs.filter((/** @type {any} */ r) => {
-          const p = R().localParts(r.at, tz);
-          return p.y === day.y && p.m === day.m && p.d === day.d;
-        }).map((/** @type {any} */ r) => {
-          const p = R().localParts(r.at, tz);
-          return { ...r, minute: p.h * 60 + p.mi };
-        });
-        const today = todayParts.y === day.y && todayParts.m === day.m && todayParts.d === day.d;
-        return {
-          label: `${day.y}-${String(day.m).padStart(2, '0')}-${String(day.d).padStart(2, '0')}`,
-          events,
-          runs: dayRuns,
-          today,
-          nowMinute: today ? todayParts.h * 60 + todayParts.mi : null,
-        };
-      });
-      const occupied = schedule ? T().occupiedBlocks(schedule) : [[], [], [], [], [], [], []];
-      grid.render({ windows: draft.windows, days, occupied });
     }
 
     function renderBlackout() {
@@ -252,7 +203,7 @@
         renderAll();
         if (patch.schedule_uuid !== undefined) loadSchedule();
       };
-      let status = monthlyOnly ? 'No blackout schedule: every occurrence of the rule runs.' : 'No blackout schedule. Test windows alone decide.';
+      let status = 'No blackout schedule: every occurrence of the rule runs.';
       if (b.schedule_uuid) {
         status = schedule === undefined ? 'Loading schedule...' : schedule === null
           ? 'Could not read this schedule. Runs are skipped until it can be read (fail closed).'
@@ -342,7 +293,6 @@
       renderBuilder();
       renderMode();
       renderRuns();
-      renderWeek();
       renderBlackout();
       renderScope();
       renderSaveBar();
@@ -391,7 +341,7 @@
 
     /** @type {HTMLElement} */ (document.getElementById('saveBtn')).addEventListener('click', () => change('save', {
       rule: draft.rule,
-      windows: grid ? draft.windows : T().normalizeWindows([]),
+      windows: T().normalizeWindows([]),
       blackout: draft.blackout,
       scope: draft.scope,
       system_ids: draft.system_ids,
@@ -403,16 +353,10 @@
       renderAll();
       loadSchedule();
     });
-    const onBtn = (/** @type {string} */ id, /** @type {() => void} */ fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
-    onBtn('weekPrev', () => { weekOffset -= 1; renderWeek(); });
-    onBtn('weekNext', () => { weekOffset += 1; renderWeek(); });
-    onBtn('weekNow', () => { weekOffset = 0; renderWeek(); });
-
     loadScheduleList();
     return {
       load,
       refresh: () => draft && renderRuns(),
-      setWeekOffset(/** @type {number} */ n) { weekOffset = n; renderWeek(); },
       setSystems(/** @type {{ id: string, label: string }[]} */ list) {
         systems = Array.isArray(list) ? list.filter((s) => s && s.id) : [];
         if (draft && draft.scope !== 'systems') draft = { ...draft, roster: systems.map((s) => s.id) };

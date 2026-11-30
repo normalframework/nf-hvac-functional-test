@@ -60,6 +60,15 @@
       "name": "supply_fan_command"
     },
     {
+      "role": "discharge_air_temperature_setpoint",
+      "equipment": "ahu",
+      "kind": "passthrough",
+      "status": "available",
+      "note": "SetpointManager:Warmest maximum setpoint temperature (actuator 'rtu-1 PackagedVAV Warmest'). The model's warmest reset still runs under it, so a written value caps the supply air temperature setpoint: the setpoint equals it while every zone is satisfied at that supply temperature and goes lower when a zone needs colder air. Null releases the cap back to the model's own maximum.",
+      "name": "supply_air_temp_setpoint",
+      "worker_unit": "C"
+    },
+    {
       "role": "discharge_air_volume_flow_rate_setpoint",
       "equipment": "vav",
       "kind": "max_forcing",

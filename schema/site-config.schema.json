@@ -22,6 +22,7 @@
     "plan": { "$ref": "#/$defs/plan" },
     "vav_test": { "$ref": "#/$defs/vav_test" },
     "water_test": { "$ref": "#/$defs/water_test" },
+    "optimization": { "$ref": "#/$defs/optimization" },
     "equipment": {
       "type": "array",
       "minItems": 1,
@@ -168,6 +169,39 @@
         "ahu.valve_stroke": { "type": "integer", "minimum": 0, "maximum": 65535 },
         "ahu.startup_static": { "type": "integer", "minimum": 0, "maximum": 65535 },
         "ahu.economizer_mech": { "type": "integer", "minimum": 0, "maximum": 65535 }
+      }
+    },
+    "optimization": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Supervisory optimization hooks. Nothing here writes unless the per-site scope also enables the equipment for optimization and dry_run is false.",
+      "properties": {
+        "airside": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Guideline 36 static pressure and supply air temperature resets (hooks/airside.js). outputs is the write allow-list; an output that is not listed is computed and never written.",
+          "properties": {
+            "outputs": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["equipment", "role", "min", "max"],
+                "properties": {
+                  "equipment": { "type": "string", "minLength": 1, "maxLength": 128 },
+                  "role": { "enum": ["discharge_air_static_pressure_setpoint", "discharge_air_temperature_setpoint"] },
+                  "min": { "type": "number" },
+                  "max": { "type": "number" }
+                }
+              }
+            },
+            "priority": { "type": "integer", "minimum": 3, "maximum": 16, "description": "BACnet priority the writes must land at (default 13). NF's command service writes at its BACNET_PRIORITY; writes stop when the two differ." },
+            "shared_priority": { "type": "boolean", "description": "Allow writes when the functional test uses the same command priority. Pre-emption then relies on the hook releasing while a run is active." },
+            "max_input_age_s": { "type": "number", "minimum": 30, "maximum": 3600 },
+            "command_lease_s": { "type": "number", "minimum": 60, "maximum": 1800 }
+          }
+        }
       }
     },
     "water_test": {

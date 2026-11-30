@@ -2,7 +2,7 @@
 Build a 1-minute co-simulation IDF from an alfalfa-energyplus-worker generic-office run (first instance: the ACME
 office model, preset acme_office_cz6a).
 
-Source of truth: bbartling/alfalfa-energyplus-worker PR #16 (branch cursor/generic-office-vav-idf-b585, 96a2c572),
+Source of truth: normalframework/alfalfa-energyplus-worker PR #16 (branch cursor/generic-office-vav-idf-b585, 96a2c572),
 `models/run_functional_test.py --preset <preset>` (ACME: acme_office_cz6a), which writes the annual sizing run
 (`ep-annual/eplusout.expidf`, `ep-annual/eplusout.eio`). This script reuses that PR's own hard-sizing and run
 period helpers, then makes three co-sim changes:

@@ -717,7 +717,7 @@
  "zone_groups_why": "Zone groups let the schematics draw a floor as a few groups (count, roll-up airflow, test status) instead of 18 boxes at once; a group or box expands on click.",
  "appended_why": "Boxes marked appended were added after the BACnet sim device was first built. Their points come after the plant test points so the device's existing object instances do not move.",
  "eplus": {
-  "source": "bbartling/alfalfa-energyplus-worker PR #16 (cursor/generic-office-vav-idf-b585 @ 96a2c572): models/generated/acme_office_cz6a/design_values.json and the hard-sized model it builds",
+  "source": "normalframework/alfalfa-energyplus-worker PR #16 (cursor/generic-office-vav-idf-b585 @ 96a2c572): models/generated/acme_office_cz6a/design_values.json and the hard-sized model it builds",
   "model_id": "acme_office_cz6a",
   "energyplus_version": "24.2",
   "climate_zone": "6A",

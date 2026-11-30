@@ -22,7 +22,7 @@ line to make an older IDF load; transition it. Service contracts and bindings: `
 
 ```bash
 # 1. PR #16 model (EnergyPlus 24.2; ENERGYPLUS_BIN points at the energyplus binary)
-git clone https://github.com/bbartling/alfalfa-energyplus-worker /tmp/alfalfa
+git clone https://github.com/normalframework/alfalfa-energyplus-worker /tmp/alfalfa
 git -C /tmp/alfalfa checkout 96a2c5720090420864e5b66e07ee5f6bac7a9a88
 ENERGYPLUS_BIN=$EPLUS/energyplus python /tmp/alfalfa/models/run_functional_test.py --preset acme_office_cz6a --out-dir /tmp/run
 # 2. co-sim IDF and weather next to the bundle

@@ -5,6 +5,12 @@ const { evaluateWrite } = require('../../nf/model/writable');
 const Strategies = require('../vav/strategies.js');
 const { buildWaterPlan, isWaterStep } = require('../waterside/plan_water');
 
+/**
+ * What a simulation (or any plant behind the NF points) can carry. supports() answers for one command on one piece
+ * of site-config equipment; maxAirflow() gives a box's design maximum when the plant knows it.
+ * @typedef {{ source: string, supports: (equipmentId: string, role: string, value: any) => { ok: boolean, reason: string | null }, maxAirflow?: (equipmentId: string) => number | null }} Downstream
+ */
+
 const REQUIRED_AHU_READS = [
   'discharge_air_temperature',
   'mixed_air_temperature',
@@ -80,19 +86,24 @@ function servedBoxes(model, ahu) {
  * @param {any} config
  * @param {{ role: string, value: number, required: boolean }[]} spec
  * @param {string} stepId
+ * @param {Downstream | null} [downstream]
  * @returns {any}
  */
-function resolveWrites(ahu, config, spec, stepId) {
+function resolveWrites(ahu, config, spec, stepId, downstream) {
   if (config.plan.ahu_strategy === 'mode_point') {
     const role = 'test_operating_mode_command';
     const point = findPoint(ahu, role);
     const gate = evaluateWrite(point, findBinding(config, ahu.id, role));
     if (!gate.ok) return { ok: false, reason: `${gate.reason}:${role}`, writes: [] };
     const value = config.plan.mode_point_values[stepId];
+    const down = downstream ? downstream.supports(ahu.id, role, value) : null;
+    if (down && !down.ok) return { ok: false, unsupported: true, reason: `downstream_unsupported:${role}:${down.reason}`, writes: [], downstream: [{ role, ...down }] };
     return { ok: true, writes: [{ role, value, equipment_id: ahu.id }] };
   }
   /** @type {{ role: string, value: number, equipment_id: string }[]} */
   const writes = [];
+  /** @type {any[]} */
+  const checked = [];
   for (const item of spec) {
     const point = findPoint(ahu, item.role);
     const gate = evaluateWrite(point, findBinding(config, ahu.id, item.role));
@@ -100,9 +111,20 @@ function resolveWrites(ahu, config, spec, stepId) {
       if (item.required) return { ok: false, reason: `${gate.reason}:${item.role}`, writes: [] };
       continue;
     }
+    // A writable NF point is not enough when a simulation sits behind it: the plant must carry the command too.
+    if (downstream) {
+      const down = downstream.supports(ahu.id, item.role, item.value);
+      checked.push({ role: item.role, value: item.value, ...down });
+      if (!down.ok) {
+        if (item.required || item.role === 'outdoor_air_intake_damper_position_command') {
+          return { ok: false, unsupported: true, reason: `downstream_unsupported:${item.role}:${down.reason}`, writes: [], downstream: checked };
+        }
+        continue;
+      }
+    }
     writes.push({ role: item.role, value: item.value, equipment_id: ahu.id });
   }
-  return { ok: true, writes };
+  return { ok: true, writes, downstream: downstream ? checked : undefined };
 }
 
 /**
@@ -110,8 +132,9 @@ function resolveWrites(ahu, config, spec, stepId) {
  * @param {any} ahu
  * @param {any} config
  * @param {string[]} order
+ * @param {Downstream | null} [downstream]
  */
-function strategyForBox(box, ahu, config, order) {
+function strategyForBox(box, ahu, config, order, downstream) {
   const override = Strategies.findOverride(config, box.id);
   if (override && override.strategy) {
     const resolved = Strategies.resolveBox(box, config, { ahu });
@@ -133,8 +156,21 @@ function strategyForBox(box, ahu, config, order) {
         : 'maximum_cooling_operating_mode_command';
     const owner = strategy === 'bas_toggle' ? ahu : box;
     const gate = evaluateWrite(findPoint(owner, role), findBinding(config, owner.id, role));
-    if (gate.ok) return { strategy, reason: null };
-    fallback = { strategy: null, reason: `${gate.reason}:${role}` };
+    if (!gate.ok) {
+      fallback = { strategy: null, reason: `${gate.reason}:${role}` };
+      continue;
+    }
+    if (downstream) {
+      const value = strategy === 'flush_point' ? config.vav_test.values.flush_on
+        : strategy === 'bas_toggle' ? config.vav_test.values.bas_toggle_on
+          : boxMaxAirflow(box, downstream);
+      const down = downstream.supports(owner.id, role, value);
+      if (!down.ok) {
+        fallback = { strategy: null, reason: `downstream_unsupported:${role}:${down.reason}` };
+        continue;
+      }
+    }
+    return { strategy, reason: null };
   }
   return fallback;
 }
@@ -143,8 +179,9 @@ function strategyForBox(box, ahu, config, order) {
  * @param {any} ahu
  * @param {any[]} boxes
  * @param {any} config
+ * @param {Downstream | null} [downstream]
  */
-function planVav(ahu, boxes, config) {
+function planVav(ahu, boxes, config, downstream) {
   const setting = config.vav_test.strategy;
   /** @type {string[]} */
   let order;
@@ -176,7 +213,7 @@ function planVav(ahu, boxes, config) {
   /** @type {{ equipment_id: string, strategy: string | null, reason: string | null }[]} */
   const incapable = [];
   for (const box of boxes) {
-    const chosen = strategyForBox(box, ahu, config, order);
+    const chosen = strategyForBox(box, ahu, config, order, downstream);
     const row = { equipment_id: box.id, strategy: chosen.strategy, reason: chosen.reason };
     if (chosen.strategy) capable.push(row);
     else incapable.push(row);
@@ -242,11 +279,16 @@ function samplePoints(ahu, boxes) {
 
 /**
  * Pure plan: internal model plus site policy. No per-box or per-site branches.
+ * With `options.downstream` (a simulation behind the NF points), every write must also be carried by the plant: a
+ * required write the plant cannot carry makes the step unsupported (skipped with downstream_unsupported), and a box
+ * whose strategy the plant cannot carry is not counted as testable.
  * @param {any} model
  * @param {any} configInput
+ * @param {{ downstream?: Downstream }} [options]
  * @returns {any}
  */
-function buildPlan(model, configInput) {
+function buildPlan(model, configInput, options) {
+  const downstream = options && options.downstream ? options.downstream : null;
   const config = applyDefaults(configInput || { version: 1 });
   // A plan of waterside steps only is the hot-water test: it runs on the plant, not on an AHU.
   const enabledIds = config.plan.steps.filter((/** @type {any} */ s) => s.enabled !== false).map((/** @type {any} */ s) => s.step_id);
@@ -292,12 +334,12 @@ function buildPlan(model, configInput) {
     }
     if (step.step_id === 'ahu.recirc' || step.step_id === 'ahu.economizer') {
       const spec = step.step_id === 'ahu.recirc' ? RECIRC_WRITES : ECONOMIZER_WRITES;
-      const resolved = resolveWrites(ahu, config, spec, step.step_id);
+      const resolved = resolveWrites(ahu, config, spec, step.step_id, downstream);
       if (!resolved.ok) {
-        const reason = step.step_id === 'ahu.economizer' && resolved.reason.includes('outdoor_air_intake_damper_position_command')
+        const reason = step.step_id === 'ahu.economizer' && !resolved.unsupported && resolved.reason.includes('outdoor_air_intake_damper_position_command')
           ? `economizer_points_missing:${resolved.reason}`
           : resolved.reason;
-        steps.push({ step_id: step.step_id, status: 'skipped', skip_reason: reason, writes: [] });
+        steps.push({ step_id: step.step_id, status: 'skipped', skip_reason: reason, writes: [], ...(resolved.unsupported ? { verdict: 'unsupported', downstream: resolved.downstream } : {}) });
         continue;
       }
       steps.push({
@@ -306,14 +348,16 @@ function buildPlan(model, configInput) {
         skip_reason: null,
         writes: resolved.writes,
         preconditions: step.step_id === 'ahu.economizer' ? ['econ_window'] : [],
+        ...(resolved.downstream ? { downstream: resolved.downstream } : {}),
       });
       anyIncluded = true;
       continue;
     }
     if (step.step_id === 'vav.max_cool') {
-      const vav = planVav(ahu, boxes, config);
+      const vav = planVav(ahu, boxes, config, downstream);
       if (vav.status !== 'included') {
-        steps.push({ step_id: step.step_id, status: 'skipped', skip_reason: vav.skip_reason, writes: [], boxes: vav.per_box });
+        const unsupported = downstream && vav.per_box.length > 0 && vav.per_box.every((/** @type {any} */ b) => String(b.reason || '').startsWith('downstream_unsupported:'));
+        steps.push({ step_id: step.step_id, status: 'skipped', skip_reason: vav.skip_reason, writes: [], boxes: vav.per_box, ...(unsupported ? { verdict: 'unsupported' } : {}) });
         continue;
       }
       steps.push({ step_id: step.step_id, status: 'included', skip_reason: null, writes: [], boxes: vav.per_box });
@@ -355,7 +399,17 @@ function buildPlan(model, configInput) {
     },
     interlocks: activeInterlocks(ahu, boxes, config),
     sample_points: samplePoints(ahu, boxes),
+    ...(downstream ? { downstream: { source: downstream.source, unsupported: steps.filter((step) => step.verdict === 'unsupported').map((step) => ({ step_id: step.step_id, reason: step.skip_reason })) } } : {}),
   };
+}
+
+/**
+ * Design maximum airflow of a box for a max-forcing check, in the plant's L/s, when the downstream knows it.
+ * @param {any} box
+ * @param {Downstream} downstream
+ */
+function boxMaxAirflow(box, downstream) {
+  return typeof downstream.maxAirflow === 'function' ? downstream.maxAirflow(box.id) : null;
 }
 
 module.exports = { buildPlan, REQUIRED_AHU_READS, RECIRC_WRITES, ECONOMIZER_WRITES };

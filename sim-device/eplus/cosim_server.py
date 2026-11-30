@@ -35,7 +35,7 @@ from urllib.parse import parse_qs, urlparse
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from eplus_map import actuator_specs, output_specs  # noqa: E402
+from eplus_map import actuator_specs, known_roles, output_specs  # noqa: E402
 
 
 def load_bundle(path: Path) -> dict[str, Any]:
@@ -300,12 +300,17 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if parts[3] == "actuators":
                 known = {sp["equipment_id"] for sp in s.acts}
+                roles = known_roles(s.acts)
                 accepted, rejected = 0, []
                 with s.lock:
                     for v in body.get("values", []):
                         eq = v.get("equipment_id")
                         if eq not in known:
                             rejected.append({"equipment_id": eq, "role_id": v.get("role_id"), "reason": "unknown equipment_id"})
+                            continue
+                        if (eq, v.get("role_id")) not in roles:
+                            # An unknown role is refused, never accepted and silently dropped.
+                            rejected.append({"equipment_id": eq, "role_id": v.get("role_id"), "reason": "unknown role_id"})
                             continue
                         val = v.get("value")
                         s.commands[(eq, v["role_id"])] = None if val is None else float(val)

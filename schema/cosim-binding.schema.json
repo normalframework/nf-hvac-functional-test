@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/normalframework/nf-hvac-functional-test/schema/cosim-binding.schema.json",
+  "title": "Co-sim binding: plugin roles to one co-sim service contract for one model",
+  "description": "Model- and service-specific translation between the plugin's Open-FDD roles and a co-sim service's control and output ids. Every translation is declared here, with its kind and a note; nothing is rewritten silently in code.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "binding_id",
+    "model_id",
+    "contract",
+    "engine",
+    "worker_id",
+    "release",
+    "controls",
+    "outputs"
+  ],
+  "properties": {
+    "schema": {
+      "const": "nf-hvac-ft-cosim-binding/1"
+    },
+    "binding_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9_.-]+$"
+    },
+    "model_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "contract": {
+      "enum": [
+        "plugin-cosim/1",
+        "cosim-http/1.0"
+      ]
+    },
+    "description": {
+      "type": "string"
+    },
+    "engine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "energyplus_version",
+        "idf_version",
+        "version_note"
+      ],
+      "properties": {
+        "energyplus_version": {
+          "type": "string"
+        },
+        "idf_version": {
+          "type": "string"
+        },
+        "version_note": {
+          "type": "string"
+        }
+      }
+    },
+    "worker_id": {
+      "description": "How the service names a role: \"{role}\" keeps the plugin role id; \"{equipment_id}.{name}\" prefixes the co-sim equipment id to the declared name.",
+      "enum": [
+        "{role}",
+        "{equipment_id}.{name}"
+      ]
+    },
+    "release": {
+      "description": "null_reset: value null releases the override and the service resets the EnergyPlus actuator.",
+      "const": "null_reset"
+    },
+    "controls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "role",
+          "equipment",
+          "kind",
+          "status",
+          "note"
+        ],
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "equipment": {
+            "enum": [
+              "ahu",
+              "vav",
+              "plant"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "service-side name, used with worker_id {equipment_id}.{name}"
+          },
+          "kind": {
+            "description": "passthrough: value goes out unchanged. zero_only: only 0 is supported and goes out as send_value. disable_only: 0 turns the component off (send_value); any other value is unsupported. max_forcing: a command at or above the box design maximum (or purge on) goes out as send_value; anything lower is unsupported because the model cannot track it. implied: accepted with the value in implied_value, not sent, because implied_by covers it in the model.",
+            "enum": [
+              "passthrough",
+              "zero_only",
+              "disable_only",
+              "max_forcing",
+              "implied",
+              "unsupported"
+            ]
+          },
+          "status": {
+            "description": "available: the service serves it today. intended: part of the documented intended contract; supported only when the service's capability discovery lists it.",
+            "enum": [
+              "available",
+              "intended"
+            ]
+          },
+          "send_value": {
+            "type": "number"
+          },
+          "worker_unit": {
+            "type": "string"
+          },
+          "implied_by": {
+            "type": "string"
+          },
+          "implied_value": {
+            "type": "number"
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1
+          },
+          "worker_role_id": {
+            "type": "string",
+            "description": "full service role id when the template does not fit"
+          }
+        }
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "role",
+          "equipment",
+          "transform"
+        ],
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "equipment": {
+            "enum": [
+              "ahu",
+              "vav",
+              "plant"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "worker_equipment": {
+            "type": "string",
+            "description": "service equipment id when it differs from the layout id (a plant loop name)"
+          },
+          "transform": {
+            "enum": [
+              "identity",
+              "fraction_to_percent",
+              "m3s_to_ls",
+              "ls_to_m3s"
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "worker_role_id": {
+            "type": "string",
+            "description": "full service role id when the template does not fit"
+          }
+        }
+      }
+    }
+  }
+}

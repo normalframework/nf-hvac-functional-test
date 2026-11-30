@@ -1,0 +1,220 @@
+{
+  "schema": "nf-hvac-ft-cosim-binding/1",
+  "binding_id": "acme_office_cz6a.plugin-cosim-v1",
+  "model_id": "acme_office_cz6a",
+  "contract": "plugin-cosim/1",
+  "description": "The plugin's reference co-sim server (sim-device/eplus/cosim_server.py with eplus_map.py) on the acme_office_cz6a bundle. Role ids are the plugin's own Open-FDD roles; the EnergyPlus translation lives in eplus_map.py and is documented there.",
+  "engine": {
+    "energyplus_version": "24.2.0",
+    "idf_version": "24.2",
+    "version_note": "The bundle IDF is built from the alfalfa-energyplus-worker PR #16 generator, authored as Version 24.2, and run on EnergyPlus 24.2.0 (the manual workflow pins it). It is gitignored and must be built locally; it has not been converted to a newer version."
+  },
+  "worker_id": "{role}",
+  "release": "null_reset",
+  "controls": [
+    {
+      "role": "supply_fan_command",
+      "equipment": "ahu",
+      "kind": "passthrough",
+      "status": "available",
+      "note": "AirLoopHVAC availability: 0 forces the loop off, otherwise it cycles on."
+    },
+    {
+      "role": "outdoor_air_intake_damper_position_command",
+      "equipment": "ahu",
+      "kind": "passthrough",
+      "status": "available",
+      "note": "Outdoor air mass flow as this fraction of the supply mass flow (with the return damper command). Modeled outdoor-air flow, not a blade position."
+    },
+    {
+      "role": "return_damper_position_command",
+      "equipment": "ahu",
+      "kind": "passthrough",
+      "status": "available",
+      "note": "Read together with the outdoor air command to form the outdoor air fraction."
+    },
+    {
+      "role": "cooling_valve_position_command",
+      "equipment": "ahu",
+      "kind": "passthrough",
+      "status": "available",
+      "note": "0 moves the cooling coil outlet setpoint out of reach (coil off); above 0 the coil runs to the discharge setpoint. Not a valve model."
+    },
+    {
+      "role": "heating_valve_position_command",
+      "equipment": "ahu",
+      "kind": "passthrough",
+      "status": "available",
+      "note": "0 moves the heating coil outlet setpoint out of reach (coil off); above 0 the coil runs to the discharge setpoint. Not a valve model."
+    },
+    {
+      "role": "discharge_air_volume_flow_rate_setpoint",
+      "equipment": "vav",
+      "kind": "passthrough",
+      "status": "available",
+      "note": "Terminal minimum-flow fraction schedule: an airflow floor, not setpoint tracking."
+    },
+    {
+      "role": "purge_operating_mode_command",
+      "equipment": "vav",
+      "kind": "passthrough",
+      "status": "available",
+      "note": "Purge on sets the minimum-flow floor to the terminal maximum."
+    },
+    {
+      "role": "terminal_unit_heating_valve_position_command",
+      "equipment": "vav",
+      "kind": "passthrough",
+      "status": "available",
+      "note": "0 shuts the reheat coil; above 0 raises the zone heating setpoint so the terminal reheats."
+    },
+    {
+      "role": "hot_water_pump_command",
+      "equipment": "plant",
+      "kind": "passthrough",
+      "status": "available",
+      "note": "Pump supervisory on/off."
+    },
+    {
+      "role": "hot_water_pump_speed_command",
+      "equipment": "plant",
+      "kind": "passthrough",
+      "status": "available",
+      "note": "Below 100 % caps the pump mass flow."
+    },
+    {
+      "role": "boiler_enable_command",
+      "equipment": "plant",
+      "kind": "passthrough",
+      "status": "available",
+      "note": "0 drops the boiler outlet setpoint so a setpoint-modulated boiler stops firing."
+    }
+  ],
+  "outputs": [
+    {
+      "role": "outdoor_air_intake_temperature",
+      "equipment": "ahu",
+      "transform": "identity"
+    },
+    {
+      "role": "return_air_temperature",
+      "equipment": "ahu",
+      "transform": "identity"
+    },
+    {
+      "role": "return_air_humidity",
+      "equipment": "ahu",
+      "transform": "identity"
+    },
+    {
+      "role": "mixed_air_temperature",
+      "equipment": "ahu",
+      "transform": "identity"
+    },
+    {
+      "role": "discharge_air_temperature",
+      "equipment": "ahu",
+      "transform": "identity"
+    },
+    {
+      "role": "discharge_air_temperature_setpoint",
+      "equipment": "ahu",
+      "transform": "identity"
+    },
+    {
+      "role": "supply_air_volume_flow_rate",
+      "equipment": "ahu",
+      "transform": "identity"
+    },
+    {
+      "role": "supply_air_mass_flow_rate",
+      "equipment": "ahu",
+      "transform": "identity"
+    },
+    {
+      "role": "supply_fan_electric_power",
+      "equipment": "ahu",
+      "transform": "identity"
+    },
+    {
+      "role": "outdoor_air_flow_fraction",
+      "equipment": "ahu",
+      "transform": "identity"
+    },
+    {
+      "role": "cooling_valve_position",
+      "equipment": "ahu",
+      "transform": "identity"
+    },
+    {
+      "role": "heating_valve_position",
+      "equipment": "ahu",
+      "transform": "identity"
+    },
+    {
+      "role": "zone_air_temperature",
+      "equipment": "vav",
+      "transform": "identity"
+    },
+    {
+      "role": "zone_air_temperature_setpoint",
+      "equipment": "vav",
+      "transform": "identity"
+    },
+    {
+      "role": "zone_heating_temperature_setpoint",
+      "equipment": "vav",
+      "transform": "identity"
+    },
+    {
+      "role": "discharge_air_volume_flow_rate",
+      "equipment": "vav",
+      "transform": "identity"
+    },
+    {
+      "role": "discharge_air_temperature",
+      "equipment": "vav",
+      "transform": "identity"
+    },
+    {
+      "role": "damper_position",
+      "equipment": "vav",
+      "transform": "identity"
+    },
+    {
+      "role": "reheat_heating_rate",
+      "equipment": "vav",
+      "transform": "identity"
+    },
+    {
+      "role": "supply_hot_water_temperature",
+      "equipment": "plant",
+      "transform": "identity"
+    },
+    {
+      "role": "return_hot_water_temperature",
+      "equipment": "plant",
+      "transform": "identity"
+    },
+    {
+      "role": "hot_water_flow",
+      "equipment": "plant",
+      "transform": "identity"
+    },
+    {
+      "role": "boiler_firing_rate",
+      "equipment": "plant",
+      "transform": "identity"
+    },
+    {
+      "role": "pump_flow_fraction",
+      "equipment": "plant",
+      "transform": "identity"
+    },
+    {
+      "role": "supply_hot_water_temperature_setpoint",
+      "equipment": "plant",
+      "transform": "identity"
+    }
+  ]
+}

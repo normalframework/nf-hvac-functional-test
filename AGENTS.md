@@ -14,6 +14,7 @@ vendored Open-FDD roles file; no site, equipment or point names are hard-coded i
 - [docs/DESIGN.md](docs/DESIGN.md): the specification.
 - [docs/DECISIONS.md](docs/DECISIONS.md): departures from the design, with evidence.
 - [docs/SIMULATOR.md](docs/SIMULATOR.md): bench `sim` hook, BACnet sim device, EnergyPlus co-simulation.
+- [docs/COSIM_CONTRACT.md](docs/COSIM_CONTRACT.md): co-sim contracts, binding files, evidence quality rules.
 - [sim-device/eplus/README.md](sim-device/eplus/README.md): building and serving an EnergyPlus model.
 - [examples/energyplus-cosim.md](examples/energyplus-cosim.md): co-sim run and HTTP example.
 
@@ -97,12 +98,19 @@ Still instance-specific today; say so rather than claim generality:
   own control for those.
 - The model starts on July 21. A `hw.boiler_enable` pass on a summer day is weak evidence of heating capacity;
   do not report it as one.
-- Four points are synthetic (computed from EnergyPlus flow and the design curves): duct static pressure, fan speed
-  feedback, HW loop differential pressure, pump speed feedback. Status and damper feedback points are derived from
+- Five points are synthetic (computed from EnergyPlus flow and the design curves, or a complement): duct static
+  pressure, fan speed feedback, return damper position, HW loop differential pressure, pump speed feedback. Status and damper feedback points are derived from
   outputs. Each point carries `nfftSimSource` (`energyplus`, `derived`, `synthetic`, `design`, `setpoint`,
   `command`) and the page lists the synthetic ones.
 
-### HTTP the plugin speaks
+### Contracts, binding and evidence quality
+
+The service contract is a binding file (`sim-device/bindings/`, schema `schema/cosim-binding.schema.json`) read by
+`hooks/lib/sim/cosim_adapter.js`; select it with `NFFT_COSIM_BINDING`. `plugin-cosim/1` is the table below;
+`cosim-http/1.0` is alfalfa-energyplus-worker db9633d. Only `ok` and `derived` points are scored; missing outputs are
+absent, never stale. `COMPLETE` is not a physics pass; read the per-step verdicts. See `docs/COSIM_CONTRACT.md`.
+
+### HTTP the plugin speaks (plugin-cosim/1)
 
 Verified against `sim-device/eplus/cosim_server.py` and `sim-device/cosim-client.js`:
 
@@ -110,7 +118,7 @@ Verified against `sim-device/eplus/cosim_server.py` and `sim-device/cosim-client
 |---|---|---|
 | `GET /v1/health` | | `ok`, `engine`, `models`, `session` |
 | `POST /v1/sessions` | `{model_id, timestep_minutes}` | session info: `session_id`, `engine`, `mode`, `energyplus_version`, `simulation_time` |
-| `POST /v1/sessions/{id}/actuators` | `{values: [{equipment_id, role_id, value}]}`; `value: null` releases | `{accepted, rejected}` |
+| `POST /v1/sessions/{id}/actuators` | `{values: [{equipment_id, role_id, value}]}`; `value: null` releases | `{accepted, rejected}`; unknown equipment or role is rejected |
 | `POST /v1/sessions/{id}/step` | `{minutes}` | `{simulation_time, completed, steps}` |
 | `GET /v1/sessions/{id}/outputs` | optional `roles=`, `equipment=` | `{simulation_time, values: [{equipment_id, role_id, value, unit, source}]}` |
 | `DELETE /v1/sessions/{id}` | | 204 |
@@ -128,7 +136,9 @@ anyone they are, and do not rewrite either side's maps to hide the drift; record
 
 - The co-sim IDF is EnergyPlus 24.2. The live proof ran EnergyPlus 24.2.0. The manual workflow pins 24.2.0.
 - A host with only EnergyPlus 26.1 installed (default Windows path `C:\EnergyPlusV26-1-0`) will not read the 24.2
-  IDF as-is. Converting with IDFVersionUpdater to 26.1 is untested. Report the version that actually ran.
+  IDF as-is. alfalfa-energyplus-worker db9633d runs 26.1.0 and converts with the official IDFVersionUpdater
+  transitions; 26.2.0 is the latest release and is untested on both sides. Never relabel the IDF `Version` by hand.
+  Report the version that actually ran.
 - Office or local NF instance only (WSL NF or a workstation). The sim device has not been run on a real BACnet
   network.
 

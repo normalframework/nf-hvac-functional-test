@@ -4,6 +4,10 @@ Live EnergyPlus, one timestep (1 minute) per request, for the BACnet sim device 
 and only proven model is the ACME office (`acme_office_cz6a`) from alfalfa-energyplus-worker PR #16. Python 3.10 to
 3.13, stdlib plus `pyenergyplus` from the EnergyPlus install (tested with EnergyPlus 24.2.0).
 
+Version situation: this bundle's IDF is EnergyPlus 24.2. alfalfa-energyplus-worker (db9633d) runs 26.1.0 and uses the
+official IDFVersionUpdater transitions; 26.2.0 is the current release and untested here. Do not edit the IDF `Version`
+line to make an older IDF load; transition it. Service contracts and bindings: `docs/COSIM_CONTRACT.md`.
+
 | File | What it does |
 |---|---|
 | `prepare_idf.py` | Co-sim IDF from a PR #16 `run_functional_test.py` run: 60 timesteps/h, no sizing, run period from `--start`, scheduled VAV minimums, reheat water maxima fixed, warmest-temperature-flow SAT manager swapped for warmest (same range, no terminal turndown cap). |

@@ -273,6 +273,56 @@
     return withData.every((c) => c.pass) ? 'pass' : 'fail';
   }
 
+  /**
+   * Verdict of one step on one plant, kept apart from the sequence phase (COMPLETE only says the sequence ran to its
+   * end and released):
+   * - unsupported: the plan or the plant cannot carry the step's required commands, so nothing was tested;
+   * - inconclusive: the commands were not acknowledged as applied, the eligible window had no samples, or a required
+   *   check had no eligible data (missing, invalid, synthetic or imputed values are not evidence);
+   * - failed: any check with eligible data failed;
+   * - passed: every required check had eligible data and passed.
+   * @param {any[]} checks
+   * @param {{ unsupported?: string | null, applied?: boolean, required?: string[] }} [o]
+   * @returns {{ verdict: 'passed'|'failed'|'unsupported'|'inconclusive', reason: string }}
+   */
+  function stepVerdict(checks, o) {
+    const opt = o || {};
+    if (opt.unsupported) return { verdict: 'unsupported', reason: opt.unsupported };
+    if (opt.applied === false) return { verdict: 'inconclusive', reason: 'commands not acknowledged as applied' };
+    const withData = (checks || []).filter((c) => c.pass !== null);
+    if (withData.some((c) => c.pass === false)) return { verdict: 'failed', reason: withData.filter((c) => c.pass === false).map((c) => c.id).join(', ') };
+    const required = opt.required || (checks || []).map((c) => c.id);
+    const noData = required.filter((id) => !withData.some((c) => c.id === id));
+    if (!withData.length) return { verdict: 'inconclusive', reason: 'no eligible data' };
+    if (noData.length) return { verdict: 'inconclusive', reason: `no eligible data for ${noData.join(', ')}` };
+    return { verdict: 'passed', reason: `${withData.length} checks passed` };
+  }
+
+  /**
+   * Per-box coverage of a VAV step: every served box is in exactly one bucket, so a box that was never commanded is
+   * visible, not silently missing.
+   * @param {string[]} served all boxes the AHU serves
+   * @param {{ equipment_id: string, strategy: string | null, reason: string | null }[]} planned plan per_box
+   * @param {string[]} commanded boxes the plant acknowledged a command for
+   * @param {Record<string, boolean | null>} reached per box: reached its target (true), did not (false), no eligible data (null)
+   */
+  function boxCoverage(served, planned, commanded, reached) {
+    const plan = new Map((planned || []).map((b) => [b.equipment_id, b]));
+    const cmd = new Set(commanded || []);
+    /** @type {{ equipment_id: string, status: 'passed'|'failed'|'inconclusive'|'not_commanded'|'untestable', reason: string | null }[]} */
+    const rows = served.map((id) => {
+      const p = plan.get(id);
+      if (!p || !p.strategy) return { equipment_id: id, status: 'untestable', reason: p ? p.reason : 'not in plan' };
+      if (!cmd.has(id)) return { equipment_id: id, status: 'not_commanded', reason: 'no acknowledged command reached the plant' };
+      const r = reached ? reached[id] : null;
+      return { equipment_id: id, status: r === true ? 'passed' : r === false ? 'failed' : 'inconclusive', reason: r === null || r === undefined ? 'no eligible data in the hold window' : null };
+    });
+    /** @type {Record<string, number>} */
+    const counts = {};
+    for (const r of rows) counts[r.status] = (counts[r.status] || 0) + 1;
+    return { served: served.length, counts, boxes: rows };
+  }
+
   /** CSV of the minute trend. @param {any[]} samples @param {string[]} keys */
   function trendCsv(samples, keys) {
     const head = ['time_utc', ...keys].join(',');
@@ -291,5 +341,5 @@
     return { ok: false, code: 'sim_signoff_required', message: 'Live writes need a passed simulation run of this exact plan and role coverage first.' };
   }
 
-  return { SCHEMA, TOL, canonical, planFingerprint, window, avg, recircChecks, maxCoolChecks, operatingPoint, pumpPoint, waterChecks, verdict, trendCsv, liveGate };
+  return { SCHEMA, TOL, canonical, planFingerprint, window, avg, recircChecks, maxCoolChecks, operatingPoint, pumpPoint, waterChecks, verdict, stepVerdict, boxCoverage, trendCsv, liveGate };
 });

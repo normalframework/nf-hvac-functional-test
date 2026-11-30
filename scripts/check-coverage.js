@@ -53,6 +53,8 @@ const ALWAYS = [
   'static/ftest.js',
   'static/deficiencies.js',
   'static/graphic.js',
+  'static/psychro-model.js',
+  'static/airside-curves.js',
 ];
 
 const WHEN_PRESENT = [

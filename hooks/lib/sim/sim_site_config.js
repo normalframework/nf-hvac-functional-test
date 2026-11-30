@@ -68,7 +68,7 @@ function build(cat, listing, opts) {
       bound += 1;
     }
     /** @type {any} */
-    const item = { id: configId(e.id), type: e.type, points: pts };
+    const item = { id: configId(e.id), ref: e.id, type: e.type, points: pts };
     if (e.type === 'ahu') item.serves = model.equipment.filter((v) => v.type === 'vav' && v.ahuRef === e.id).map((v) => configId(v.id));
     // One plant on the sim: it serves every box with a reheat valve.
     if (e.type === 'plant') item.serves = model.equipment.filter((v) => v.type === 'vav' && v.points.terminal_unit_heating_valve_position_command).map((v) => configId(v.id));

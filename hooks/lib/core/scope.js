@@ -266,6 +266,22 @@
   }
 
   /**
+   * The page keys scope by data-model equipment id (`nfft-sim-rtu-1`), site configs by their own snake-case id
+   * (`rtu_1`). A config item's optional `ref` names its data-model id: then only the flags stored under `ref` apply to
+   * it, so what the page shows is what the hooks act on (a flag left under the config id is ignored). Pure.
+   * @param {Scope} scope @param {Array<{ id: string, ref?: string }>} eq @returns {Scope}
+   */
+  function withRefs(scope, eq) {
+    const items = { ...((scope && scope.items) || {}) };
+    for (const e of eq || []) {
+      if (!e || typeof e.ref !== 'string' || e.ref === e.id) continue;
+      if (items[e.ref]) items[e.id] = items[e.ref];
+      else delete items[e.id];
+    }
+    return { version: 1, updated_at: (scope && scope.updated_at) || null, items };
+  }
+
+  /**
    * A site config reduced to the in-scope equipment for a class. An air handler keeps only the boxes it serves that
    * are in scope. Returns the reduced config (or null when nothing is in scope) and what was left out.
    * @param {any} config @param {Scope} scope @param {string} cls
@@ -274,7 +290,7 @@
     checkClass(cls);
     const tree = treeFromConfig(config);
     const eq = Array.isArray(config && config.equipment) ? config.equipment : [];
-    const { kept, excluded } = filterIds(scope, tree, eq.map((/** @type {any} */ e) => e.id), cls);
+    const { kept, excluded } = filterIds(withRefs(scope, eq), tree, eq.map((/** @type {any} */ e) => e.id), cls);
     const keep = new Set(kept);
     const equipment = eq.filter((/** @type {any} */ e) => keep.has(e.id)).map((/** @type {any} */ e) => (
       Array.isArray(e.serves) ? { ...e, serves: e.serves.filter((/** @type {string} */ s) => keep.has(s) || !tree.nodes.has(s)) } : e));
@@ -325,7 +341,7 @@
 
   return {
     CLASSES, MAX_ITEMS, emptyScope, normalize, buildTree, treeFromConfig, treeFromRecords, kindOfMarkers, parentRefOf,
-    selfFlag, isEnabled, whyNot, descendants, setFlags, setTuning, enabledChildren, filterIds, applyToConfig, tuningOf,
+    selfFlag, isEnabled, whyNot, descendants, setFlags, setTuning, enabledChildren, filterIds, applyToConfig, withRefs, tuningOf,
     resolveTuning, summary,
   };
 });

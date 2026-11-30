@@ -144,3 +144,23 @@ test('trim and respond with all zones enabled matches the ungated run; with the 
   assert.equal(off.r.skipped, 'ahu_not_in_scope');
   assert.equal(off.r.series.length, 0);
 });
+
+test('applyToConfig: flags the page stores under the data-model id (ref) apply to the snake-case config id', () => {
+  const config = {
+    equipment: [
+      { id: 'rtu_1', ref: 'nfft-sim-rtu-1', type: 'ahu', points: {}, serves: ['vav_1_01', 'vav_1_02'] },
+      { id: 'vav_1_01', ref: 'nfft-sim-vav-1-01', type: 'vav', points: {} },
+      { id: 'vav_1_02', ref: 'nfft-sim-vav-1-02', type: 'vav', points: {} },
+    ],
+  };
+  let scope = Scope.emptyScope();
+  scope = Scope.setFlags(scope, [{ id: 'nfft-sim-rtu-1', cls: 'optimization', on: true }, { id: 'nfft-sim-vav-1-02', cls: 'optimization', on: true }]);
+  const r = Scope.applyToConfig(config, scope, 'optimization');
+  assert.deepEqual(r.kept.sort(), ['rtu_1', 'vav_1_02']);
+  assert.deepEqual(r.config.equipment.find((e) => e.id === 'rtu_1').serves, ['vav_1_02']);
+  // With a ref only the ref's flags count (the page is what the hooks act on); no ref uses the config id.
+  scope = Scope.setFlags(scope, [{ id: 'rtu_1', cls: 'optimization', on: true }, { id: 'nfft-sim-rtu-1', cls: 'optimization', on: false }]);
+  assert.equal(Scope.applyToConfig(config, scope, 'optimization').config, null);
+  const noRef = { equipment: [{ id: 'rtu_1', type: 'ahu', points: {} }] };
+  assert.deepEqual(Scope.applyToConfig(noRef, scope, 'optimization').kept, ['rtu_1']);
+});

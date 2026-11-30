@@ -16,6 +16,9 @@ enabled for their class; everything else stays on its existing local control.
 - The tree comes from Haystack refs (`airRef`, `isFedBy`, `chilledWaterPlantRef`, `hotWaterPlantRef`,
   `condenserWaterPlantRef`, `plantRef`) or, for functional tests, from `serves` in the site config. Never from names.
 - A missing or damaged scope file reads as everything OFF.
+- Ids: the page keys scope by data-model equipment id. A site config item names its data-model id in `ref` (the
+  simulator's config does: `rtu_1` has `ref: nfft-sim-rtu-1`); then only the flags under `ref` apply to that item. An
+  item without `ref` uses its config id.
 
 ## Storage
 

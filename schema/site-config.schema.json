@@ -252,6 +252,7 @@
       "required": ["id", "type", "points"],
       "properties": {
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+        "ref": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$", "description": "Data-model equipment id (the id the page's Scope tab uses). Scope flags stored under ref apply to this item." },
         "type": { "enum": ["ahu", "vav", "plant"] },
         "points": {
           "type": "object",

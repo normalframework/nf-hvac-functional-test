@@ -1,0 +1,77 @@
+# Optional: the functional-test hook loop on a live 1-minute EnergyPlus co-simulation (manual run only; the required
+# `ci` checks never need EnergyPlus). Builds the ACME office model from alfalfa-energyplus-worker PR #16, prepares the
+# co-sim IDF and model bundle, starts sim-device/eplus/cosim_server.py and runs tests/eplus-cosim.test.mjs against it.
+name: eplus-cosim
+
+on:
+  workflow_dispatch:
+    inputs:
+      alfalfa_ref:
+        description: alfalfa-energyplus-worker commit with models/run_functional_test.py (PR #16)
+        default: 96a2c5720090420864e5b66e07ee5f6bac7a9a88
+      preset:
+        description: run_functional_test.py preset (the model the layout's eplus block names)
+        default: acme_office_cz6a
+
+permissions:
+  contents: read
+
+jobs:
+  eplus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      EPLUS_TGZ: EnergyPlus-24.2.0-e7ecb2d53b-Linux-Ubuntu24.04-x86_64.tar.gz
+      EPLUS_SHA256: fe7a9d780f71b7201f6a25df4b43b7c44b8610aecb87f800b6a6d4c07d48b126
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install npm dependencies (lockfile)
+        run: npm ci
+
+      - name: EnergyPlus 24.2.0
+        run: |
+          curl -fsSL -o /tmp/ep.tgz "https://github.com/NREL/EnergyPlus/releases/download/v24.2.0/${EPLUS_TGZ}"
+          echo "${EPLUS_SHA256}  /tmp/ep.tgz" | sha256sum -c -
+          mkdir -p "$HOME/EnergyPlus" && tar -xzf /tmp/ep.tgz -C "$HOME/EnergyPlus"
+          echo "EPLUS_DIR=$HOME/EnergyPlus/${EPLUS_TGZ%.tar.gz}" >> "$GITHUB_ENV"
+
+      - name: Model from alfalfa-energyplus-worker PR #16
+        run: |
+          git init -q /tmp/alfalfa && cd /tmp/alfalfa
+          git fetch -q --depth 1 https://github.com/bbartling/alfalfa-energyplus-worker "${{ inputs.alfalfa_ref }}"
+          git checkout -q FETCH_HEAD
+          ENERGYPLUS_BIN="$EPLUS_DIR/energyplus" python models/run_functional_test.py --preset "${{ inputs.preset }}" --out-dir /tmp/run
+
+      - name: Co-sim IDF and model bundle
+        run: |
+          m=sim-device/eplus/models/${{ inputs.preset }}
+          mkdir -p "$m"
+          python sim-device/eplus/prepare_idf.py --alfalfa /tmp/alfalfa --run-dir /tmp/run --out "$m/cosim.idf"
+          epw=$(ls "$EPLUS_DIR"/WeatherData/USA_WI_Madison*.epw | head -1)
+          cp "$epw" "$m/"
+          python sim-device/eplus/build_bundle.py --layout hooks/lib/sim/sim_layout_office.json --idf "$m/cosim.idf" \
+            --epw "$m/$(basename "$epw")" --out /tmp/bundle.json --start-at 13:00
+          cp /tmp/bundle.json "sim-device/eplus/models/${{ inputs.preset }}.ci.json"
+
+      - name: Live EnergyPlus hook loop
+        run: |
+          python sim-device/eplus/cosim_server.py --model "sim-device/eplus/models/${{ inputs.preset }}.ci.json" \
+            --energyplus "$EPLUS_DIR" --port 8091 > /tmp/cosim.log 2>&1 &
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8091/v1/health && break; sleep 1; done
+          python sim-device/eplus/smoke.py --model "sim-device/eplus/models/${{ inputs.preset }}.ci.json" --url http://127.0.0.1:8091
+          NFFT_EPLUS_COSIM_URL=http://127.0.0.1:8091 node --test tests/eplus-cosim.test.mjs
+
+      - name: Co-sim server log
+        if: always()
+        run: cat /tmp/cosim.log || true

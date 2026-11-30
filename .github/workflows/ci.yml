@@ -48,6 +48,9 @@ jobs:
       - name: Coverage floor
         run: npm run coverage
 
+      - name: EnergyPlus co-sim map (Python unit tests, no EnergyPlus)
+        run: python3 -m unittest discover -s sim-device/eplus -v
+
       - name: Generated files and examples
         run: |
           node scripts/build-demo.js --check

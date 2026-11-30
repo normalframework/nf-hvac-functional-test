@@ -2,9 +2,12 @@
 nfft-sim-device: a BACnet/IP device that hosts the ACME building simulator's objects for a LOCAL test NF.
 
 Writable points (commands, setpoints the functional test overrides) are commandable objects with a priority array,
-so NF's command service writes them exactly as it would on a real controller. Every minute the present values go
-through the same physics the sim hook uses (sim-device/step.js -> hooks/lib/sim/sim.js) and the sensor objects are
-updated. Only this device's own objects are ever changed. It answers Who-Is but never sends one.
+so NF's command service writes them exactly as it would on a real controller. Every step (NFFT_SIM_STEP_S, 60 s) the
+present values and the list of points with an active priority slot go to sim-device/step.js, and the sensor objects
+are updated from its answer. The plant behind step.js is NFFT_SIM_ENGINE: `js` (default, the JS teaching plant the
+sim hook uses, not EnergyPlus) or `cosim` (a co-sim service at NFFT_COSIM_URL, e.g. sim-device/eplus/cosim_server.py
+running live EnergyPlus one timestep per step). Only this device's own objects are ever changed; it never writes
+another BACnet device. It answers Who-Is but never sends one.
 
     python device.py --name nfft-sim-device --instance 3990001 --address <free-address>/<prefix>
 """
@@ -22,6 +25,9 @@ from bacpypes3.basetypes import EngineeringUnits
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STEP_S = float(os.environ.get("NFFT_SIM_STEP_S", "60"))
+ENGINE = os.environ.get("NFFT_SIM_ENGINE", "js")
+# The first co-sim step starts EnergyPlus (warmup plus the run up to the bundle's start time).
+STEP_TIMEOUT_S = float(os.environ.get("NFFT_SIM_STEP_TIMEOUT_S", "900" if ENGINE == "cosim" else "30"))
 
 UNITS = {
     "°C": EngineeringUnits.degreesCelsius,
@@ -39,7 +45,7 @@ def node(args, payload=None):
     out = subprocess.run(
         ["node", os.path.join(HERE, "step.js"), *args],
         input=json.dumps(payload) if payload is not None else None,
-        capture_output=True, text=True, check=True, timeout=30,
+        capture_output=True, text=True, check=True, timeout=STEP_TIMEOUT_S,
     )
     return json.loads(out.stdout)
 
@@ -74,6 +80,17 @@ def read(obj):
     return float(pv)
 
 
+def commanded(obj):
+    """True when some priority slot is active (an operator, NF or a hook command), not just the relinquish default."""
+    pa = getattr(obj, "priorityArray", None)
+    if not pa:
+        return False
+    for slot in pa:
+        if slot is not None and getattr(slot, "null", ()) is None:
+            return True
+    return False
+
+
 def write_sensor(obj, value):
     if isinstance(obj, (BinaryValueObject, BinaryValueObjectCmd)):
         obj.presentValue = "active" if value else "inactive"
@@ -90,12 +107,13 @@ async def main():
         obj = make(p)
         app.add_object(obj)
         objs[p["sourceId"]] = (p, obj)
-    print(f"nfft-sim-device: {len(objs)} objects, step {STEP_S:.0f} s", flush=True)
+    print(f"nfft-sim-device: {len(objs)} objects, step {STEP_S:.0f} s, engine {ENGINE}", flush=True)
     while True:
         await asyncio.sleep(STEP_S)
         try:
             values = {sid: read(o) for sid, (p, o) in objs.items()}
-            nxt = node(["step"], {"values": values})
+            cmd = [sid for sid, (p, o) in objs.items() if p["writable"] and commanded(o)]
+            nxt = node(["step"], {"values": values, "commanded": cmd})
             changed = 0
             for sid, (p, o) in objs.items():
                 if p["writable"] or sid not in nxt or nxt[sid] is None:
@@ -104,7 +122,7 @@ async def main():
                 if abs(float(v) - values[sid]) >= 0.01:
                     write_sensor(o, v)
                     changed += 1
-            print(f"step: {changed} sensors updated", flush=True)
+            print(f"step: {changed} sensors updated, {len(cmd)} commanded", flush=True)
         except Exception as err:  # keep serving BACnet even if one step fails
             print(f"step failed: {err}", flush=True)
 

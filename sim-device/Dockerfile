@@ -9,6 +9,8 @@ COPY schema schema
 COPY vendor/roles vendor/roles
 COPY vendor/open-fdd vendor/open-fdd
 COPY sim-device sim-device
-ENV NFFT_SIM_STEP_S=60
+# NFFT_SIM_ENGINE=js runs the JS teaching plant (not EnergyPlus). NFFT_SIM_ENGINE=cosim with NFFT_COSIM_URL steps a
+# co-sim service instead (sim-device/eplus/cosim_server.py runs live EnergyPlus; see sim-device/eplus/README.md).
+ENV NFFT_SIM_STEP_S=60 NFFT_SIM_ENGINE=js NFFT_COSIM_STATE=/tmp/nfft-cosim-session.json
 ENTRYPOINT ["python", "sim-device/device.py"]
 CMD ["--name", "nfft-sim-device", "--instance", "3990001"]

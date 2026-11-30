@@ -92,13 +92,25 @@
         d.el('div', { class: 'spacer' }),
         d.el('div', { class: 'sim-source' },
           d.el('span', { class: 'sim-source-label', text: 'Source' }),
-          seg([['sim', 'Simulation (EnergyPlus-shaped sim)'], ['live', 'Live NF (real site)']], source, (k) => {
+          seg([['sim', 'Simulation'], ['live', 'Live NF (real site)']], source, (k) => {
             source = /** @type {any} */ (k);
             try { root.localStorage.setItem(SOURCE_KEY, k); } catch { /* */ }
             render();
           }, 'sim-source-seg'),
           d.el('span', { class: `pill ${testTarget === 'live' ? (signed ? 'ok' : 'op-warn') : ''}`, title: gate, text: `test target: ${testTarget}${testTarget === 'live' && !signed ? ' (locked)' : ''}` })),
+        source === 'sim' ? engineLine(m) : null,
         d.el('p', { class: 'hint sim-gate', text: `${gate} The test target is the app's testTarget setting in NF; this switch only changes what the schematic shows.` }));
+    }
+
+    /** Which plant the simulator values come from, and which shown points are not plant-model outputs. */
+    function engineLine(/** @type {any} */ m) {
+      const e = m.engine;
+      const kind = e ? e.kind : 'unknown';
+      const synth = (m.synthetic || []).length ? `Synthetic (computed by the plugin, not the model): ${m.synthetic.join(', ')}.` : '';
+      const derived = kind === 'energyplus' && (m.derived || []).length ? ` Derived from model outputs: ${m.derived.length} points (status, damper positions, read-only airflow setpoints).` : '';
+      return d.el('div', { class: `sim-engine ${kind}` },
+        d.el('span', { class: `pill ${kind === 'energyplus' ? 'ok' : kind === 'unknown' ? '' : 'op-warn'}`, title: 'From the simulator engine point (nfft-sim.<ahu>.sim-engine)', text: e ? e.label : 'Simulator engine not reported' }),
+        kind === 'energyplus' || kind === 'external' || kind === 'fake' ? d.el('span', { class: 'muted', text: ` ${synth}${derived}` }) : null);
     }
 
     function stepBanner(/** @type {any} */ t) {

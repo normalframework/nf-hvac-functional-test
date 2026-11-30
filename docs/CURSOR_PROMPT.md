@@ -1,5 +1,9 @@
 # Cursor cloud agent prompt: build v0.1
 
+> Historical. This is the prompt that built v0.1; do not re-run its PR plan or its "do not merge" workflow. Current
+> behavior and agent rules, including the EnergyPlus co-simulation, are in [AGENTS.md](../AGENTS.md),
+> [SIMULATOR.md](SIMULATOR.md) and [sim-device/eplus/README.md](../sim-device/eplus/README.md).
+
 Paste everything below the line into a Cursor cloud agent for the repo `normalframework/nf-hvac-functional-test`. Run it with medium reasoning effort, not fast mode.
 
 ---

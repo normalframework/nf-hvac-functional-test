@@ -1,0 +1,289 @@
+'use strict';
+
+/**
+ * EnergyPlus co-simulation binding for the office simulator layout. Pure: no I/O.
+ *
+ * The plant is whatever EnergyPlus model the layout's `eplus` block names (model id, version, design points per
+ * air handler and plant, `eplus_vav` per zone); the first instance is the ACME office model from
+ * bbartling/alfalfa-energyplus-worker PR #16. It is stepped one timestep at a time behind the co-sim HTTP contract
+ * of PR #17 (nf_bridge/docs/cosim-http-contract.md, plus `equipment_id` on every row). Each plugin point keeps its NF name (nfft-sim.<equip>.<point>) and maps here to an EnergyPlus
+ * equipment id and the role the functional-test hooks bind, with where its value comes from:
+ *
+ * - energyplus: an EnergyPlus output read after the step;
+ * - derived: computed from EnergyPlus outputs (fan status from supply airflow, damper feedback from the outdoor air
+ *   fraction, pump speed from loop flow);
+ * - synthetic: not modelled by EnergyPlus (duct static pressure, HW differential pressure) and computed here from
+ *   EnergyPlus flows and the design curves below;
+ * - design: an EnergyPlus design value (box maximum airflow);
+ * - setpoint: a sim parameter held at its present value (static and DP setpoints the BAS would own);
+ * - command: a commandable point; `actuated` says whether EnergyPlus uses it.
+ */
+
+const office = require('./sim_office.js');
+
+const E = office.LAYOUT.eplus || null;
+const MODEL_ID = E ? String(E.model_id) : '';
+
+/** Engine codes written to nfft-sim.<ahu>.sim-engine so the page can tell the plant apart. A co-sim service counts as
+ * EnergyPlus only when its session says engine "energyplus" and mode "live" (never a replay). */
+const ENGINE = Object.freeze({ js: 0, energyplus: 1, external: 2, fake: 3 });
+
+/**
+ * Label for an engine code, naming the model and EnergyPlus version from the layout's data model.
+ * @param {number} code
+ * @param {{ model_id?: string, energyplus_version?: string, timestep_minutes?: number } | null} [model] defaults to the layout's `eplus` block
+ */
+function engineLabel(code, model) {
+  const m = model || E || {};
+  const step = `${m.timestep_minutes || 1}-min`;
+  if (code === ENGINE.energyplus) return `EnergyPlus ${m.energyplus_version || ''} live ${step} co-sim, model ${m.model_id || 'unknown'}`.replace(/\s+/g, ' ');
+  if (code === ENGINE.external) return `External co-sim service, model ${m.model_id || 'unknown'} (the service did not report a live EnergyPlus engine)`;
+  if (code === ENGINE.fake) return 'Fake co-sim (contract test double, not EnergyPlus)';
+  return 'JS teaching plant (not EnergyPlus)';
+}
+
+/**
+ * Fan and duct curve for the synthetic duct static of one air handler, from its EnergyPlus fan's design point
+ * (layout `eplus.ahus.<id>`: rated rise and design flow). Fan total pressure p = s^2 p0 - a Q^2 (the rated rise at
+ * design flow and full speed, p0 = 4/3 of it), duct static at the sensor = p - b Q^2 (250 Pa at the design point).
+ * @param {string} [ahuId] defaults to the first air handler in the layout
+ */
+function fanCurve(ahuId) {
+  const all = (E && E.ahus) || {};
+  const d = all[ahuId || Object.keys(all)[0]];
+  if (!d) return null;
+  const q = Number(d.design_supply_m3s);
+  const dp = Number(d.fan_design_pressure_pa);
+  const p0 = Math.round(dp * 4 / 3);
+  return Object.freeze({ p0, a: Math.round(((p0 - dp) / (q * q)) * 1000) / 1000, b: Math.round(((dp - 250) / (q * q)) * 1000) / 1000, eta: 0.7, minSpeed: 0.25, designFlowM3s: q, designPressurePa: dp });
+}
+
+/**
+ * Pump and loop curve for the synthetic HW differential pressure of one plant, from its EnergyPlus pump (layout
+ * `eplus.hw_plants.<id>`: rated head and flow). Shutoff head h0 = 1.4 x rated; dp at the sensor = s^2 h0 - k Q^2,
+ * sized so the loop holds 40 kPa at design flow at 90 % speed.
+ * @param {string} [plantId] defaults to the first plant in the layout
+ */
+function pumpCurve(plantId) {
+  const all = (E && E.hw_plants) || {};
+  const d = all[plantId || Object.keys(all)[0]];
+  if (!d) return null;
+  const q = Number(d.pump_design_flow_ls);
+  const head = Number(d.pump_design_head_kpa);
+  const h0 = Math.round(head * 1.4);
+  return Object.freeze({ h0, k: Math.round(((0.81 * h0 - 40) / (q * q)) * 10) / 10, minSpeed: 0.3, designFlowLs: q, designHeadKpa: head, branchDpKpa: 40 });
+}
+
+const FAN = fanCurve();
+const PUMP = pumpCurve();
+
+/** @type {Record<string, { role: string, dir: 'actuator'|'sensor', src: string, actuated?: boolean }>} */
+const RTU = {
+  oat: { role: 'outdoor_air_intake_temperature', dir: 'sensor', src: 'energyplus' },
+  rat: { role: 'return_air_temperature', dir: 'sensor', src: 'energyplus' },
+  'ra-rh': { role: 'return_air_humidity', dir: 'sensor', src: 'energyplus' },
+  mat: { role: 'mixed_air_temperature', dir: 'sensor', src: 'energyplus' },
+  dat: { role: 'discharge_air_temperature', dir: 'sensor', src: 'energyplus' },
+  'dat-sp': { role: 'discharge_air_temperature_setpoint_effective', dir: 'sensor', src: 'energyplus' },
+  dsp: { role: 'discharge_air_static_pressure', dir: 'sensor', src: 'synthetic' },
+  'dsp-sp': { role: 'discharge_air_static_pressure_setpoint', dir: 'sensor', src: 'setpoint' },
+  'sf-speed': { role: 'supply_fan_speed_command', dir: 'actuator', src: 'command', actuated: false },
+  'sf-cmd': { role: 'supply_fan_command', dir: 'actuator', src: 'command', actuated: true },
+  'oa-dmp-cmd': { role: 'outdoor_air_intake_damper_position_command', dir: 'actuator', src: 'command', actuated: true },
+  'htg-stg1-cmd': { role: 'heating_stage_1_command', dir: 'actuator', src: 'command', actuated: true },
+  'clg-cap': { role: 'cooling_valve_position', dir: 'sensor', src: 'energyplus' },
+  'sf-status': { role: 'supply_fan_operating_status', dir: 'sensor', src: 'derived' },
+  'sf-speed-fb': { role: 'supply_fan_speed_feedback', dir: 'sensor', src: 'synthetic' },
+  'oa-dmp': { role: 'outdoor_air_flow_fraction', dir: 'sensor', src: 'derived' },
+  'ra-dmp-cmd': { role: 'return_damper_position_command', dir: 'actuator', src: 'command', actuated: true },
+  'ra-dmp': { role: 'return_damper_position', dir: 'sensor', src: 'derived' },
+  'clg-vlv-cmd': { role: 'cooling_valve_position_command', dir: 'actuator', src: 'command', actuated: true },
+  'clg-vlv': { role: 'cooling_valve_position', dir: 'sensor', src: 'energyplus' },
+  'htg-vlv-cmd': { role: 'heating_valve_position_command', dir: 'actuator', src: 'command', actuated: true },
+  'htg-vlv': { role: 'heating_valve_position', dir: 'sensor', src: 'energyplus' },
+  'sim-engine': { role: 'sim_engine', dir: 'sensor', src: 'engine' },
+  'sim-clock': { role: 'sim_clock', dir: 'sensor', src: 'engine' },
+};
+
+/** @type {typeof RTU} */
+const PLANT = {
+  'hws-t': { role: 'supply_hot_water_temperature', dir: 'sensor', src: 'energyplus' },
+  'hwr-t': { role: 'return_hot_water_temperature', dir: 'sensor', src: 'energyplus' },
+  dp: { role: 'hot_water_differential_pressure', dir: 'sensor', src: 'synthetic' },
+  'pump-speed': { role: 'hot_water_pump_speed_command', dir: 'actuator', src: 'command', actuated: true },
+  'blr-fire': { role: 'boiler_firing_rate', dir: 'sensor', src: 'energyplus' },
+  'pump-cmd': { role: 'hot_water_pump_command', dir: 'actuator', src: 'command', actuated: true },
+  'pump-status': { role: 'pump_operating_status', dir: 'sensor', src: 'derived' },
+  'pump-speed-fb': { role: 'hot_water_pump_speed', dir: 'sensor', src: 'synthetic' },
+  'dp-sp': { role: 'hot_water_differential_pressure_setpoint', dir: 'sensor', src: 'setpoint' },
+  'hw-flow': { role: 'hot_water_flow', dir: 'sensor', src: 'energyplus' },
+  'hws-sp': { role: 'supply_hot_water_temperature_setpoint', dir: 'sensor', src: 'energyplus' },
+  'blr-en-cmd': { role: 'boiler_enable_command', dir: 'actuator', src: 'command', actuated: true },
+  'blr-status': { role: 'boiler_operating_status', dir: 'sensor', src: 'derived' },
+};
+
+/** @type {typeof RTU} */
+const VAV = {
+  zat: { role: 'zone_air_temperature', dir: 'sensor', src: 'energyplus' },
+  'zat-sp': { role: 'zone_air_temperature_setpoint', dir: 'sensor', src: 'energyplus' },
+  flow: { role: 'discharge_air_volume_flow_rate', dir: 'sensor', src: 'energyplus' },
+  'flow-sp': { role: 'discharge_air_volume_flow_rate_setpoint', dir: 'actuator', src: 'command', actuated: true },
+  dat: { role: 'discharge_air_temperature', dir: 'sensor', src: 'energyplus' },
+  'dmp-cmd': { role: 'damper_position_command', dir: 'actuator', src: 'command', actuated: false },
+  'rh-cmd': { role: 'terminal_unit_heating_valve_position_command', dir: 'actuator', src: 'command', actuated: true },
+  'flow-max': { role: 'discharge_air_volume_flow_rate_maximum', dir: 'sensor', src: 'design' },
+  dmp: { role: 'damper_position', dir: 'sensor', src: 'energyplus' },
+  'purge-cmd': { role: 'purge_operating_mode_command', dir: 'actuator', src: 'command', actuated: true },
+};
+
+/** Plugin VAV id -> co-sim equipment id (layout zone `eplus_vav`), and back. */
+const VAV_TO_EPLUS = Object.freeze(Object.fromEntries(office.LAYOUT.zones.filter((/** @type {any} */ z) => z.eplus_vav).map((/** @type {any} */ z) => [z.vav, z.eplus_vav])));
+/** @type {Map<string, 'ahu'|'plant'|'vav'>} */
+const KIND = new Map();
+for (const a of office.LAYOUT.ahus) KIND.set(a.id, 'ahu');
+for (const p of office.LAYOUT.hw_plants || []) KIND.set(p.id, 'plant');
+for (const z of office.LAYOUT.zones) KIND.set(z.vav, 'vav');
+const EPLUS_TO_VAV = Object.freeze(Object.fromEntries(Object.entries(VAV_TO_EPLUS).map(([k, v]) => [v, k])));
+
+/**
+ * Binding of one catalog point (sourceId like "vav-1-01.flow-sp").
+ * @param {string} sourceId
+ * @param {boolean} [writable] a vendor-b box's airflow setpoint is read only: then it is a derived sensor
+ * @returns {{ sourceId: string, equipment_id: string, role_id: string, dir: 'actuator'|'sensor', src: string, actuated: boolean } | null}
+ */
+function bind(sourceId, writable) {
+  const dot = sourceId.indexOf('.');
+  const equip = sourceId.slice(0, dot);
+  const suffix = sourceId.slice(dot + 1);
+  // Equipment kind from the layout (its air handlers, plants and zone boxes), not from the id's spelling.
+  const kind = KIND.get(equip);
+  const table = kind === 'ahu' ? RTU : kind === 'plant' ? PLANT : kind === 'vav' ? VAV : null;
+  const row = table && table[suffix];
+  if (!row) return null;
+  const eq = kind === 'vav' ? VAV_TO_EPLUS[equip] : equip;
+  if (!eq) return null;
+  if (suffix === 'flow-sp' && writable === false) {
+    return { sourceId, equipment_id: eq, role_id: row.role, dir: 'sensor', src: 'derived', actuated: false };
+  }
+  return { sourceId, equipment_id: eq, role_id: row.role, dir: row.dir, src: row.src, actuated: Boolean(row.actuated) };
+}
+
+/**
+ * Bindings for a whole catalog.
+ * @param {{ points: any[] }} cat
+ */
+function bindings(cat) {
+  return cat.points.map((p) => bind(p.sourceId, /(^|,)writable(,|$)/.test(p.markers))).filter((b) => b !== null);
+}
+
+const clamp = (/** @type {number} */ v, /** @type {number} */ lo, /** @type {number} */ hi) => Math.max(lo, Math.min(hi, v));
+const r1 = (/** @type {number} */ v) => Math.round(v * 10) / 10;
+const r2 = (/** @type {number} */ v) => Math.round(v * 100) / 100;
+const num = (/** @type {any} */ v, /** @type {number} */ d) => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
+
+/**
+ * Actuator rows for the co-sim from the present values and which of them hold a command (an active priority slot).
+ * A point with no command sends null, which releases the actuator and hands control back to the model's sequence.
+ * The heating stage command folds into the heating command (stage 1 = 30 %), as the teaching plant does.
+ * @param {any[]} binds bindings(cat)
+ * @param {Record<string, number>} values sourceId -> present value
+ * @param {Set<string> | string[]} commanded sourceIds with an active priority slot
+ */
+function actuatorRows(binds, values, commanded) {
+  const held = commanded instanceof Set ? commanded : new Set(commanded || []);
+  /** @type {{ equipment_id: string, role_id: string, value: number | null, unit: string }[]} */
+  const rows = [];
+  /** @type {Map<string, any>} */
+  const byId = new Map(binds.map((b) => [b.sourceId, b]));
+  for (const b of binds) {
+    if (b.dir !== 'actuator' || !b.actuated || b.role_id === 'heating_stage_1_command') continue;
+    let value = held.has(b.sourceId) ? num(values[b.sourceId], 0) : null;
+    if (b.role_id === 'heating_valve_position_command') {
+      const stage = `${b.sourceId.split('.')[0]}.htg-stg1-cmd`;
+      if (byId.has(stage) && held.has(stage)) value = Math.max(value ?? 0, num(values[stage], 0) >= 0.5 ? 30 : 0);
+    }
+    const unit = b.role_id === 'discharge_air_volume_flow_rate_setpoint' ? 'L/s' : b.role_id.endsWith('temperature_setpoint') ? 'C' : '%';
+    rows.push({ equipment_id: b.equipment_id, role_id: b.role_id, value, unit });
+  }
+  return rows;
+}
+
+/** SI value in the plugin's unit from a co-sim row. @param {{ value: number, unit?: string }} row @param {string} want */
+function toPluginUnit(row, want) {
+  const u = String(row.unit || '').replace('³', '3');
+  const v = Number(row.value);
+  if (want === 'L/s' && u === 'm3/s') return v * 1000;
+  if (want === 'm³/s' && u === 'L/s') return v / 1000;
+  if (want === 'kPa' && u === 'Pa') return v / 1000;
+  if (want === '°C' && (u === 'K')) return v - 273.15;
+  return v;
+}
+
+/**
+ * Next sensor values from one co-sim step: EnergyPlus outputs where the model has them, derived and synthetic
+ * values (labelled in the binding) where it does not. Commanded and setpoint points keep their present values.
+ * @param {{ points: any[] }} cat
+ * @param {Record<string, number>} values present values (sourceId -> number) before the step
+ * @param {{ equipment_id: string, role_id: string, value: number, unit?: string }[]} outputs co-sim outputs after the step
+ * @param {{ engine?: number, clockMin?: number }} [meta]
+ */
+function applyOutputs(cat, values, outputs, meta) {
+  const next = { ...values };
+  const binds = bindings(cat);
+  /** @type {Map<string, any>} */
+  const out = new Map(outputs.map((o) => [`${o.equipment_id}|${o.role_id}`, o]));
+  const unitOf = new Map(cat.points.map((p) => [p.sourceId, p.unit || '']));
+  const get = (/** @type {string} */ eq, /** @type {string} */ role) => out.get(`${eq}|${role}`);
+  for (const b of binds) {
+    if (b.src !== 'energyplus') continue;
+    const row = b.role_id === 'discharge_air_temperature_setpoint_effective' ? get(b.equipment_id, 'discharge_air_temperature_setpoint') : get(b.equipment_id, b.role_id);
+    if (row && Number.isFinite(Number(row.value))) next[b.sourceId] = r2(toPluginUnit(row, unitOf.get(b.sourceId) || ''));
+  }
+  for (const ahu of office.LAYOUT.ahus) {
+    const a = ahu.id;
+    const qRow = get(a, 'supply_air_volume_flow_rate');
+    const q = qRow ? toPluginUnit(qRow, 'm³/s') : 0;
+    const on = q > 0.05;
+    next[`${a}.sf-status`] = on ? 1 : 0;
+    const sp = num(values[`${a}.dsp-sp`], 175);
+    const fan = fanCurve(a) || FAN;
+    if (fan) {
+      const k = fan.a + fan.b;
+      // Synthetic static loop (the BAS's): the speed that holds the static setpoint at EnergyPlus's airflow.
+      const s = on ? clamp(Math.sqrt((sp + k * q * q) / fan.p0), fan.minSpeed, 1) : 0;
+      next[`${a}.sf-speed-fb`] = r1(100 * s);
+      next[`${a}.dsp`] = r1(on ? Math.max(0, s * s * fan.p0 - k * q * q) : 0);
+    }
+    const oa = get(a, 'outdoor_air_flow_fraction');
+    if (oa) {
+      next[`${a}.oa-dmp`] = r1(clamp(Number(oa.value), 0, 100));
+      next[`${a}.ra-dmp`] = r1(on ? 100 - clamp(Number(oa.value), 0, 100) : 0);
+    }
+    next[`${a}.sim-engine`] = meta && meta.engine !== undefined ? meta.engine : ENGINE.energyplus;
+    next[`${a}.sim-clock`] = meta && meta.clockMin !== undefined ? meta.clockMin : num(values[`${a}.sim-clock`], 0) + 1;
+  }
+  for (const b of binds) {
+    if (b.src === 'derived' && b.role_id === 'discharge_air_volume_flow_rate_setpoint') {
+      const vav = b.sourceId.split('.')[0];
+      next[b.sourceId] = num(next[`${vav}.flow`], num(values[b.sourceId], 0));
+    }
+  }
+  for (const plant of office.LAYOUT.hw_plants) {
+    const p = plant.id;
+    const q = num(next[`${p}.hw-flow`], 0);
+    const pumpOn = q > 0.02;
+    next[`${p}.pump-status`] = pumpOn ? 1 : 0;
+    const dpSp = num(values[`${p}.dp-sp`], 40);
+    const limit = clamp(num(values[`${p}.pump-speed`], 100), 0, 100) / 100;
+    const pc = pumpCurve(p) || PUMP;
+    if (pc) {
+      const s = pumpOn ? clamp(Math.sqrt((dpSp + pc.k * q * q) / pc.h0), pc.minSpeed, Math.max(limit, pc.minSpeed)) : 0;
+      next[`${p}.pump-speed-fb`] = r1(100 * s);
+      next[`${p}.dp`] = r1(pumpOn ? Math.max(0, s * s * pc.h0 - pc.k * q * q) : 0);
+    }
+    next[`${p}.blr-status`] = num(next[`${p}.blr-fire`], 0) > 1 ? 1 : 0;
+  }
+  return next;
+}
+
+module.exports = { MODEL_ID, ENGINE, engineLabel, fanCurve, pumpCurve, FAN, PUMP, VAV_TO_EPLUS, EPLUS_TO_VAV, bind, bindings, actuatorRows, applyOutputs, toPluginUnit };

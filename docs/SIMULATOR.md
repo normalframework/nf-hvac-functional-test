@@ -68,18 +68,31 @@ no real names, addresses or hosts are used.
 | Hot-water plant `hw-plant-1` | 1 | one boiler, one VFD pump |
 | Single-duct VAV with hot-water reheat | 36 | 18 per floor in three zone groups (perimeter north, perimeter east, core, tagged `zoneGroup`); two controller families tag reheat differently, as on the real site |
 
-The layout is `hooks/lib/sim/sim_layout_office.json`; points are built by `hooks/lib/sim/sim_office.js` (364 objects,
+The layout is `hooks/lib/sim/sim_layout_office.json`; points are built by `hooks/lib/sim/sim_office.js` (366 objects,
 names `nfft-sim.<equip>.<point>`). Points the functional tests need but the real site does not have (fan status and
 speed feedback, damper feedback, modulating cooling/heating valve commands, writable airflow setpoints on vendor-a
 boxes, box maximum airflow, purge points on five vendor-b boxes) carry `nfftSimOnly: "true"` and are marked "sim"
 in the page. Vendor-b boxes keep the real site's read-only airflow setpoint, so one max-cooling run picks a different
 strategy per box: `airflow_setpoint` (28 boxes), `flush_point` / toggle_boolean (5) and unsupported (3).
 
-**Physics** (one step per sim hook run, every minute): fan law fan (`p = s² p0 − a Q²`, 750 Pa at 12.5 m³/s and full
-speed) with a built-in duct static loop that plays the BAS; box capacity from duct static; OA/RA mixing with a 0.2 K
-mixed-air sensor offset; fan heat `ΔT = Δp / (η ρ cp)`; DX and gas heat on the supply air; zone drift; plant ΔP,
-boiler firing and HW return. This is an illustrative teaching plant, labelled as such in the page and in evidence
-reports, not an EnergyPlus run. `simulatorFaults: starved_box` turns on the far-box starvation deficiency.
+**Design numbers** come from the ACME EnergyPlus model (alfalfa-energyplus-worker PR #16, layout `eplus` block):
+box maximum airflow per box (EnergyPlus autosized, 7193 L/s in all), the supply fan at 600 Pa rated rise and
+7.19 m³/s, the HW pump at 179.4 kPa and 0.893 L/s.
+
+**Plant engines.** Two plants can produce the values; the `nfft-sim.rtu-1.sim-engine` point says which one ran
+(0 JS teaching plant, 1 live EnergyPlus co-sim, 2 external co-sim that did not report live EnergyPlus, 3 fake co-sim
+test double) and `nfft-sim.rtu-1.sim-clock` is the simulated minute of the year. The page shows the engine label,
+for example "EnergyPlus 24.2 live 1-min co-sim · model acme_office_cz6a" or "JS teaching plant (not EnergyPlus)".
+
+- **JS teaching plant** (default, `hooks/lib/sim/sim.js`, one step per sim hook run or device step): fan law fan
+  (`p = s² p0 − a Q²`, p0 800 Pa, 600 Pa at 7.19 m³/s) with a built-in duct static loop that plays the BAS; box
+  capacity from duct static; OA/RA mixing with a 0.2 K mixed-air sensor offset; fan heat `ΔT = Δp / (η ρ cp)`; DX
+  and gas heat; zone drift; plant ΔP, boiler firing and HW return. Illustrative, not EnergyPlus, and labelled so.
+- **EnergyPlus co-sim** (the BACnet sim device with `NFFT_SIM_ENGINE=cosim`, below): every minute the commanded
+  points go to `sim-device/eplus/cosim_server.py` as actuators, EnergyPlus runs one 1-minute timestep, and its outputs
+  become the sensor values. See "EnergyPlus co-simulation" below for what is a model output and what is not.
+
+`simulatorFaults: starved_box` turns on the far-box starvation deficiency (teaching plant only).
 
 The six boxes added to reach 36 (`vav-1-18`, `vav-2-14` to `vav-2-18`) are marked `appended` in the layout: their
 points come after the plant test points, so a BACnet sim device built before them keeps its object instances. Re-run
@@ -96,7 +109,7 @@ mode, simulated values).
 
 **Open-FDD roles.** Every point also gets `roleRef`, the Open-FDD role id (catalog pinned in
 `vendor/roles/openfdd-roles.json`, Open-FDD 5.0.22) matched from the same Haystack tags Open-FDD binds on
-(`hooks/lib/nf/openfdd_roles.js`). 326 of 364 points carry an Open-FDD role (a few through Open-FDD extension roles where
+(`hooks/lib/nf/openfdd_roles.js`). 326 of 366 points carry an Open-FDD role (a few through Open-FDD extension roles where
 223P has no class yet). Gaps: supply fan speed feedback, cooling capacity, heating stage command, HW pump speed
 command and boiler firing rate have no Open-FDD role; vendor-a reheat (`heat,cmd`) only matches the catch-all; the HW
 differential pressure would bind as `hot_water_reset_request_count` (no hot-water pressure role in the catalog yet).
@@ -147,7 +160,7 @@ machine and evidence report, run on the plant (equipment type `plant`):
   (`bound_by: fallback_tags`) and the report says so per box.
 - The ACME building adds eight sim-only plant points after the original 30 boxes (device instances 303–310, so nothing
   already scanned moves): pump command, status and speed feedback, DP setpoint, HW flow, HWS setpoint, boiler enable
-  and status. The six appended boxes follow (311–364). The plant equipment carries its pump nameplate (`designFlow`, `designHead`), and the RTU its fan
+  and status. The six appended boxes follow (311–364), then the two engine points (365–366). The plant equipment carries its pump nameplate (`designFlow`, `designHead`), and the RTU its fan
   nameplate, which the page and the reports use for the design point.
 - **Physics:** a closed-form loop (`dp = h0 s² / (1 + (a + k) C²)`, C the summed valve conductance plus bypass) with
   a built-in DP loop that sets pump speed, the boiler firing to hold HWS when enabled and flow is proven, and box
@@ -162,8 +175,9 @@ small BACnet/IP device (below); NF scans it like any controller and the unchange
 
 ## BACnet/IP sim device (`sim-device/`)
 
-`sim-device/` is a BACpypes3 container that serves the same 364 office points as real BACnet objects, with the same
-names (`nfft-sim.*`), and runs the same physics (`hooks/lib/sim/sim.js`, through `sim-device/step.js`) every 60 s.
+`sim-device/` is a BACpypes3 container that serves the same 366 office points as real BACnet objects, with the same
+names (`nfft-sim.*`), and steps a plant every 60 s through `sim-device/step.js`: the JS teaching plant
+(`NFFT_SIM_ENGINE=js`, default) or a co-sim service (`NFFT_SIM_ENGINE=cosim`, `NFFT_COSIM_URL`).
 
 - Points the plan may write (OA damper, valves, VAV airflow setpoints, purge commands, ...) are **commandable**
   analog / binary values with a 16-slot priority array and a relinquish default; NF commands land in the priority
@@ -193,3 +207,38 @@ Fixes found on the first device run, now in the hooks:
   at once; each tick hook was a fresh process, so the fan could never be seen running long enough.
 - Port 0 is NF's first BACnet interface: priority-array reads no longer refuse `portId` 0 (they failed `comm_loss`).
 - `sim-validate.mjs` samples the device's polled values, and detects the end of its own run by run id.
+
+## EnergyPlus co-simulation
+
+`sim-device/eplus/` runs an EnergyPlus model live, one 1-minute timestep per request, behind the co-sim HTTP contract
+of alfalfa-energyplus-worker PR #17 (`nf_bridge/docs/cosim-http-contract.md`) with `equipment_id` added to every row.
+The server holds the EnergyPlus clock between steps (pyenergyplus callback blocks), so the model advances only when
+the sim device steps it. It is not a replay: nothing is read from a finished run. Details and setup:
+`sim-device/eplus/README.md`.
+
+- **Model bundle, not code.** The server loads `--model <bundle.json>` (IDF, weather, timestep, start time, the
+  EnergyPlus object keys per air handler, terminal and plant) and refuses any other `model_id`. The bundle is built by
+  `build_bundle.py` from the prepared IDF and the layout's `eplus` block and zone `eplus_vav` keys. ACME
+  (`acme_office_cz6a`) is the first and only proven instance.
+- **Commands.** A point with an active priority slot is sent as an actuator; a point with none is sent as released,
+  and the model's own sequence (SAT reset, economizer, box control, HW loop) runs. Fan command: air loop
+  availability. OA/RA damper commands: OA controller mass flow. Cooling/heating commands 0: coil outlet setpoints out of
+  reach (coil off). Supply air setpoint: coil outlet setpoints. VAV airflow setpoint and purge: the box's minimum-flow
+  fraction schedule. This is an airflow **floor**: commanding the design maximum drives the box to its maximum (proven),
+  but a setpoint below what the box's own control wants does not pull flow down, so it is not setpoint tracking.
+  Reheat valve: zone heating setpoint raise (0 shuts the coil); it also lifts the zone cooling setpoint, and the
+  model's warmest-zone SAT reset then raises the supply air temperature. Pump command and speed: pump supervisory and
+  flow cap. Boiler enable 0: boiler outlet setpoint 5 °C.
+- **Not actuated** (the model runs its own): supply fan speed command, VAV damper command, heating stage command
+  (folded into the heating command as 30 %).
+- **Synthetic** (computed by the plugin from EnergyPlus airflow and the fan or pump design point, labelled
+  `nfftSimSource: synthetic` and listed on the page): duct static, fan speed feedback, HW loop differential pressure,
+  pump speed feedback. **Derived** from model outputs: fan and pump status, boiler status, OA and RA damper positions
+  (from the OA fraction), read-only vendor-b airflow setpoints (shown as the box's airflow). **Design**: box maximum
+  airflow. Every other sensor is an EnergyPlus output (`nfftSimSource: energyplus`).
+- **Units.** SI on the wire and in NF; imperial is display only on the page.
+- **Proof.** `tests/eplus-cosim.test.mjs` runs the plugin's Runner (the same sequence logic the tick hook runs) on a
+  fake NF bound to the 366 sim points, stepping the plant one minute per tick: `ahu.recirc` (OA fraction 0 and
+  MAT = RAT on the step after the command), `vav.max_cool` (boxes at ≥ 90 % of maximum on the step after the command),
+  `hw.reheat_max` (HW flow and boiler firing within two steps). CI runs it on `sim-device/fake-cosim.js` (not
+  EnergyPlus); with `NFFT_EPLUS_COSIM_URL` it runs on live EnergyPlus (manual `eplus-cosim` workflow).

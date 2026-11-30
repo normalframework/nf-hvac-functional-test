@@ -188,6 +188,8 @@
     /** @type {Map<string, any[]>} */
     const pointsBy = new Map();
     let site = '';
+    /** @type {{ value: number|null, model: string, version: string, timestep: number } | null} */
+    let engine = null;
     for (const r of records || []) {
       const a = r.attrs || {};
       const m = markersOf(a.markers);
@@ -199,7 +201,8 @@
       }
       if (!a.equipRef || m.includes('fdd') || m.includes('fault') || a.application_id === 'open-fdd' || a.type === 'fdd-result') continue;
       const list = pointsBy.get(a.equipRef) || [];
-      list.push({ uuid: r.uuid, id: a.id || r.name, label: a.dis || r.name, markers: m, unit: a.unit || '', value: scalar(r.latestValue), ts: tsOf(r.latestValue), simOnly: a.nfftSimOnly === 'true' });
+      list.push({ uuid: r.uuid, id: a.id || r.name, label: a.dis || r.name, markers: m, unit: a.unit || '', value: scalar(r.latestValue), ts: tsOf(r.latestValue), simOnly: a.nfftSimOnly === 'true', simSource: a.nfftSimSource || '' });
+      if (m.includes('nfftSimEngine')) engine = { value: scalar(r.latestValue), model: a.nfftSimModel || '', version: a.nfftSimEngineVersion || '', timestep: Number(a.nfftSimTimestepMin || 1) };
       pointsBy.set(a.equipRef, list);
     }
     const cards = [...equips.values()].map((e) => {
@@ -208,7 +211,7 @@
       const readings = specs.map((/** @type {any} */ s) => {
         const p = pick(pts, s);
         const v = p && p.value !== null ? toSI(s.q, p.value, p.unit) : null;
-        return { key: s.key, label: s.label, q: s.q, value: v, point: p ? p.label : null, simOnly: !!(p && p.simOnly) };
+        return { key: s.key, label: s.label, q: s.q, value: v, point: p ? p.label : null, simOnly: !!(p && p.simOnly), simSource: p ? p.simSource : '' };
       }).filter((/** @type {any} */ r) => r.point);
       const fresh = pts.map((p) => (p.ts ? Date.parse(p.ts) : NaN)).filter(Number.isFinite);
       const newest = fresh.length ? Math.max(...fresh) : null;
@@ -235,10 +238,28 @@
       const k = ahu ? ahu.id : '';
       (servedBy[k] = servedBy[k] || []).push(v);
     }
+    /** Simulator points whose value is not a plant-model output, by kind, for the label next to the engine. */
+    const notModel = (/** @type {string} */ src) => cards.flatMap((c) => (pointsBy.get(c.id) || []).filter((p) => p.simSource === src).map((p) => p.label));
     return {
       site, ahus, plants: cards.filter((c) => c.kind === 'plant'), vavs, floors, servedBy, other: cards.filter((c) => c.kind === 'other'),
+      engine: engine ? { ...engine, ...engineInfo(engine) } : null,
+      synthetic: notModel('synthetic'), derived: notModel('derived'),
       counts: { equipment: cards.length, vavs: vavs.length, ahus: ahus.length, plants: cards.filter((c) => c.kind === 'plant').length, testable: cards.filter((c) => c.ready.test).length, ready: cards.filter((c) => c.ready.ok).length, notReady: cards.filter((c) => c.ready.test && !c.ready.ok).length },
     };
+  }
+
+  /**
+   * Which plant produced the simulator's values, from the sim-engine point (value) and its model attributes (the
+   * layout data model): live EnergyPlus only when the co-sim reported a live EnergyPlus session.
+   * @param {{ value: number|null, model: string, version: string, timestep: number }} e
+   */
+  function engineInfo(e) {
+    const step = `${e.timestep || 1}-min`;
+    if (e.value === 1) return { kind: 'energyplus', label: `EnergyPlus ${e.version} live ${step} co-sim · model ${e.model || 'unknown'}`.replace(/\s+/g, ' ') };
+    if (e.value === 2) return { kind: 'external', label: `External co-sim · model ${e.model || 'unknown'} (not reported as live EnergyPlus)` };
+    if (e.value === 3) return { kind: 'fake', label: 'Fake co-sim (test double, not EnergyPlus)' };
+    if (e.value === 0) return { kind: 'js', label: 'JS teaching plant (not EnergyPlus)' };
+    return { kind: 'unknown', label: 'Simulator engine not reported yet' };
   }
 
   /** Boxes per terminal group before a floor is drawn as groups instead of one box per slot. */
@@ -284,5 +305,5 @@
   /** Readings of a card by key. @param {any} card */
   const byKey = (card) => Object.fromEntries((card.readings || []).map((/** @type {any} */ x) => [x.key, x]));
 
-  return { READINGS, summarize, readiness, format, toSI, scalar, zoneState, byKey, markersOf, nameplate, terminalGroups, groupLabel, GROUP_AT };
+  return { READINGS, summarize, engineInfo, readiness, format, toSI, scalar, zoneState, byKey, markersOf, nameplate, terminalGroups, groupLabel, GROUP_AT };
 });

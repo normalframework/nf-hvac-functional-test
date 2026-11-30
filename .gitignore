@@ -5,3 +5,7 @@ local/
 .env
 .DS_Store
 evidence/
+
+# EnergyPlus co-sim model inputs (prepared IDF, weather); rebuilt by sim-device/eplus/prepare_idf.py
+sim-device/eplus/models/*/
+__pycache__/

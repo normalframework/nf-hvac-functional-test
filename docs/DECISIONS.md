@@ -154,3 +154,11 @@ CI proves it (`tests/shared-model.test.mjs`, `tests/model-source.test.mjs`, `tes
 
 Hook-side binding uses the file's markers, custom markers, forbids and the equipment type of the role. The graphic's binder also applies the file's `classes`, `alt_markers`, `equip_markers` and `equip_forbid`. The tests show both agree on every point of the shipped sites.
 
+## D30. EnergyPlus co-simulation behind the sim device (2026-11-30)
+
+The BACnet sim device can step its plant through a co-sim service (`NFFT_SIM_ENGINE=cosim`); the JS teaching plant stays the default. `sim-device/eplus/cosim_server.py` runs EnergyPlus in-process (pyenergyplus), holds the clock until each `POST /v1/sessions/{id}/step`, and loads models from bundles built from the layout's `eplus` block; an unknown `model_id` is refused. The first bundle is `acme_office_cz6a` (EnergyPlus 24.2).
+
+- VAV airflow setpoint and purge set the terminal's minimum-flow fraction. It is a floor, not setpoint tracking. Fan speed, VAV damper and heating stage commands are not sent to EnergyPlus. Duct static, fan speed feedback, HW loop DP and pump speed feedback are synthetic and labelled `nfftSimSource: synthetic`.
+- The engine is written to `<ahu>.sim-engine` (0 JS, 1 live EnergyPlus, 2 external, 3 fake) and the page names it. Only a session reporting `engine: "energyplus"` and `mode: "live"` counts as EnergyPlus.
+- The HTTP contract is alfalfa-energyplus-worker PR #17's with `equipment_id` on every row (`POST .../actuators` with `values`). PR #18's `PUT .../actuators` with `actuators` is a different contract; the two are not integrated.
+- Evidence: `tests/eplus-cosim.test.mjs` passes `ahu.recirc`, `vav.max_cool` and `hw.reheat_max` on the fake co-sim in CI and on live EnergyPlus 24.2.0 (manual `eplus-cosim` workflow); `sim-device/eplus/test_eplus_map.py` covers the map and bundle without EnergyPlus. EnergyPlus 26.1 was not run against the 24.2 IDF.

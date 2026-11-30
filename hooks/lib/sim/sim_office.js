@@ -10,7 +10,8 @@
  * Points the real site has carry the same Haystack markers. Points the functional tests need that the real site does
  * not have are added and flagged `simOnly` (tagged nfftSimOnly=true), so a test is never skipped for a missing point.
  * Output is the same record shape as static/demo-nf-records.json ({ model, points }), so sim.catalog() takes it as is.
- * Units are SI. Pure: no I/O beyond reading the layout file.
+ * Design numbers (box maximum airflow, fan and pump design points) come from the ACME EnergyPlus model
+ * (layout `eplus`, alfalfa-energyplus-worker PR #16). Units are SI. Pure: no I/O beyond reading the layout file.
  */
 
 const LAYOUT = require('./sim_layout_office.json');
@@ -36,8 +37,16 @@ function pt(equip, suffix, dis, markers, unit, initial, simOnly) {
   return { name: attrs.id, pointType: 'POINT', attrs, latestValue: initial };
 }
 
-/** Deterministic design maximum airflow per box, 180 to 520 L/s. @param {number} i */
-function boxMax(i) {
+/**
+ * Design maximum airflow per box (L/s): the EnergyPlus autosized maximum of the terminal the box maps to
+ * (layout `max_flow_ls`, from alfalfa-energyplus-worker PR #16). A layout without it falls back to the old
+ * deterministic 180 to 520 L/s spread.
+ * @param {number} i 0-based index across the building
+ * @param {any} [zone]
+ */
+function boxMax(i, zone) {
+  const z = zone || (LAYOUT.zones || [])[i];
+  if (z && Number.isFinite(Number(z.max_flow_ls))) return Number(z.max_flow_ls);
   return 180 + ((i * 73) % 35) * 10;
 }
 
@@ -120,7 +129,7 @@ function overrideOf(zone) {
 function vavPoints(zone, i) {
   const id = zone.vav;
   const label = id.toUpperCase();
-  const max = boxMax(i);
+  const max = boxMax(i, zone);
   const override = overrideOf(zone);
   // Two controller families on the real site tag the reheat output differently; the sim keeps both.
   const reheat = zone.controller_family === 'vendor-b'
@@ -142,22 +151,42 @@ function vavPoints(zone, i) {
 }
 
 /**
+ * Which plant the sim is running (written by the sim device each step): 0 JS teaching plant, 1 live EnergyPlus
+ * co-sim, 2 another co-sim service, 3 fake co-sim; and the simulated minute of the year. Appended last so existing device instances do not move.
+ * @param {string} id
+ * @param {string} label
+ */
+function enginePoints(id, label) {
+  return [
+    pt(id, 'sim-engine', `${label} simulator engine (0 JS teaching plant, 1 EnergyPlus, 2 external co-sim, 3 fake co-sim)`, 'nfftSimEngine', '', 0, true),
+    pt(id, 'sim-clock', `${label} simulator clock (simulated minute of the year)`, 'nfftSimClock', 'min', 0, true),
+  ];
+}
+
+/**
  * Records for the office layout, in demo-nf-records shape.
  * @param {any} [layout] defaults to sim_layout_office.json
  */
 function records(layout) {
   const L = layout || LAYOUT;
+  const ep = L.eplus;
+  const ah = ep && ep.ahus ? ep.ahus[L.ahus[0].id] : null;
+  const hp = ep && ep.hw_plants ? ep.hw_plants[(L.hw_plants && L.hw_plants[0] && L.hw_plants[0].id) || Object.keys(ep.hw_plants)[0]] : null;
+  const fanFlow = ah ? `${Math.round(ah.design_supply_m3s * 1000)} L/s` : '12500 L/s';
+  const fanDp = ah ? `${ah.fan_design_pressure_pa} Pa` : '750 Pa';
+  const hwFlow = hp ? `${hp.pump_design_flow_ls} L/s` : '3.0 L/s';
+  const hwHead = hp ? `${hp.pump_design_head_kpa} kPa` : '140 kPa';
   /** @type {any[]} */
   const model = [{ name: L.building.name, pointType: 'SITE', attrs: { id: SITE, dis: L.building.name, markers: 'site', floors: String(L.building.floors) } }];
   /** @type {any[]} */
   const points = [];
   for (const ahu of L.ahus) {
-    model.push({ name: ahu.id.toUpperCase(), pointType: 'EQUIPMENT', attrs: { id: ahu.id, dis: ahu.id.toUpperCase(), markers: 'equip,ahu,rooftop,vav', siteRef: SITE, designFlow: '12500 L/s', designPressure: '750 Pa' } });
+    model.push({ name: ahu.id.toUpperCase(), pointType: 'EQUIPMENT', attrs: { id: ahu.id, dis: ahu.id.toUpperCase(), markers: 'equip,ahu,rooftop,vav', siteRef: SITE, designFlow: fanFlow, designPressure: fanDp } });
     points.push(...rtuPoints(ahu.id, ahu.id.toUpperCase()));
   }
   for (const plant of L.hw_plants) {
     const label = 'HW plant 1';
-    model.push({ name: label, pointType: 'EQUIPMENT', attrs: { id: plant.id, dis: label, markers: 'equip,hot,water,plant,boiler,pump', siteRef: SITE, hwServes: (plant.serves || []).join(','), designFlow: '3.0 L/s', designHead: '140 kPa' } });
+    model.push({ name: label, pointType: 'EQUIPMENT', attrs: { id: plant.id, dis: label, markers: 'equip,hot,water,plant,boiler,pump', siteRef: SITE, hwServes: (plant.serves || []).join(','), designFlow: hwFlow, designHead: hwHead } });
     points.push(...plantPoints(plant.id, label));
   }
   /** @type {any[]} */
@@ -175,6 +204,7 @@ function records(layout) {
   });
   for (const plant of L.hw_plants) points.push(...plantTestPoints(plant.id, 'HW plant 1'));
   points.push(...appended);
+  for (const ahu of L.ahus) points.push(...enginePoints(ahu.id, ahu.id.toUpperCase()));
   return { note: 'ACME building simulator layout (generic names).', model, points, scenarios: [] };
 }
 

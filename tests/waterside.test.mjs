@@ -30,9 +30,10 @@ test('waterside test points and the six appended boxes come after the original p
   const names = cat.points.map((p) => p.sourceId);
   const first = names.indexOf('hw-plant-1.pump-cmd');
   assert.equal(first, 302);
-  assert.equal(names.length, 364);
+  assert.equal(names.length, 366);
   assert.ok(names.slice(first, first + 8).every((n) => n.startsWith('hw-plant-1.')));
-  const appended = names.slice(first + 8);
+  assert.deepEqual(names.slice(-2), ['rtu-1.sim-engine', 'rtu-1.sim-clock'], 'engine points come last');
+  const appended = names.slice(first + 8, -2);
   assert.deepEqual([...new Set(appended.map((n) => n.split('.')[0]))], ['vav-1-18', 'vav-2-14', 'vav-2-15', 'vav-2-16', 'vav-2-17', 'vav-2-18']);
 });
 
@@ -91,7 +92,7 @@ test('hot-water loop physics: valves open, the pump holds DP at design flow, box
 test('waterside evidence checks pass on a healthy loop and catch a weak pump', () => {
   const rows = [0, 1, 2].map((i) => ({ t: i, v: {
     'p:pump_operating_status': 1, 'p:hot_water_differential_pressure': 40, 'p:hot_water_differential_pressure_setpoint': 40,
-    'p:hot_water_pump_speed': 76, 'p:hot_water_flow': 2.98, 'p:supply_hot_water_temperature': 59, 'p:return_hot_water_temperature': 48,
+    'p:hot_water_pump_speed': 76, 'p:hot_water_flow': 0.88, 'p:supply_hot_water_temperature': 59, 'p:return_hot_water_temperature': 48,
     'a:discharge_air_temperature': 13.5, 'b1:discharge_air_temperature': 33, 'b2:discharge_air_temperature': 14,
   } }));
   const ctx = { plant: 'p', ahu: 'a', boxes: [{ id: 'b1', strategy: 'reheat_valve' }, { id: 'b2', strategy: null, reason: 'role_unbound' }], curve: sim.OFFICE_PUMP };

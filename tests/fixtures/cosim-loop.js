@@ -19,13 +19,13 @@ const path = require('node:path');
 const { createFake } = require('./fake/server');
 const { DeviceObject } = require('./fake/device');
 const { VirtualClock } = require('./fake/clock');
-const { NfClient } = require('../../hooks/lib/nf/client');
-const { Ledger } = require('../../hooks/lib/nf/ledger');
-const { buildPlan } = require('../../hooks/lib/hvac/airside/plan_airside');
-const { Runner } = require('../../hooks/lib/hvac/sequence/runner');
-const { validateSiteConfig } = require('../../hooks/lib/nf/config');
-const { modelFromBindings } = require('../../hooks/lib/nf/runtime.js');
-const E = require('../../hooks/lib/hvac/checks/evidence.js');
+const { NfClient } = require('../../hooks/lib/core/client');
+const { Ledger } = require('../../hooks/lib/core/ledger');
+const { buildPlan } = require('../../hooks/lib/apps/functional-test/airside/plan_airside');
+const { Runner } = require('../../hooks/lib/core/sequence/runner');
+const { validateSiteConfig } = require('../../hooks/lib/core/config');
+const { modelFromBindings } = require('../../hooks/lib/apps/functional-test/runtime.js');
+const E = require('../../hooks/lib/core/evidence.js');
 const sim = require('../../hooks/lib/sim/sim.js');
 const eplus = require('../../hooks/lib/sim/sim_eplus.js');
 const office = require('../../hooks/lib/sim/sim_office.js');
@@ -75,7 +75,7 @@ async function runLoop(o) {
     const b = sid ? eplus.bind(sid) : null;
     return b ? { sid, equipment_id: b.equipment_id, role_id: b.role_id } : null;
   };
-  /** @type {import('../../hooks/lib/hvac/airside/plan_airside').Downstream} */
+  /** @type {import('../../hooks/lib/apps/functional-test/airside/plan_airside').Downstream} */
   const downstream = {
     source: `${adapter.binding.binding_id} (${adapter.binding.contract})`,
     supports(equipmentId, role, value) {

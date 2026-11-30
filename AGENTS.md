@@ -10,6 +10,9 @@ hot-water waterside test. It overrides equipment through the NF command service,
 and step ids, and releases every override it wrote. The test plan is built from NF Haystack tags bound to the
 vendored Open-FDD roles file; no site, equipment or point names are hard-coded in the hooks.
 
+- [apps/README.md](apps/README.md): repository map; one folder per app (functional test, airside Guideline 36,
+  chiller plant, boiler plant, optimal start) over the shared core in `hooks/lib/core/`.
+- [docs/SAFETY_CLASSES.md](docs/SAFETY_CLASSES.md): functional test versus optimization writes, supervisory lock.
 - [README.md](README.md): features, development commands, document list.
 - [docs/DESIGN.md](docs/DESIGN.md): the specification.
 - [docs/DECISIONS.md](docs/DECISIONS.md): departures from the design, with evidence.
@@ -17,6 +20,33 @@ vendored Open-FDD roles file; no site, equipment or point names are hard-coded i
 - [docs/COSIM_CONTRACT.md](docs/COSIM_CONTRACT.md): co-sim contracts, binding files, evidence quality rules.
 - [sim-device/eplus/README.md](sim-device/eplus/README.md): building and serving an EnergyPlus model.
 - [examples/energyplus-cosim.md](examples/energyplus-cosim.md): co-sim run and HTTP example.
+
+## Repository map
+
+One repository for NF HVAC hooks: functional tests and supervisory optimization sequences. NF runs hooks from
+`hooks/` and serves `static/` of one app root, so the layout is:
+
+- `hooks/lib/core/`: shared core with no app logic (NF client, roles and model binding, units, config gates and
+  priority, ledger, writers and release, sequence runner, interlocks, evidence and source quality).
+- `hooks/lib/apps/<app>/`: hook-side logic of one app; `apps/<app>/README.md` lists its files.
+- `hooks/lib/sim/`: simulator layouts, JS teaching plant, co-sim adapter, shared by every app.
+
+Every app binds through the data model (NF Haystack tags mapped to Open-FDD roles, and the simulator layout JSON).
+A new building is a new data-model instance, not new code. Open-FDD is the companion app for passive analytics, fault
+detection and the RDF view of the same model.
+
+## Safety classes
+
+Details in `docs/SAFETY_CLASSES.md`.
+
+- Functional tests: short, attended overrides that always release.
+- Optimization: continuous supervisory setpoint writes at a lower BACnet priority than any functional test, with a
+  stale-data watchdog that relinquishes and returns control to the BAS, output clamps, and a supervisory lock that a
+  functional test pre-empts.
+- NF ships its own Guideline 36. The Guideline 36 code here is an open reference that can be verified in the
+  simulator; never run two supervisors on one AHU or plant.
+- Everything works in simulation first. Field use is an attended handoff: a person and a coding agent tune the hook
+  on the real equipment with the launch checks and keep that tuned hook in their own private repository.
 
 ## Rules
 
@@ -67,7 +97,7 @@ The plant behind the simulator points is chosen by `NFFT_SIM_ENGINE` on the BACn
 | Engine | What runs | Page label |
 |---|---|---|
 | `js` (default) | JS teaching plant in `hooks/lib/sim/` (closed-form fan, duct, coils, zones) | "JS teaching plant (not EnergyPlus)" |
-| `cosim` | Co-sim service at `NFFT_COSIM_URL`; `sim-device/eplus/cosim_server.py` runs EnergyPlus live | "EnergyPlus 24.2 live 1-min co-sim, model acme_office_cz6a" |
+| `cosim` | Co-sim service at `NFFT_COSIM_URL`; `sim-device/eplus/cosim_server.py` runs EnergyPlus live | "EnergyPlus <version> live 1-min co-sim, model acme_office_cz6a" (the version is the bundle's `energyplus_version`, which is the IDF version, not necessarily the engine that ran) |
 
 The plant writes its engine to the point `nfft-sim.rtu-1.sim-engine`:
 
@@ -160,7 +190,11 @@ anyone they are, and do not rewrite either side's maps to hide the drift; record
 
 ### Versions and where it may run
 
-- The co-sim IDF is EnergyPlus 24.2. The live proof ran EnergyPlus 24.2.0. The manual workflow pins 24.2.0.
+- The bundle IDF is EnergyPlus 24.2. Two live runs exist and they used different engines:
+  - the plugin's own `cosim_server.py` (plugin-cosim/1), manual `eplus-cosim` workflow: EnergyPlus 24.2.0, pinned;
+  - alfalfa-energyplus-worker db9633d (cosim-http/1.0): EnergyPlus 26.1.0, the 24.2 IDF converted with the official
+    IDFVersionUpdater transitions. That Runner run reached COMPLETE but failed the physics checks; see
+    `docs/COSIM_CONTRACT.md`.
 - A host with only EnergyPlus 26.1 installed (default Windows path `C:\EnergyPlusV26-1-0`) will not read the 24.2
   IDF as-is. alfalfa-energyplus-worker db9633d runs 26.1.0 and converts with the official IDFVersionUpdater
   transitions; 26.2.0 is the latest release and is untested on both sides. Never relabel the IDF `Version` by hand.

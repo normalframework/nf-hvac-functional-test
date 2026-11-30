@@ -14,7 +14,7 @@ const {
   readOpenfddPin,
   roleNames,
   upstreamUrls,
-} = require('../hooks/lib/nf/roles_sync');
+} = require('../hooks/lib/core/roles_sync');
 
 const ROOT = path.join(__dirname, '..');
 

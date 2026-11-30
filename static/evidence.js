@@ -1,4 +1,4 @@
-// GENERATED browser copy of hooks/lib/hvac/checks/evidence.js. Do not edit here: edit the source and run `npm run sync:browser`.
+// GENERATED browser copy of hooks/lib/core/evidence.js. Do not edit here: edit the source and run `npm run sync:browser`.
 // The page cannot load from hooks/, so this file is the only reason the code exists twice; a test keeps them identical.
 /**
  * Functional-test evidence: pass/fail checks over one-minute trend samples taken while the existing hooks ran a

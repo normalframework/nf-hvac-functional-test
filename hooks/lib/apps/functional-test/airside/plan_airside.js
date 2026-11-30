@@ -1,7 +1,7 @@
 'use strict';
 
-const { applyDefaults } = require('../../nf/config/defaults');
-const { evaluateWrite } = require('../../nf/model/writable');
+const { applyDefaults } = require('../../../core/config/defaults');
+const { evaluateWrite } = require('../../../core/model/writable');
 const Strategies = require('../vav/strategies.js');
 const { buildWaterPlan, isWaterStep } = require('../waterside/plan_water');
 

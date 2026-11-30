@@ -3,8 +3,8 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadHaystackModel, pointTags, matchRoleResult } = require('../hooks/lib/nf/model/haystack');
-const { loadHaystackMap, mergeMaps } = require('../hooks/lib/nf/model/map');
+const { loadHaystackModel, pointTags, matchRoleResult } = require('../hooks/lib/core/model/haystack');
+const { loadHaystackMap, mergeMaps } = require('../hooks/lib/core/model/map');
 
 const MAP = loadHaystackMap();
 

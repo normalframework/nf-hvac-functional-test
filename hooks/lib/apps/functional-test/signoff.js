@@ -8,7 +8,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const Evidence = require('../hvac/checks/evidence.js');
+const Evidence = require('../../core/evidence.js');
 
 const FILE = 'signoffs.json';
 const TARGETS = ['simulation', 'live'];

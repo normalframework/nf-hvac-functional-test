@@ -1,7 +1,7 @@
 'use strict';
 /**
  * The page loads plain scripts from static/ only (the NF static server does not serve hooks/), but the HVAC pass/fail
- * rules and the VAV override strategies live with the other HVAC algorithms under hooks/lib/hvac/. These two files are
+ * rules and the VAV override strategies live with the other HVAC algorithms under hooks/lib/apps/functional-test/. These two files are
  * written for both the hooks (CommonJS) and the page (browser global). This script writes the page's copy: the source
  * file with a header saying it is generated. Edit the source, run `npm run sync:browser`; a test fails if they differ.
  */
@@ -11,8 +11,8 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 /** @type {Array<[string, string]>} source of truth, then the browser copy */
 const COPIES = [
-  ['hooks/lib/hvac/checks/evidence.js', 'static/evidence.js'],
-  ['hooks/lib/hvac/vav/strategies.js', 'static/ftest-strategies.js'],
+  ['hooks/lib/core/evidence.js', 'static/evidence.js'],
+  ['hooks/lib/apps/functional-test/vav/strategies.js', 'static/ftest-strategies.js'],
 ];
 
 /** @param {string} source */

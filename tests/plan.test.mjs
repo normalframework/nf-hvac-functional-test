@@ -3,8 +3,8 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadHaystackModel, loadRdfModel, mergeMaps, loadHaystackMap, evaluateWrite, confirmRuntime, RdfInputDisabledError } = require('../hooks/lib/nf/model');
-const { buildPlan } = require('../hooks/lib/hvac/airside/plan_airside');
+const { loadHaystackModel, loadRdfModel, mergeMaps, loadHaystackMap, evaluateWrite, confirmRuntime, RdfInputDisabledError } = require('../hooks/lib/core/model');
+const { buildPlan } = require('../hooks/lib/apps/functional-test/airside/plan_airside');
 const { uuid } = require('./fixtures/helpers');
 
 const READS = {

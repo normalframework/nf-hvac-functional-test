@@ -6,7 +6,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { adminAction, createSession } = require('../hooks/lib/nf/admin');
+const { adminAction, createSession } = require('../hooks/lib/apps/functional-test/admin');
 
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'static', 'demo-data.js');

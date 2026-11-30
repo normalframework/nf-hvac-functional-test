@@ -1,7 +1,7 @@
 'use strict';
 
-const { adminAction, createSession } = require('./lib/nf/admin');
-const { ensureRuntime } = require('./lib/nf/runtime');
+const { adminAction, createSession } = require('./lib/apps/functional-test/admin');
+const { ensureRuntime } = require('./lib/apps/functional-test/runtime');
 
 /** @type {any} */
 let session = createSession();

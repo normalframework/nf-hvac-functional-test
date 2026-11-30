@@ -5,7 +5,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createFake } = require('./fixtures/fake/server');
 const { VirtualClock } = require('./fixtures/fake/clock');
-const { NfClient, errorText } = require('../hooks/lib/nf/client');
+const { NfClient, errorText } = require('../hooks/lib/core/client');
 
 const LAYER = 'hpl:bacnet:1';
 

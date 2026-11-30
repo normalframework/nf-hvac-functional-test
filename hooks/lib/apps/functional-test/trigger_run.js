@@ -1,13 +1,13 @@
 'use strict';
 
-const Rrule = require('../../../static/rrule.js');
-const Timetable = require('../../../static/timetable.js');
-const Trigger = require('../../../static/trigger.js');
-const { NfClient } = require('./client');
-const { readState, writeState } = require('./persist');
+const Rrule = require('../../../../static/rrule.js');
+const Timetable = require('../../../../static/timetable.js');
+const Trigger = require('../../../../static/trigger.js');
+const { NfClient } = require('../../core/client');
+const { readState, writeState } = require('../../core/persist');
 const { readTrigger, writeTrigger } = require('./trigger_store');
 const { nfBaseUrl } = require('./runtime');
-const { ulid } = require('./ulid');
+const { ulid } = require('../../core/ulid');
 
 const ACTIVE = new Set(['PRECHECK', 'BASELINE', 'STEP', 'RECOVERY', 'RELEASING', 'NEEDS_ATTENTION']);
 

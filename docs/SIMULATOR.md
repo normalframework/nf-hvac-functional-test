@@ -109,7 +109,7 @@ mode, simulated values).
 
 **Open-FDD roles.** Every point also gets `roleRef`, the Open-FDD role id (catalog pinned in
 `vendor/roles/openfdd-roles.json`, Open-FDD 5.0.22) matched from the same Haystack tags Open-FDD binds on
-(`hooks/lib/nf/openfdd_roles.js`). 326 of 366 points carry an Open-FDD role (a few through Open-FDD extension roles where
+(`hooks/lib/core/openfdd_roles.js`). 326 of 366 points carry an Open-FDD role (a few through Open-FDD extension roles where
 223P has no class yet). Gaps: supply fan speed feedback, cooling capacity, heating stage command, HW pump speed
 command and boiler firing rate have no Open-FDD role; vendor-a reheat (`heat,cmd`) only matches the catch-all; the HW
 differential pressure would bind as `hot_water_reset_request_count` (no hot-water pressure role in the catalog yet).
@@ -122,7 +122,7 @@ differential pressure would bind as `hot_water_reset_request_count` (no hot-wate
   `hooks/lib/sim/sim_site_config.js`); the `siteConfig` option is ignored. Roles come from nfft's own Haystack map.
 - **live**: only the reviewed `siteConfig` option. A run with live writes is refused (`sim_signoff_required`)
   unless a passed simulation run with the **same plan fingerprint** was signed off (`admin` action `signoff`). The
-  fingerprint (`hooks/lib/hvac/checks/evidence.js` `planFingerprint`) covers plan steps, limits, interlocks, write policy, VAV test
+  fingerprint (`hooks/lib/core/evidence.js` `planFingerprint`) covers plan steps, limits, interlocks, write policy, VAV test
   settings and per-equipment role coverage, not uuids or ids. Dry-run on live needs no sign-off. Every interlock,
   the priority check and the dry-run default are unchanged.
 
@@ -148,14 +148,14 @@ machine and evidence report, run on the plant (equipment type `plant`):
 | `hw.reheat_max` | pump on, every capable box's reheat valve to 100 % | DP and headroom as above, loop flow 85–110 % of the pump's design flow, each tested box's discharge air ≥ 5 K above the AHU supply air, HWS > HWR |
 | `hw.boiler_enable` | pump on, boiler enable on | boiler status follows the enable, boiler fires, HWS on setpoint (± 3 K), HWS > HWR |
 
-- The plan (`hooks/lib/hvac/waterside/plan_water.js`) is chosen when the enabled steps are only `hw.*` (admin `plan_preview`
+- The plan (`hooks/lib/apps/functional-test/waterside/plan_water.js`) is chosen when the enabled steps are only `hw.*` (admin `plan_preview`
   with `{ test: "waterside" }` previews it). Interlocks: HWS above `hot_water_supply_temperature_max_c` (90 °C),
   DP above `hot_water_differential_pressure_max_pa`, zone out of band, stale data, override conflict.
 - **Airside first:** `start` of a waterside test is refused with `airside_first` unless a completed run with a
   non-skipped `ahu.*` or `vav.*` step ended in the last 14 days (`water_test.require_airside_first: false` turns
   that off).
 - Waterside roles (pump command, status and speed, HW flow, DP and setpoint, HWS setpoint, boiler enable, status
-  and firing rate, VAV reheat valve) are an nfft extension in `hooks/lib/hvac/waterside/water_roles.js`; the vendored Open-FDD
+  and firing rate, VAV reheat valve) are an nfft extension in `hooks/lib/core/model/water_roles.js`; the vendored Open-FDD
   role file is unchanged. One controller family tags reheat `heat,cmd`; those boxes bind through fallback tags
   (`bound_by: fallback_tags`) and the report says so per box.
 - The ACME building adds eight sim-only plant points after the original 30 boxes (device instances 303–310, so nothing

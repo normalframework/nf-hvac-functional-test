@@ -8,7 +8,7 @@ Gaps and departures from `docs/DESIGN.md`. The design remains the spec except wh
 
 ## D2. Schema and defaults
 
-`schema/site-config.schema.json` is JSON Schema 2020-12, checked with Ajv. The schema describes operator input. Omitted fields take the defaults in `hooks/lib/nf/config/defaults.js`. `dry_run` defaults to true. `bacnet_priority` defaults to 8.
+`schema/site-config.schema.json` is JSON Schema 2020-12, checked with Ajv. The schema describes operator input. Omitted fields take the defaults in `hooks/lib/core/config/defaults.js`. `dry_run` defaults to true. `bacnet_priority` defaults to 8.
 
 ## D3. Priorities 1 and 2
 
@@ -62,7 +62,7 @@ Indexed components `equipment_id`, `role`, `source_uuid`. No protocol driver. Sh
 
 Owner requirement, applied before any sequencer was written.
 
-The Haystack tag adapter is the primary model input. It reads NF point tags and layers directly. `hooks/lib/hvac/airside/plan_airside.js` is pure. RDF input does not build a model (D19).
+The Haystack tag adapter is the primary model input. It reads NF point tags and layers directly. `hooks/lib/apps/functional-test/airside/plan_airside.js` is pure. RDF input does not build a model (D19).
 
 `schema/haystack-role-map.json` is versioned. `mergeMaps` overlays a site file onto the shipped Haystack map.
 
@@ -78,11 +78,11 @@ Interlocks whose input points are unbound are omitted from the plan. Required AH
 
 ## D18. Haystack role matching
 
-Matching is longest tag set, then a hard rule: a `cmd` marker keeps only roles that list `cmd`. An equal-length tie assigns no role and is reported on the model `ambiguous` list. Setpoint roles forbid `max` and `min`. The shipped map uses Haystack 4 tokens (`cool`, `heat`, `freezeStat`, `ductStatic`, damper tags without `air`). `class` and comma-separated `markers` are tag sources. Role ids stay in `hooks/lib/nf/roles.js` and `schema/haystack-role-map.json`.
+Matching is longest tag set, then a hard rule: a `cmd` marker keeps only roles that list `cmd`. An equal-length tie assigns no role and is reported on the model `ambiguous` list. Setpoint roles forbid `max` and `min`. The shipped map uses Haystack 4 tokens (`cool`, `heat`, `freezeStat`, `ductStatic`, damper tags without `air`). `class` and comma-separated `markers` are tag sources. Role ids stay in `hooks/lib/core/roles.js` and `schema/haystack-role-map.json`.
 
 ## D19. RDF input is refused in the hooks
 
-`hooks/lib/nf/model/rdf.js` no longer splits Turtle. `loadRdfModel`, `parseTtl`, and `loadRdfMap` throw `RdfInputDisabledError`. `schema/rdf-role-map.json` is removed so local-name types cannot bind a role. `matchRoleIri` matches the full IRI and returns null on zero or several roles. `schema/shared-role-file.pin.json` records Oxigraph 0.5.13, the 223P ontology sha256, and a null role-file hash. `checkVendoredRoleFile` fails when a vendored file's sha256 differs from that pin.
+`hooks/lib/core/model/rdf.js` no longer splits Turtle. `loadRdfModel`, `parseTtl`, and `loadRdfMap` throw `RdfInputDisabledError`. `schema/rdf-role-map.json` is removed so local-name types cannot bind a role. `matchRoleIri` matches the full IRI and returns null on zero or several roles. `schema/shared-role-file.pin.json` records Oxigraph 0.5.13, the 223P ontology sha256, and a null role-file hash. `checkVendoredRoleFile` fails when a vendored file's sha256 differs from that pin.
 
 Superseded in part by D29: the hooks will not get an RDF planner. Oxigraph 0.5.13 is vendored for the page's graphic only. The shared Turtle role file, a persistent graph, SPARQL over a stored model and SHACL validation of models belong to the Open-FDD NF app, not this repo. `docs/superpowers/plans/2026-11-26-rdf-alignment.md` is kept as history.
 
@@ -98,7 +98,7 @@ A corrupt JSONL line is skipped wherever it sits, so one bad line cannot hide ea
 
 ## D21. Role names come from the vendored Open-FDD vocabulary
 
-`vendor/roles/openfdd-roles.json` is `roles/openfdd-roles.json` from the Open-FDD release tag `v5.0.22` (commit `634b2dc648f1fecfb53aeff19567e8eb0a146a76`; vocabulary `1.1.0-draft.1`, file field `openfdd_release` `5.0.22`, status `draft`), byte for byte. `schema/openfdd-roles.pin.json` records `pinned_to_tag: true`, `upstream.ref` `v5.0.22`, `upstream.commit`, `openfdd_release`, and sha256 `c36ff0ed62b4c31401f509ff7fd7dc1fc626ec783ea3717d694ea37fdc89b7cc`. `assertPinReady` refuses a pin that is not a `vN.N.N` tag plus a 40-character commit. CI (`npm run roles:sync`) fetches the file at the tag and at the commit; both must hash to the pin, equal the vendored bytes, and carry the same version, release and role names, so a moved tag or a hand edit fails. The only content change from the earlier commit pin is that `supply_fan_operating_status` also forbids a `chiller` parent; it reaches the graphic binder through `static/roles-223p.js`. To adopt a later release, copy the tagged file, update every pin field from it, run `npm run build:roles` and `npm run roles:sync`. `hooks/lib/nf/roles.js` keeps only the entries whose consumer is `nf-hvac-functional-test`. The id is the 223P role name. Haystack markers, including custom markers, are the binding and are read from that file. Wire units are the QUDT tokens (`DEG_C`, `PA`, `PERCENT` on a 0 to 100 scale, `PERCENT_RH`, `L-PER-SEC`). They are not fractions. Older names in the file's `aliases` still resolve.
+`vendor/roles/openfdd-roles.json` is `roles/openfdd-roles.json` from the Open-FDD release tag `v5.0.22` (commit `634b2dc648f1fecfb53aeff19567e8eb0a146a76`; vocabulary `1.1.0-draft.1`, file field `openfdd_release` `5.0.22`, status `draft`), byte for byte. `schema/openfdd-roles.pin.json` records `pinned_to_tag: true`, `upstream.ref` `v5.0.22`, `upstream.commit`, `openfdd_release`, and sha256 `c36ff0ed62b4c31401f509ff7fd7dc1fc626ec783ea3717d694ea37fdc89b7cc`. `assertPinReady` refuses a pin that is not a `vN.N.N` tag plus a 40-character commit. CI (`npm run roles:sync`) fetches the file at the tag and at the commit; both must hash to the pin, equal the vendored bytes, and carry the same version, release and role names, so a moved tag or a hand edit fails. The only content change from the earlier commit pin is that `supply_fan_operating_status` also forbids a `chiller` parent; it reaches the graphic binder through `static/roles-223p.js`. To adopt a later release, copy the tagged file, update every pin field from it, run `npm run build:roles` and `npm run roles:sync`. `hooks/lib/core/roles.js` keeps only the entries whose consumer is `nf-hvac-functional-test`. The id is the 223P role name. Haystack markers, including custom markers, are the binding and are read from that file. Wire units are the QUDT tokens (`DEG_C`, `PA`, `PERCENT` on a 0 to 100 scale, `PERCENT_RH`, `L-PER-SEC`). They are not fractions. Older names in the file's `aliases` still resolve.
 
 The RDF pin in `schema/shared-role-file.pin.json` is unchanged and stays `not_vendored`. This JSON vocabulary does not turn the RDF adapter back on (D29).
 
@@ -116,7 +116,7 @@ The trigger hook runs on a fixed one-minute NF schedule and evaluates the stored
 
 ## D24. Page state view
 
-`hooks/lib/hvac/sequence/machine.js` is unchanged. The page maps its phases to operator states (`static/stateview.js`): IDLE or SCHEDULED (trigger on), PRECHECK, OVERRIDE (step written but not confirmed), SETTLE, CAPTURE, RELEASE (RELEASING and RECOVERY), REPORT (COMPLETE, ABORTED, FAILED), and NEEDS_ATTENTION off the path. Countdowns come from `step_started_at`, `hold_ms`, `settle_ms` and `max_total_ms` in the admin `status` answer. The admin hook reads the tick hook's state file, because the two hooks run as separate processes.
+`hooks/lib/core/sequence/machine.js` is unchanged. The page maps its phases to operator states (`static/stateview.js`): IDLE or SCHEDULED (trigger on), PRECHECK, OVERRIDE (step written but not confirmed), SETTLE, CAPTURE, RELEASE (RELEASING and RECOVERY), REPORT (COMPLETE, ABORTED, FAILED), and NEEDS_ATTENTION off the path. Countdowns come from `step_started_at`, `hold_ms`, `settle_ms` and `max_total_ms` in the admin `status` answer. The admin hook reads the tick hook's state file, because the two hooks run as separate processes.
 
 ## Open questions
 
@@ -148,9 +148,9 @@ The `sim` hook exists so a bench station can show the functional test graphic on
 
 ## D29. Shared data model: NF Haystack tags plus the Open-FDD roles file; RDF stays in Open-FDD
 
-Open-FDD and this app share one data model on an NF box without sharing an RDF store. The live model is the Haystack tags on NF points. What a tag set means (role id, SI unit, markers, forbids, parent constraints, writable) comes only from the vendored Open-FDD `roles/openfdd-roles.json` (D21). The hooks plan, PRECHECK and write by binding those tags through the file's projection (`hooks/lib/nf/model/vocabulary.js`); they never parse Turtle (D19). The graphic reads Open-FDD's read-only `rdf` hook when it answers and otherwise builds the same Turtle from the same NF records with the vendored Open-FDD `modelToTurtle`; the snapshot is the sha256 of that Turtle. That is display and model checking only, never what decides a write.
+Open-FDD and this app share one data model on an NF box without sharing an RDF store. The live model is the Haystack tags on NF points. What a tag set means (role id, SI unit, markers, forbids, parent constraints, writable) comes only from the vendored Open-FDD `roles/openfdd-roles.json` (D21). The hooks plan, PRECHECK and write by binding those tags through the file's projection (`hooks/lib/core/model/vocabulary.js`); they never parse Turtle (D19). The graphic reads Open-FDD's read-only `rdf` hook when it answers and otherwise builds the same Turtle from the same NF records with the vendored Open-FDD `modelToTurtle`; the snapshot is the sha256 of that Turtle. That is display and model checking only, never what decides a write.
 
-CI proves it (`tests/shared-model.test.mjs`, `tests/model-source.test.mjs`, `tests/roles-sync.test.mjs`): the vendored file is the tagged bytes; every nfft role's markers, forbids, direction, unit and writable match the file; the plan's PRECHECK reads and recirc/economizer writes are file roles with an nfft consumer and `writable: model`; `ahu.recirc` reads and writes exactly the NF points the file's binding rules give those roles, and skips with no writes when a read is missing or duplicated; the hook tree loads no Turtle parser; the Open-FDD hook's Turtle is byte-identical to the built-in Turtle with the same snapshot; and on the demo site and the ACME 36-VAV sim the hooks and the graphic bind every point to the same role. The only declared exceptions are the waterside roles the file does not have yet (`hooks/lib/hvac/waterside/water_roles.js`, each with a `gap`) and the one reheat fallback tag set; a test fails when Open-FDD adds one of those roles, so nfft adopts the file's entry instead of keeping its own.
+CI proves it (`tests/shared-model.test.mjs`, `tests/model-source.test.mjs`, `tests/roles-sync.test.mjs`): the vendored file is the tagged bytes; every nfft role's markers, forbids, direction, unit and writable match the file; the plan's PRECHECK reads and recirc/economizer writes are file roles with an nfft consumer and `writable: model`; `ahu.recirc` reads and writes exactly the NF points the file's binding rules give those roles, and skips with no writes when a read is missing or duplicated; the hook tree loads no Turtle parser; the Open-FDD hook's Turtle is byte-identical to the built-in Turtle with the same snapshot; and on the demo site and the ACME 36-VAV sim the hooks and the graphic bind every point to the same role. The only declared exceptions are the waterside roles the file does not have yet (`hooks/lib/core/model/water_roles.js`, each with a `gap`) and the one reheat fallback tag set; a test fails when Open-FDD adds one of those roles, so nfft adopts the file's entry instead of keeping its own.
 
 Hook-side binding uses the file's markers, custom markers, forbids and the equipment type of the role. The graphic's binder also applies the file's `classes`, `alt_markers`, `equip_markers` and `equip_forbid`. The tests show both agree on every point of the shipped sites.
 

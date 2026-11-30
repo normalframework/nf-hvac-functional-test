@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const M = require('../static/touchmap.js');
 const demo = require('../static/demo-data.js');
 const { build } = require('../scripts/build-demo');
-const { getRole } = require('../hooks/lib/nf/roles');
+const { getRole } = require('../hooks/lib/core/roles');
 
 test('demo fixture is generated from the planner and is current', async () => {
   const fs = require('node:fs');

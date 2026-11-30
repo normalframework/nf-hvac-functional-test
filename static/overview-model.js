@@ -33,6 +33,21 @@
       { key: 'raDamper', label: 'RA damper', need: ['return', 'damper'], q: 'pct', prefer: ['sensor'] },
       { key: 'cooling', label: 'Cooling', need: ['cool'], not: ['sp'], q: 'pct', prefer: ['sensor'] },
       { key: 'heating', label: 'Heating', need: ['heat', 'valve'], q: 'pct', prefer: ['sensor'] },
+      // Psychrometric and airside-curve inputs (psychro-model.js, airside-curves.js). Shown only when the model has them.
+      { key: 'raRh', label: 'Return air humidity', need: ['return', 'air', 'humidity', 'sensor'], q: 'rh' },
+      { key: 'oaRh', label: 'Outdoor air humidity', need: ['outside', 'air', 'humidity', 'sensor'], q: 'rh' },
+      { key: 'maRh', label: 'Mixed air humidity', need: ['mixed', 'air', 'humidity', 'sensor'], q: 'rh' },
+      { key: 'saRh', label: 'Supply air humidity', need: ['discharge', 'air', 'humidity', 'sensor'], q: 'rh' },
+      { key: 'saFlow', label: 'Supply airflow', need: ['discharge', 'air', 'flow', 'sensor'], not: ['max', 'min', 'sp'], q: 'flow' },
+      { key: 'oaFlow', label: 'Outdoor airflow', need: ['outside', 'air', 'flow', 'sensor'], not: ['max', 'min', 'sp'], q: 'flow' },
+      { key: 'fanPower', label: 'Supply fan power', need: ['fan', 'power', 'sensor'], not: ['return', 'exhaust'], q: 'kw' },
+      { key: 'fanCmd', label: 'Supply fan speed command', need: ['fan', 'speed', 'cmd'], not: ['return', 'exhaust'], q: 'pct' },
+      { key: 'oaDamperCmd', label: 'OA damper command', need: ['outside', 'damper', 'cmd'], q: 'pct' },
+    ],
+    // Weather or other site equipment that carries outdoor conditions.
+    other: [
+      { key: 'oat', label: 'Outdoor air', need: ['outside', 'air', 'temp', 'sensor'], q: 'temp' },
+      { key: 'oaRh', label: 'Outdoor air humidity', need: ['outside', 'air', 'humidity', 'sensor'], q: 'rh' },
     ],
     plant: [
       { key: 'hws', label: 'HW supply', need: ['hot', 'water', 'leaving', 'temp'], not: ['sp'], q: 'temp' },
@@ -86,6 +101,7 @@
     if (!si) return v;
     if (q === 'temp' && si.quantity === 'temperature') return si.value;
     if ((q === 'flow' || q === 'lps') && si.quantity === 'flow') return si.value;
+    if (q === 'kw' && si.quantity === 'power') return si.value;
     if (q === 'pa' && si.quantity === 'pressure') return si.value;
     if (q === 'kpa' && si.quantity === 'pressure') return /^kPa$/i.test(u) ? v : si.value / 1000;
     return v;
@@ -101,6 +117,8 @@
       case 'pa': return imp ? `${U.fromSI(v, 'Pa', 'imperial').value.toFixed(2)} in. w.c.` : `${Math.round(v)} Pa`;
       case 'kpa': return imp ? `${((v * 1000) / per('psi')).toFixed(1)} psi` : `${v.toFixed(1)} kPa`;
       case 'pct': return `${Math.round(v)} %`;
+      case 'rh': return `${Math.round(v)} % RH`;
+      case 'kw': return imp ? `${Math.round(U.fromSI(v, 'kW', 'imperial').value)} ${U.fromSI(v, 'kW', 'imperial').unit}` : `${v.toFixed(1)} kW`;
       case 'lps': return imp ? `${(v / per('gpm')).toFixed(1)} gpm` : `${v.toFixed(2)} L/s`;
       case 'bool': return v >= 0.5 ? 'On' : 'Off';
       default: return String(v);
@@ -176,6 +194,16 @@
   }
 
   /**
+   * Site elevation in m from a Haystack geoElevation value ("260m", "850 ft", 260). Null when absent or unreadable.
+   * @param {any} v
+   */
+  function elevation(v) {
+    const m = /^\s*(-?[0-9.]+)\s*([a-zA-Z]*)\s*$/.exec(String(v === undefined || v === null ? '' : v));
+    if (!m || !Number.isFinite(Number(m[1]))) return null;
+    return /^(ft|foot|feet)$/i.test(m[2]) ? Number(m[1]) * 0.3048 : Number(m[1]);
+  }
+
+  /**
    * Group model records into equipment cards.
    * @param {any[]} records model-layer rows (EQUIPMENT and POINT) with latestValue
    * @param {{ now?: number, staleMs?: number, source?: 'sim'|'live' }} [opts]
@@ -188,12 +216,14 @@
     /** @type {Map<string, any[]>} */
     const pointsBy = new Map();
     let site = '';
+    /** @type {number|null} Site elevation in m from the Haystack geoElevation tag, for the psychrometric pressure. */
+    let elevationM = null;
     /** @type {{ value: number|null, model: string, version: string, timestep: number } | null} */
     let engine = null;
     for (const r of records || []) {
       const a = r.attrs || {};
       const m = markersOf(a.markers);
-      if (r.pointType === 'SITE') { site = site || a.dis || r.name || ''; continue; }
+      if (r.pointType === 'SITE') { site = site || a.dis || r.name || ''; if (elevationM === null) elevationM = elevation(a.geoElevation); continue; }
       if (r.pointType === 'EQUIPMENT' || (m.includes('equip') && !a.equipRef)) {
         const id = a.id || r.name;
         equips.set(id, { id, label: a.dis || r.name || id, markers: m, kind: kindOf(m), airRef: a.airRef || a.isFedBy || '', floor: a.floor || '', zoneGroup: a.zoneGroup || '', site: a.siteRef || '', sim: String(id).startsWith('nfft-sim-'), design: nameplate(a) });
@@ -241,7 +271,7 @@
     /** Simulator points whose value is not a plant-model output, by kind, for the label next to the engine. */
     const notModel = (/** @type {string} */ src) => cards.flatMap((c) => (pointsBy.get(c.id) || []).filter((p) => p.simSource === src).map((p) => p.label));
     return {
-      site, ahus, plants: cards.filter((c) => c.kind === 'plant'), vavs, floors, servedBy, other: cards.filter((c) => c.kind === 'other'),
+      site, elevationM, ahus, plants: cards.filter((c) => c.kind === 'plant'), vavs, floors, servedBy, other: cards.filter((c) => c.kind === 'other'),
       engine: engine ? { ...engine, ...engineInfo(engine) } : null,
       synthetic: notModel('synthetic'), derived: notModel('derived'),
       counts: { equipment: cards.length, vavs: vavs.length, ahus: ahus.length, plants: cards.filter((c) => c.kind === 'plant').length, testable: cards.filter((c) => c.ready.test).length, ready: cards.filter((c) => c.ready.ok).length, notReady: cards.filter((c) => c.ready.test && !c.ready.ok).length },
@@ -305,5 +335,5 @@
   /** Readings of a card by key. @param {any} card */
   const byKey = (card) => Object.fromEntries((card.readings || []).map((/** @type {any} */ x) => [x.key, x]));
 
-  return { READINGS, summarize, engineInfo, readiness, format, toSI, scalar, zoneState, byKey, markersOf, nameplate, terminalGroups, groupLabel, GROUP_AT };
+  return { READINGS, summarize, elevation, engineInfo, readiness, format, toSI, scalar, zoneState, byKey, markersOf, nameplate, terminalGroups, groupLabel, GROUP_AT };
 });

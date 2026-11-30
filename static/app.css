@@ -605,3 +605,44 @@ details.legacy > summary { cursor: pointer; font-weight: 700; padding: 4px 0; }
   .fa-detail { max-width: 100%; }
   .op-grid svg { max-width: 100%; }
 }
+
+/* Psychrometric chart and airside performance curves (psychro-view.js). */
+.pc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 10px; }
+.pc-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; align-items: start; }
+@media (max-width: 1000px) { .pc-wrap { grid-template-columns: 1fr; } }
+.pc-chart { height: 460px; }
+.pc-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 6px; font-size: 12px; }
+.pc-verdict { margin: 0 0 4px; font-weight: 600; }
+.pc-verdict.ok { color: var(--good); } .pc-verdict.warn { color: var(--warm); }
+.banner.pc-illus { background: #fce7f3; color: #831843; border: 1px solid #f9a8d4; padding: 6px 10px; border-radius: 6px; margin: 0 0 6px; font-weight: 600; }
+[data-theme="dark"] .banner.pc-illus { background: #500724; color: #fbcfe8; border-color: #9d174d; }
+.pc-step { border-left: 3px solid #db2777; padding: 4px 10px; margin: 6px 0; }
+.pc-side h3 { font-size: 13px; margin: 6px 0 4px; }
+.pc-compass { width: 100%; max-width: 340px; height: auto; }
+.pc-compass .pc-arrow { stroke: var(--text); stroke-width: 1.6; }
+.pc-compass .pc-coolDehum { stroke: var(--cool); stroke-width: 2.2; }
+.pc-compass .pc-room { stroke: var(--warm); stroke-width: 2.2; }
+.pc-compass .pc-headfill, .pc-compass .pc-hub { fill: var(--text); }
+.pc-compass .pc-label { font-size: 8px; fill: var(--muted); }
+.pc-loads { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; margin: 0; font-size: 12px; }
+.pc-loads dt { color: var(--muted); } .pc-loads dd { margin: 0; }
+.pc-cover { list-style: none; padding: 0; margin: 0; font-size: 12px; }
+.pc-cover li { margin: 2px 0; } .pc-cover li.gap > span:first-child { color: var(--warm); }
+.pc-table td { vertical-align: top; font-size: 12px; }
+.pill.pq { font-size: 10px; padding: 1px 6px; }
+.pill.pq-measured { background: #16a34a; color: #fff; } .pill.pq-derived { background: #2563eb; color: #fff; }
+.pill.pq-eplus_live { background: #7c3aed; color: #fff; } .pill.pq-eplus_fill { background: transparent; color: #7c3aed; border: 1px dashed #7c3aed; }
+.pill.pq-sim { background: #d97706; color: #fff; } .pill.pq-design { background: #64748b; color: #fff; }
+.pill.pq-illustrative { background: #db2777; color: #fff; } .pill.pq-missing { background: transparent; color: var(--muted); border: 1px dashed var(--muted); }
+.pc-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--muted); margin-top: 4px; }
+.pc-sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+.pc-sw-measured { background: #16a34a; } .pc-sw-derived { background: #2563eb; } .pc-sw-eplus_live { background: #7c3aed; border-radius: 1px; }
+.pc-sw-eplus_fill { border: 2px solid #7c3aed; border-radius: 1px; } .pc-sw-sim { background: #d97706; } .pc-sw-illustrative { background: #db2777; }
+.pc-sw-missing { border: 2px solid #94a3b8; } .pc-sw-dashed { width: 16px; height: 0; border-radius: 0; border-top: 2px dashed var(--text); }
+.pc-curves { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 12px; }
+.pc-curve { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel); }
+.pc-curve.unsupported { border-style: dashed; }
+.pc-curve-h { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.pc-curve-chart { height: 280px; }
+.pc-curve p { font-size: 11px; margin: 4px 0 0; }
+.pc-missing { margin: 4px 0; padding-left: 18px; font-size: 12px; }

@@ -84,6 +84,8 @@
     // Airside and Waterside windows read the same model as the Simulator tab (same source switch and units).
     const feed = { ensure: () => simulator.ensure(), model: () => simulator.model() };
     const airView = g.NfftAirsideView.mount({ api, host: $('airView'), feed, status: () => (statusOk ? status : null), preview: () => preview, units: () => simulator.units() });
+    // Psychrometric chart and airside performance curves: same model feed and units as the airside window.
+    const psychro = g.NfftPsychroView.mount({ host: $('airPsychro'), feed, units: () => simulator.units() });
     const waterView = g.NfftWatersideView.mount({ api, host: $('waterView'), feed, status: () => (statusOk ? status : null), preview: () => waterPreview, units: () => simulator.units() });
     for (const [View, name, pv] of [[g.NfftAirsideView, 'simAir', () => preview], [g.NfftWatersideView, 'simWater', () => waterPreview]]) {
       const host = document.createElement('div');
@@ -102,6 +104,7 @@
       simulator.setUnits(simulator.units() === 'si' ? 'imperial' : 'si');
       syncUnits();
       renderTab();
+      if (tab === 'airside') psychro.render();
     });
     const live = () => (statusOk ? status : null);
     const sequence = g.NfftSequenceView.mount({ api, demo, host: $('seqView'), status: live, preview: () => preview, suite: 'airside' });
@@ -287,6 +290,7 @@
       }
       // The 223P model check (Oxigraph) only loads when its section is opened.
       const modelCheck = /** @type {HTMLDetailsElement} */ ($('airModelCheck'));
+      if (tab === 'airside') psychro.activate(); else psychro.deactivate();
       if (tab === 'airside') { airView.activate(); airOp.activate(); if (modelCheck.open) graphic.activate(); else graphic.deactivate(); } else { airView.deactivate(); graphic.deactivate(); airOp.deactivate(); }
       if (tab === 'waterside') { waterView.activate(); waterOp.activate(); } else { waterView.deactivate(); waterOp.deactivate(); }
       if (tab === 'sim') simulator.activate();

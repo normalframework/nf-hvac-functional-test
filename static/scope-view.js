@@ -9,7 +9,7 @@
   const g = /** @type {any} */ (root);
   const DEMO_KEY = 'nf-scope-demo';
   const LABEL = { optimization: 'Optimization', functional_test: 'Functional test' };
-  const KIND = { ahu: 'Air handler', zone: 'Zone', plant: 'Plant', chiller_plant: 'Chiller plant', boiler_plant: 'Boiler plant', chiller: 'Chiller', boiler: 'Boiler', cooling_tower: 'Cooling tower', pump: 'Pump', other: 'Equipment' };
+  const KIND = { ahu: 'Air handler', zone: 'Zone', plant: 'Plant', chiller_plant: 'Chiller plant', boiler_plant: 'Boiler plant', chiller: 'Chiller', boiler: 'Boiler', cooling_tower: 'Cooling tower', pump: 'Pump', heat_pump: 'Heat pump', radiant: 'Radiant', other: 'Equipment' };
 
   /**
    * Scope items from the overview model (static/overview-model.js): air handlers and plants are systems, boxes hang

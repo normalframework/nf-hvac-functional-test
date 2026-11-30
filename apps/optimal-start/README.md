@@ -22,3 +22,8 @@ the occupied setpoints at occupancy, learning the warm-up and cool-down rates fr
 - G36 sequences come from LBNL CDL compiled to NF JS with normalframework/obc; any hand-written logic here is a
   reference or cross-check only.
 - Simulation first: the JS teaching plant and the EnergyPlus co-simulation, then a separate attended step to a site.
+
+## LBNL CDL
+
+`Buildings.Controls.OBC.Utilities.OptimalStart` has no CXF in normalframework/obc yet, so it has not been translated.
+EnergyPlus: the zones and schedules of the `acme_office_cz6a` bundle. See [docs/CDL_COVERAGE.md](../../docs/CDL_COVERAGE.md).

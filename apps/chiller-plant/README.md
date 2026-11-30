@@ -75,3 +75,13 @@ run the launch checks, enable scope item by item, and keep the tuned hook in a p
 `tests/chiller-plant.test.mjs`: catalog roles against the vendored file, layout round trip, a differently sized plant,
 ref-only membership, the teaching plant with nothing, everything and partial scope, dashboard shapers, demo stamping,
 and the co-sim binding.
+
+## LBNL CDL
+
+The dashboards and reference sequences above stay as they are. The LBNL plant sequences
+(`Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers`, 71 classes, among them
+`Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.Controller`,
+`Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.SetPoints.ChilledWaterPlantReset` and
+`Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.SetPoints.ChilledWaterSupply`) have no CXF in normalframework/obc yet; cooling
+tower sequences are tracked in [cooling-towers](../cooling-towers/). EnergyPlus: the `ashrae901_large_office_chw`
+bundle in alfalfa-energyplus-worker. See [docs/CDL_COVERAGE.md](../../docs/CDL_COVERAGE.md).

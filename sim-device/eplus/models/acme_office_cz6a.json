@@ -7,7 +7,7 @@
  "start_at": "13:00",
  "idf": "acme_office_cz6a/acme_cosim.idf",
  "epw": "acme_office_cz6a/USA_WI_Madison-Dane.County.Rgnl.AP.726410_TMY3.epw",
- "source": "bbartling/alfalfa-energyplus-worker PR #16 (cursor/generic-office-vav-idf-b585 @ 96a2c572): models/generated/acme_office_cz6a/design_values.json and the hard-sized model it builds",
+ "source": "normalframework/alfalfa-energyplus-worker PR #16 (cursor/generic-office-vav-idf-b585 @ 96a2c572): models/generated/acme_office_cz6a/design_values.json and the hard-sized model it builds",
  "ahus": [
   {
    "equipment_id": "rtu-1",

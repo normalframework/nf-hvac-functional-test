@@ -49,7 +49,7 @@ jobs:
       - name: Model from alfalfa-energyplus-worker PR #16
         run: |
           git init -q /tmp/alfalfa && cd /tmp/alfalfa
-          git fetch -q --depth 1 https://github.com/bbartling/alfalfa-energyplus-worker "${{ inputs.alfalfa_ref }}"
+          git fetch -q --depth 1 https://github.com/normalframework/alfalfa-energyplus-worker "${{ inputs.alfalfa_ref }}"
           git checkout -q FETCH_HEAD
           ENERGYPLUS_BIN="$EPLUS_DIR/energyplus" python models/run_functional_test.py --preset "${{ inputs.preset }}" --out-dir /tmp/run
 

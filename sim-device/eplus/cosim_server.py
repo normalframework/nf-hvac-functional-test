@@ -1,5 +1,5 @@
 """
-Live EnergyPlus co-simulation served over the co-sim HTTP contract from bbartling/alfalfa-energyplus-worker PR #17
+Live EnergyPlus co-simulation served over the co-sim HTTP contract from normalframework/alfalfa-energyplus-worker PR #17
 (`nf_bridge/docs/cosim-http-contract.md`), with one additive field: every actuator and output row may carry
 `equipment_id`, because a building has many boxes with the same roles.
 

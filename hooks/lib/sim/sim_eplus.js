@@ -5,7 +5,7 @@
  *
  * The plant is whatever EnergyPlus model the layout's `eplus` block names (model id, version, design points per
  * air handler and plant, `eplus_vav` per zone); the first instance is the ACME office model from
- * bbartling/alfalfa-energyplus-worker PR #16. It is stepped one timestep at a time behind the co-sim HTTP contract
+ * normalframework/alfalfa-energyplus-worker PR #16. It is stepped one timestep at a time behind the co-sim HTTP contract
  * of PR #17 (nf_bridge/docs/cosim-http-contract.md, plus `equipment_id` on every row). Each plugin point keeps its NF name (nfft-sim.<equip>.<point>) and maps here to an EnergyPlus
  * equipment id and the role the functional-test hooks bind, with where its value comes from:
  *

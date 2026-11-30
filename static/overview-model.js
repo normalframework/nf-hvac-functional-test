@@ -134,7 +134,7 @@
   }
 
   const kindOf = (/** @type {string[]} */ m) => (m.includes('ahu') ? 'ahu' : (m.includes('vav') || m.includes('airTerminalUnit')) ? 'vav'
-    : (m.includes('plant') || m.includes('boiler') || m.includes('chiller') || m.includes('pump')) ? 'plant' : 'other');
+    : (m.includes('plant') || m.includes('boiler') || m.includes('chiller') || m.includes('coolingTower') || m.includes('pump')) ? 'plant' : 'other');
 
   /** Test readiness by the same rules the planner uses, read from markers. */
   function readiness(/** @type {string} */ kind, /** @type {any[]} */ points) {

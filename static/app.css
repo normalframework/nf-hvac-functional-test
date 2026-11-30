@@ -670,3 +670,12 @@ button.scope-pill { border: 0; cursor: pointer; font: inherit; }
 .scope-name.d2 { padding-left: 48px; }
 .scope-name.d3 { padding-left: 68px; }
 .scope-line { margin: 4px 0 6px; }
+
+/* Chiller plant tab (chiller-plant-view.js). */
+.cp-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 8px 0 12px; }
+.cp-kpi { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.cp-kpi-v { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.cp-kpi-l { color: var(--muted); font-size: 11px; }
+.cp-note { margin: 4px 2px 0; font-size: 11px; }
+.cp-gaps { margin-top: 10px; font-size: 12px; }
+.cp-gaps ul { margin: 4px 0; padding-left: 18px; max-height: 220px; overflow: auto; }

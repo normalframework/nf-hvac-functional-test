@@ -9,7 +9,7 @@ first: the JS teaching plant and the EnergyPlus co-simulation (`docs/COSIM_CONTR
 |---|---|---|---|
 | Functional test (AHU, VAV max cooling, hot-water waterside) | [functional-test](functional-test/) | Functional test | Implemented |
 | Airside Guideline 36 trim and respond | [airside-g36](airside-g36/) | Optimization (reference, simulator only) | Reference implementation |
-| Chiller plant dashboards and plant trim and respond | [chiller-plant](chiller-plant/) | Read only, then optimization | Added in a later change |
+| Chiller plant dashboards and plant reset sequences | [chiller-plant](chiller-plant/) | Read only; optimization in simulation | Dashboards and simulated sequences |
 | Boiler plant | [boiler-plant](boiler-plant/) | Optimization | Placeholder |
 | Optimal start | [optimal-start](optimal-start/) | Optimization | Placeholder |
 

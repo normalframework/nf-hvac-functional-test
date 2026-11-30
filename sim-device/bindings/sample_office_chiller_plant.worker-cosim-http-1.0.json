@@ -1,0 +1,120 @@
+{
+  "schema": "nf-hvac-ft-cosim-binding/1",
+  "binding_id": "sample_office_chiller_plant.worker-cosim-http-1.0",
+  "model_id": "sample_office_chiller_plant",
+  "contract": "cosim-http/1.0",
+  "description": "Binding seam for plant roles on demo building 2 (static/demo-chiller-plant.json). No worker bundle exists for this model yet: every control is intended, so none counts as supported until a session's GET /v1/sessions/{id}/io lists it as writable, and every output is unmapped until the worker publishes it. Roles are the plant app's (hooks/lib/apps/chiller-plant/plant_model.js); equipment ids are the layout's.",
+  "engine": {
+    "energyplus_version": "none yet",
+    "idf_version": "no plant bundle yet",
+    "version_note": "Seam only. The plant app runs on its JS teaching model until the co-sim worker exposes plant outputs and setpoint actuators for this model."
+  },
+  "worker_id": "{equipment_id}.{name}",
+  "release": "null_reset",
+  "controls": [
+    {
+      "role": "supply_chilled_water_temperature_setpoint",
+      "equipment": "plant",
+      "kind": "passthrough",
+      "status": "intended",
+      "name": "chws_setpoint",
+      "note": "Chilled-water plant reset output (supply temperature). Needs a plant setpoint actuator in the worker."
+    },
+    {
+      "role": "chilled_water_pressure_delta_setpoint",
+      "equipment": "plant",
+      "kind": "passthrough",
+      "status": "intended",
+      "name": "chw_dp_setpoint",
+      "note": "Chilled-water plant reset output (DP). EnergyPlus has no pressure network; the worker would map it to a pump flow or head schedule."
+    },
+    {
+      "role": "supply_condenser_water_temperature_setpoint",
+      "equipment": "plant",
+      "kind": "passthrough",
+      "status": "intended",
+      "name": "cws_setpoint",
+      "note": "Condenser water reset output per tower."
+    }
+  ],
+  "outputs": [
+    {
+      "role": "supply_chilled_water_temperature",
+      "equipment": "plant",
+      "name": "chws",
+      "transform": "identity"
+    },
+    {
+      "role": "return_chilled_water_temperature",
+      "equipment": "plant",
+      "name": "chwr",
+      "transform": "identity"
+    },
+    {
+      "role": "chilled_water_volume_flow_rate",
+      "equipment": "plant",
+      "name": "chw_flow",
+      "transform": "identity"
+    },
+    {
+      "role": "chilled_water_pressure_delta",
+      "equipment": "plant",
+      "name": "chw_dp",
+      "transform": "identity"
+    },
+    {
+      "role": "weather_service_air_wet_bulb_temperature",
+      "equipment": "plant",
+      "name": "oa_wetbulb",
+      "transform": "identity"
+    },
+    {
+      "role": "chiller_electric_power",
+      "equipment": "plant",
+      "name": "chiller_power",
+      "transform": "identity"
+    },
+    {
+      "role": "chiller_operating_status",
+      "equipment": "plant",
+      "name": "chiller_status",
+      "transform": "identity"
+    },
+    {
+      "role": "supply_condenser_water_temperature",
+      "equipment": "plant",
+      "name": "cws",
+      "transform": "identity"
+    },
+    {
+      "role": "return_condenser_water_temperature",
+      "equipment": "plant",
+      "name": "cwr",
+      "transform": "identity"
+    },
+    {
+      "role": "cooling_tower_fan_electric_power",
+      "equipment": "plant",
+      "name": "tower_fan_power",
+      "transform": "identity"
+    },
+    {
+      "role": "cooling_tower_fan_speed",
+      "equipment": "plant",
+      "name": "tower_fan_speed",
+      "transform": "identity"
+    },
+    {
+      "role": "chilled_water_pump_electric_power",
+      "equipment": "plant",
+      "name": "chw_pump_power",
+      "transform": "identity"
+    },
+    {
+      "role": "condenser_water_pump_electric_power",
+      "equipment": "plant",
+      "name": "cw_pump_power",
+      "transform": "identity"
+    }
+  ]
+}

@@ -9,6 +9,6 @@
     "static/demo-data.js", "static/demo.js", "static/api.js", "static/dom.js", "static/machine-view.js", "static/week-grid.js",
     "static/schedule-view.js", "static/history-view.js",
     "static/haystack-bind.js", "static/tags-223p.js", "static/model-source.js", "static/systems.js", "static/ftest-strategies.js", "static/ftest.js", "static/deficiencies.js", "static/graphic.js", "static/schematic.js", "static/graphic-view.js", "static/oppoint-math.js", "static/oppoint-model.js", "static/oppoint-view.js",
-    "static/overview-model.js", "static/evidence.js", "static/simulator-view.js", "static/sequence-view.js", "static/schem-kit.js", "static/flow-anim.js", "static/airside-view.js", "static/psychro-model.js", "static/airside-curves.js", "static/psychro-view.js", "static/scope-core.js", "static/scope-view.js", "static/g36-trim-respond.js", "static/g36-tr-scenario.js", "static/g36-tr-view.js", "static/waterside-view.js", "static/app.js"
+    "static/overview-model.js", "static/evidence.js", "static/simulator-view.js", "static/sequence-view.js", "static/schem-kit.js", "static/flow-anim.js", "static/airside-view.js", "static/psychro-model.js", "static/airside-curves.js", "static/psychro-view.js", "static/scope-core.js", "static/scope-view.js", "static/plant-model.js", "static/plant-sim.js", "static/plant-dash.js", "static/chiller-plant-view.js", "static/g36-trim-respond.js", "static/g36-tr-scenario.js", "static/g36-tr-view.js", "static/waterside-view.js", "static/app.js"
   ]
 }

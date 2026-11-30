@@ -143,11 +143,40 @@
       return records;
     };
 
+    // Demo building: 1 = ACME (RTU, VAV boxes, hot-water reheat; frames from demo-acme.json). 2 = sample large office with a
+    // chilled-water plant (layout demo-chiller-plant.json turned into NF model rows, values from the plant teaching model).
+    const building = new URLSearchParams((root.location && root.location.search) || '').get('building') === 'chiller-plant' ? 'chiller-plant' : 'acme';
+    /** @type {Promise<any>|null} */
+    let plantDemo = null;
+    const plantRows = async () => {
+      const PM = /** @type {any} */ (root).NfPlantModel;
+      const PS = /** @type {any} */ (root).NfPlantSim;
+      if (!plantDemo) {
+        plantDemo = fetch('demo-chiller-plant.json', { credentials: 'same-origin' }).then((r) => r.json()).then((layout) => {
+          const rows = PM.modelFromLayout(layout, { idPrefix: 'nfft-sim-', namePrefix: 'nfft-sim.' });
+          const plant = PM.plantFromRecords(rows)[0];
+          return { rows, plant, sim: PS.simulate(plant, { days: 28, sampleMin: 15 }) };
+        }).catch(() => null);
+      }
+      const p = await plantDemo;
+      if (!p) return [];
+      const param = new URLSearchParams((root.location && root.location.search) || '').get('frame');
+      const fixed = param === null || param === '' ? NaN : Number(param);
+      const i = Number.isInteger(fixed) && fixed >= 0 ? fixed : Math.floor(Date.now() / 5000);
+      // A weekday in the middle of the run, 06:00 to 19:00 in 15 minute steps.
+      const dayRows = p.sim.rows.filter((/** @type {any} */ r) => r.day === 9 && r.hour >= 6 && r.hour < 19);
+      const row = dayRows[i % dayRows.length];
+      const values = /** @type {any} */ (root).NfPlantSim.pointValues(p.plant, row);
+      const ts = new Date(simNow() + 15 * 60000).toISOString();
+      return p.rows.map((/** @type {any} */ r) => (r.pointType === 'POINT' && values[r.attrs.id] !== undefined ? { ...r, latestValue: { value: values[r.attrs.id], ts } } : r));
+    };
+
     /** @type {Promise<any>|null} */
     let acme = null;
     // ACME building frames (static/demo-acme.json, built from the office sim): the Simulator, Airside and Waterside
     // windows read them as the sim hook's rows in the NF model layer. One frame every 5 s, or a fixed ?frame=N.
     const acmeRows = async () => {
+      if (building === 'chiller-plant') return plantRows();
       if (!acme) acme = fetch('demo-acme.json', { credentials: 'same-origin' }).then((r) => r.json()).catch(() => null);
       const a = await acme;
       if (!a || !a.frames || !a.frames.length) return [];
@@ -172,6 +201,7 @@
     };
     return {
       kind: 'demo',
+      building,
       siteConfig: MIXED_VENDOR_CONFIG,
       scale: SCALE,
       now: simNow,

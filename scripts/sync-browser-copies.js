@@ -16,6 +16,9 @@ const COPIES = [
   ['hooks/lib/core/scope.js', 'static/scope-core.js'],
   ['hooks/lib/apps/airside-g36/reference/trim_respond.js', 'static/g36-trim-respond.js'],
   ['hooks/lib/apps/airside-g36/tr_scenario.js', 'static/g36-tr-scenario.js'],
+  ['hooks/lib/apps/chiller-plant/plant_model.js', 'static/plant-model.js'],
+  ['hooks/lib/apps/chiller-plant/teaching_plant.js', 'static/plant-sim.js'],
+  ['hooks/lib/apps/chiller-plant/dashboards.js', 'static/plant-dash.js'],
 ];
 
 /** @param {string} source */

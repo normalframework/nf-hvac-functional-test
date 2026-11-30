@@ -77,19 +77,24 @@ npm run build:roles    # regenerate static/roles-223p.js from vendor/roles/openf
 
 To view the page without a station, serve `static/` with any static file server and open `index.html?demo=1`.
 
+The simulator plant has two engines: the default JS teaching plant (`NFFT_SIM_ENGINE=js`, labelled "not EnergyPlus") and a live 1-minute EnergyPlus co-simulation (`NFFT_SIM_ENGINE=cosim`, `sim-device/eplus/`). The page names the engine that is running. Coding agents start with [AGENTS.md](AGENTS.md).
+
 `dry_run` defaults to true. A live write also needs `confirm_live` on the start request. BACnet priority defaults to 8 and must be an integer from 3 to 16. Priorities 1 and 2 are rejected.
 
 Site policy is validated against `schema/site-config.schema.json`. See `examples/site-config.example.json`. Haystack role tag mappings are projected from `vendor/roles/openfdd-roles.json` (`schema/haystack-role-map.json` is that projection). The Open-FDD pin is `schema/openfdd-roles.pin.json`: version `1.1.0-draft.1`, release tag `v5.0.22` (commit `634b2dc648f1fecfb53aeff19567e8eb0a146a76`), sha256 `c36ff0ed62b4c31401f509ff7fd7dc1fc626ec783ea3717d694ea37fdc89b7cc`. `npm run roles:sync` fetches the file at the tag and at that commit and fails unless both are byte-identical to the vendored copy with the same version, release and role names. The shared Turtle role-file pin is `schema/shared-role-file.pin.json`; it stays `not_vendored` (RDF stays in Open-FDD, see D19 and D29). `tests/shared-model.test.mjs` and `tests/model-source.test.mjs` prove the hooks and the graphic bind the same NF points to the same Open-FDD roles. Offline validation of RDF models is a CI step (`rdflib==7.6.0`, `ontoenv==0.6.4`, `pyshifty==0.6.0`) and is not part of the NF hook. See `docs/superpowers/plans/2026-11-26-rdf-alignment.md`.
 
 ## Documents
 
+- [AGENTS.md](AGENTS.md): context and rules for coding agents, including the EnergyPlus co-simulation.
+- [docs/SIMULATOR.md](docs/SIMULATOR.md): bench simulator, BACnet sim device, EnergyPlus co-simulation.
+- [sim-device/eplus/README.md](sim-device/eplus/README.md) and [examples/energyplus-cosim.md](examples/energyplus-cosim.md): build, serve and call an EnergyPlus model.
 - [docs/HVAC-ALGORITHMS.md](docs/HVAC-ALGORITHMS.md): which files are the HVAC test algorithms (AHU, VAV, waterside) and which are NF glue, simulator or UI.
 - [docs/DESIGN.md](docs/DESIGN.md): sequence, state machine, config schema, data logging, safety, NF integration, test plan.
 - [docs/INSTALL.md](docs/INSTALL.md): install from git, options, and the recommended write guardrail.
 - [docs/OPERATIONS.md](docs/OPERATIONS.md): dry-run rehearsal, lab checklist, and `NEEDS_ATTENTION`.
 - [docs/sql-examples.md](docs/sql-examples.md): label trends with manifest step windows.
 - [docs/DECISIONS.md](docs/DECISIONS.md): departures from the design.
-- [docs/CURSOR_PROMPT.md](docs/CURSOR_PROMPT.md): build prompt for a Cursor cloud agent (v0.1).
+- [docs/CURSOR_PROMPT.md](docs/CURSOR_PROMPT.md): historical v0.1 build prompt; not current agent context.
 - [docs/MOVE_TO_NF_ORG.md](docs/MOVE_TO_NF_ORG.md): checklist for the move to the normalframework org.
 
 ## License

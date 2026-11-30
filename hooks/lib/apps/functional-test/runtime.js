@@ -12,12 +12,14 @@ const Scope = require('../../core/scope');
 const ScopeStore = require('../../core/scope_store');
 
 /**
- * Directory that holds state.json. Tests inject session.root and never use this.
+ * Directory that holds state.json: `local/` at the app root (hooks/lib/apps/functional-test -> four levels up), where
+ * every release before the hooks/lib regroup kept it, so an upgrade still finds the open overrides in the ledger.
+ * Tests inject session.root and never use this.
  * @returns {string}
  */
 function defaultStateRoot() {
   if (process.env.NF_HVAC_STATE_DIR) return process.env.NF_HVAC_STATE_DIR;
-  return path.join(__dirname, '..', '..', '..', 'local');
+  return path.join(__dirname, '..', '..', '..', '..', 'local');
 }
 
 /**

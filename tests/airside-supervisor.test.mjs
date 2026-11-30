@@ -210,3 +210,19 @@ test('airside: only in-scope boxes send requests', async () => {
   const st = await runAirside({ client: nf.client, root: tmp(), config, scope: scopeOn(config, ['ahu-1', 'vav-2']), engine: 'js', nowMs: T0, ftActive: false, servicePriority: 13 });
   assert.equal(st.ahus[0].requests.zones, 1);
 });
+
+test('admin airside action: status reads the last run, release cancels every g36 command and nothing else', async () => {
+  const { adminAction } = require('../hooks/lib/apps/functional-test/admin.js');
+  const nf = fakeNf(busy);
+  const root = tmp();
+  const config = siteConfig();
+  await runAirside({ client: nf.client, root, config, scope: scopeOn(config), engine: 'cdl', nowMs: T0, ftActive: false, servicePriority: 13 });
+  nf.commands.push({ id: 99, name: 'ftest-run-ahu-1' });
+  const session = { root, client: nf.client, options: {} };
+  const st = await adminAction(session, 'airside', { op: 'status' });
+  assert.equal(st.status.engine, 'cdl');
+  assert.equal(st.status.ahus[0].action, 'write');
+  const rel = await adminAction(session, 'airside', { op: 'release' });
+  assert.deepEqual(rel.cancelled, ['g36-ahu-1']);
+  assert.deepEqual(nf.commands.map((c) => c.name), ['ftest-run-ahu-1']);
+});

@@ -27,6 +27,7 @@ const minutes = Number(args.minutes || 120);
 const out = args.out || `airside-${engine}.json`;
 const startHour = Number(args['start-hour'] || 0);
 const ahu = 'rtu-1';
+const ahuId = simSiteConfig.configId(ahu);
 
 const cat = sim.catalog(undefined, { layout: 'office' });
 const uuid = (/** @type {string} */ sid) => `sim:${sid}`;
@@ -39,8 +40,8 @@ const config = {
   optimization: {
     airside: {
       outputs: [
-        { equipment: ahu, role: 'discharge_air_static_pressure_setpoint', min: 25, max: 400 },
-        { equipment: ahu, role: 'discharge_air_temperature_setpoint', min: 12, max: 18 },
+        { equipment: ahuId, role: 'discharge_air_static_pressure_setpoint', min: 25, max: 400 },
+        { equipment: ahuId, role: 'discharge_air_temperature_setpoint', min: 12, max: 18 },
       ],
       priority: 13,
     },
@@ -78,7 +79,9 @@ const nf = {
 };
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), `airside-${engine}-`));
-const client = new CosimClient({ baseUrl: url, stateFile: path.join(root, 'cosim.json') });
+const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+const bindingFile = args.binding || path.join(here, '..', 'sim-device', 'bindings', 'acme_office_cz6a.worker-cosim-http-1.0.json');
+const client = new CosimClient({ baseUrl: url, stateFile: path.join(root, 'cosim.json'), bindingFile });
 const t0 = Date.now();
 await client.start();
 const caps = client.info && client.info.capabilities ? client.info.capabilities : {};
@@ -90,19 +93,18 @@ const toMs = (t) => {
 };
 
 const rows = [];
+try {
 // Fast-forward to the start hour with nothing held, so both engines see the same plant.
-let st = null;
 while (true) {
   const r = await stepCosimDetailed(client, cat, values, []);
   values = { ...values, ...r.values };
   simMs = toMs(r.record.simulation_time);
-  st = r.record.simulation_time;
   if (new Date(simMs).getUTCHours() >= startHour) break;
 }
 for (let i = 0; i < minutes; i += 1) {
   const status = await runAirside({ client: nf, root, config, scope, engine, nowMs: simMs, ftActive: false, servicePriority: 13, periodS: 60 });
   for (const [sid, v] of held) values[sid] = v;
-  const a = status.ahus.find((/** @type {any} */ x) => x.id === ahu);
+  const a = status.ahus.find((/** @type {any} */ x) => x.id === ahuId);
   const r = await stepCosimDetailed(client, cat, values, [...held.keys()]);
   values = { ...values, ...r.values };
   for (const [sid, v] of held) values[sid] = v;
@@ -126,6 +128,10 @@ for (let i = 0; i < minutes; i += 1) {
     fan_speed_synthetic_pct: values[`${ahu}.sf-speed-fb`] ?? null,
     rejected: r.record.error ? r.record.error.message : null,
   });
+}
+} catch (e) {
+  await client.end().catch(() => null);
+  throw e;
 }
 await client.releaseAll().catch(() => null);
 await client.step(1).catch(() => null);

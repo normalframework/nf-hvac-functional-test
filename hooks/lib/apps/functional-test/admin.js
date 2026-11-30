@@ -305,6 +305,31 @@ async function cosimModelAction(session, args) {
   return { ...r, writes: 0 };
 }
 
+/**
+ * Airside supervisory resets (hooks/airside.js). op 'status' (default) returns the last run's status file; op 'release'
+ * cancels every airside command (g36-*), which relinquishes every setpoint the hook holds. No other writes.
+ * @param {any} session @param {any} args
+ */
+async function airsideAction(session, args) {
+  const root = session.root || require('./runtime').defaultStateRoot();
+  const supervisor = require('../airside-g36/supervisor');
+  const op = String(args.op || 'status');
+  if (op === 'status') {
+    const { readJson } = require('../../core/persist');
+    return { ok: true, writes: 0, status: readJson(require('node:path').join(root, supervisor.STATUS_FILE)) };
+  }
+  if (op === 'release') {
+    const runtime = require('./runtime');
+    const client = session.client || new (require('../../core/client').NfClient)({ baseUrl: runtime.nfBaseUrl({ options: session.options }), sleep: async () => {} });
+    try {
+      return { ok: true, writes: 0, ...(await supervisor.releaseAll(client)) };
+    } catch (error) {
+      return { ok: false, code: 'release_failed', message: String(/** @type {any} */ (error).message || error), writes: 0 };
+    }
+  }
+  return { ok: false, code: 'unknown_op', writes: 0 };
+}
+
 /** Target, plan hash and sign-offs for the page. @param {any} session */
 function targetInfo(session) {
   const signoff = require('./signoff');
@@ -390,6 +415,7 @@ async function adminAction(session, action, args = {}) {
   if (action === 'signoff') return signoffAction(session, args);
   if (action === 'scope') return scopeAction(session, args);
   if (action === 'cosim_model') return cosimModelAction(session, args);
+  if (action === 'airside') return airsideAction(session, args);
   if (action === 'target') return targetInfo(session);
   if (action === 'status') return status(session);
   if (action === 'trigger') {

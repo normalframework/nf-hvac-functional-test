@@ -1,77 +1,113 @@
 # nf-hvac-functional-test
 
-A Normal Framework (NF) app that runs automated HVAC functional tests on air handling units (AHUs), with an optional VAV max-cooling-airflow step. It overrides equipment into defined test states, captures higher-rate data tagged with run and step IDs, and always releases every override it wrote.
+Normal Framework (NF) HVAC hooks in one repository: functional tests and supervisory optimization sequences for air
+handlers, VAV boxes and central plants. Everything is driven by the data model (NF Haystack tags mapped to Open-FDD
+roles), runs in simulation first, and labels every plotted value with where it came from.
 
-> Status: v0.1 is implemented. Dry-run is the default. See [docs/INSTALL.md](docs/INSTALL.md) and [docs/OPERATIONS.md](docs/OPERATIONS.md).
+> Status: the functional test app is implemented (dry-run by default); Guideline 36 trim and respond and the chiller
+> plant run on the simulator; boiler plant and optimal start are placeholders. Install: [docs/INSTALL.md](docs/INSTALL.md).
 
-## What it does
+![Chiller plant dashboards, one simulated season (simulator)](docs/screenshots/chiller_plant_season_simulator.gif)
 
-1. **AHU functional test.** Puts one AHU through a fixed sequence: baseline, full recirculation (OA damper and both coil valves closed), and optionally 100% outside air when economizer conditions are suitable. Holds each step for an adjustable time. A separate **waterside functional test** on the hot-water plant runs only after a completed airside run, as in test and balance: pump and DP verification, every reheat valve stroked to full flow, and boiler enable (see `docs/SIMULATOR.md`).
-2. **Optional VAV max-cooling-airflow step.** Keeps the AHU in a test state and drives VAV boxes to maximum cooling airflow for an adjustable time (default 30 min), using one of three strategies: toggle a single BAS point, write a per-box flush-mode point, or write each box's airflow setpoint to its cooling maximum. Boxes that cannot be driven are skipped and reported.
-3. **Data capture.** Samples the involved points at a higher rate during the test window into a dedicated NF layer, and writes a run manifest with step timestamps so SQL tools can label the data. Analysis is out of scope.
-4. **Safety.** Dry-run by default, writes at a configurable BACnet priority (default 8), NF command contexts with a short lease and keepalive, a persisted override ledger, interlocks, and release on end, abort, timeout and restart.
+*Simulator: demo building 2, chiller plant teaching model with illustrative EnergyPlus-form curves. Not a real site.*
 
-5. **Scheduled trigger.** An NF scheduled hook checks a stored monthly recurrence (first..fourth or last weekday of the month, optionally only in chosen months, at a site-local time) and skips occurrences in occupied hours or on holidays from an NF schedule (read only). It is off by default. Dry-run mode rehearses on schedule with no writes. Live runs need an explicit arm step in the page.
-6. **Operator page.** Tabs:
-   - **Simulator** (landing): one live BAS-style schematic of the building drawn entirely from the NF model (air handlers, floors, VAV boxes and plants are whatever the model holds): animated airflow and hot water, live values, zone colours, and the running test step highlighted on the equipment it touches. A source switch shows the simulator's equipment or the live site's, next to the app's test target and the sign-off gate.
-   - **Airside** (test 1 of 2): an animated schematic per air handler drawn from the model (OA and return dampers whose blades stroke to their position, filter, coils, a fan that spins with its speed, supply and return ducts, every VAV box with its damper and airflow bar) with particles moving at the measured airflow, coloured by air temperature; live checks for `ahu.recirc` and `vav.max_cool`; a **psychrometric chart and performance curves** panel (below); the supply fan curve with its live operating point; and the airside state machine. The 223P model check sits underneath, collapsed.
-   - **Waterside** (test 2 of 2, after the airside test): the hot-water plant the same way (boiler with its flame, pump impeller, supply and return mains, risers and floor headers, every reheat valve and coil with its stem stroking, bypass and DP sensor), particles at the measured water flow, live checks for `hw.pump_dp`, `hw.reheat_max` and `hw.boiler_enable`, the pump curve with its live operating point, and the waterside state machine. See `docs/OPERATING_POINT.md` and `docs/SIMULATOR.md`.
-   - **State machine**: an Airside | Waterside switch; each sequence (`ahu.recirc`, `vav.max_cool`, `hw.*`) as a state diagram with the live state highlighted, what the step writes and the evidence checks, a read-only viewer of the deployed hook source behind each state, and the run details (countdowns, step timeline, active NF commands).
-   - **Schedule** and **Run history**.
+## Repository map
 
-   Open it with `?demo=1` to run it on fixture data with no station: the Simulator, Airside and Waterside windows then show the ACME building sim (1 air handler, 36 VAV boxes on 2 floors, 1 hot-water plant) from `static/demo-acme.json`. Add `&frame=N` to hold one frame.
+| Path | What it is |
+|---|---|
+| [apps/functional-test](apps/functional-test/) | AHU, VAV max-cooling and hot-water waterside functional tests: override, capture, always release. |
+| [apps/airside-g36](apps/airside-g36/) | Guideline 36 trim and respond: reference blocks and a simulator panel, cross-check for CDL-generated hooks. |
+| [apps/chiller-plant](apps/chiller-plant/) | Chiller plant dashboards (Hartman bands, part load, tower approach, low delta-T, plant reset, staging). |
+| [apps/boiler-plant](apps/boiler-plant/), [apps/optimal-start](apps/optimal-start/) | Placeholders. |
+| `hooks/` | The four NF hook entry points; `hooks/lib/core/` shared core (NF client, roles, units, writers and release, scope), `hooks/lib/apps/<app>/` app logic, `hooks/lib/sim/` simulator and co-sim adapter. |
+| `static/` | The operator page (ECharts, strict CSP). Browser copies of shared hook files are generated. |
+| `sim-device/` | BACnet/IP sim device, EnergyPlus co-sim client and bindings (`cosim-http/1.0`). |
+| `schema/`, `vendor/roles/` | Site config schema, co-sim binding schema, pinned Open-FDD roles. |
+| `tests/` | `node:test` suites, no network. |
 
-   **Many boxes stay readable.** With more than 8 boxes on an air handler or plant, each floor draws its zone groups (the `zoneGroup` attribute on each box, or "Boxes 1–6" chunks when the model has none) as one node with a box count, roll-up airflow (or valve position), how many boxes are cold/warm or under test, and a chip per box. Click a group to open its boxes, a floor name to open the whole floor, and a box for its detail card (zone temperature and setpoint, airflow against setpoint, damper, reheat, discharge air, max-cool strategy). On a phone the test-window schematics keep a readable size and scroll sideways.
+boiler-plant, chiller-plant and optimal-start were formerly separate repositories, now `apps/...` here. Details:
+[apps/README.md](apps/README.md).
 
-   ![ACME, 36 VAV boxes, airside (light)](docs/screenshots/acme_36_vav_airside_light.gif)
+## Two demo buildings
 
-   ![ACME, 36 VAV boxes, airside (dark)](docs/screenshots/acme_36_vav_airside_dark.gif)
+Open the page with no station: serve `static/` and open `index.html?demo=1`.
 
-   Waterside: [light](docs/screenshots/acme_36_vav_waterside_light.gif) · [dark](docs/screenshots/acme_36_vav_waterside_dark.gif). Captured from the page in `?demo=1` mode (simulated values, no station).
+| Demo | URL | Building |
+|---|---|---|
+| 1. ACME office | `?demo=1` | One rooftop unit, 36 VAV boxes with hot-water reheat on two floors, one hot-water plant (`static/demo-acme.json`). |
+| 2. Large office, chiller plant | `?demo=1&building=chiller-plant` | Six air handlers, three chillers, three tower cells, chilled and condenser water pumps (`static/demo-chiller-plant.json`). |
 
-   **Psychrometric chart and airside performance curves** (Airside tab, read only). The chart plots the AHU loop, outdoor (O), mixed (M), off coil (C), supply (S) and room/return (R), on dry bulb against humidity ratio with the saturation curve, RH and enthalpy lines and a process-direction compass, and lists coil, condensate, room and SHR loads with their formulas. Properties come from PsychroLib 2.5.0 (ASHRAE Fundamentals chapter 1, vendored unmodified in `static/vendor/psychrolib/`); pressure comes from the site's `geoElevation` tag, or sea level, stated on the chart. Every point, axis value and load carries its source: measured NF point, derived (with the formula), EnergyPlus live, EnergyPlus gap fill, simulator, design, or missing. A state without a humidity is drawn as a dotted dry-bulb marker and the loop stays open; nothing is guessed.
+Both are SAMPLE layouts turned into NF model records at load time, so the page reads them exactly as it reads a site.
+Nothing in the code names a site, a point or a count.
 
-   Screenshots below are from the JS teaching plant in `?demo=1`, not a live EnergyPlus run. On that plant the live loop is open: the model has no outdoor, mixed or supply humidity, and return humidity is a fixed catalog value.
+## Data model first
 
-   ![Psychrometric chart, live from the model (JS teaching plant)](docs/screenshots/airside_psychrometric_teaching_plant.png)
+- **Selection by tags and refs.** Equipment, points and roles come from NF Haystack tags mapped to Open-FDD roles
+  (`vendor/roles/openfdd-roles.json`), and from refs (`airRef`, `chilledWaterPlantRef`, `chillerRef`). Equipment
+  without the ref is never adopted; missing roles are listed as gaps, not filled in.
+- **Per-equipment scope.** Every item has `optimization` and `functional_test` flags, default OFF, stored per site.
+  Hooks act only on enabled items whose parent is enabled; everything else stays on local control
+  ([docs/SCOPE.md](docs/SCOPE.md)).
+- **Source quality on every value.** `measured`, `derived`, `eplus_live`, `eplus_fill`, `sim`, `design`,
+  `illustrative` or `missing`, shown next to each chart.
+- **SI inside.** Hooks and checks compute in SI; the page's units switch changes display only.
 
-   An **Illustrative explainer** plays a worked humid-coastal loop (40 °C / 50 % outside, 24 °C / 50 % room, 5 m³/s, 20 % outdoor air), labelled not live. The same view in dark theme with IP units is [here](docs/screenshots/airside_psychrometric_explainer_dark_ip.png).
+## Simulation first, private field hooks
 
-   ![Psychrometric chart, illustrative explainer (not live)](docs/screenshots/airside_psychrometric_explainer.png)
+1. **Simulate.** Each hook runs against the JS teaching plant (fast, in CI) and the EnergyPlus co-simulation
+   (`cosim-http/1.0`, physics). The binding from plugin roles to co-sim roles is a configuration file
+   (`sim-device/bindings/`), so a new model or service is a new file. For an EnergyPlus run the page offers
+   **Download IDF** with the EnergyPlus version and SHA-256 of the model.
+2. **Generate.** Guideline 36 sequences come from the LBNL CDL, compiled to NF JavaScript. The layers stay separate:
+   generated sequence logic, the Haystack-role binding, and a per-site adapter (EnergyPlus in simulation, BACnet in
+   the field).
+3. **Field.** Moving a hook to real equipment is a separate, attended step: a person and a coding agent review the
+   bindings, clamps and timings on the site, run the launch checks and keep the tuned hook in their own private
+   repository. Field-tuned values are not merged back here as defaults.
 
-   The **Performance curves** view draws fan airflow vs power, speed and duct static, coil entering/leaving air and sensible load vs airflow, OA fraction vs OA damper, and VAV airflow vs damper and vs design maximum, each only from signals the model has. A curve whose input is missing or synthetic in the simulator is shown as unsupported with the missing inputs named. Design curves are dashed and carry their source (the checked-in `design-values.json` is a SAMPLE file).
+## Screenshots
 
-   ![Airside performance curves (JS teaching plant)](docs/screenshots/airside_curves_teaching_plant.png)
+All from the page in demo mode on the simulator, not a live site.
 
-   **Units and theme follow Open-FDD 5.0.22.** The page loads Open-FDD's `units.js`, `theme.js`, `base.css`, `theme-init.js` and the ECharts 5.5.1 ESM build unmodified (pinned in `tests/openfdd-sync.test.mjs`). Values are stored and checked in SI; the header units button switches display only (°C · SI default, °F · IP), and the hooks convert BACnet units with the same Open-FDD table (`vendor/open-fdd/units.js`). The light/dark button is Open-FDD's.
-7. **What can be tested, and a VAV max-cooling test.** Each VAV box gets an override strategy (writable airflow setpoint, boolean flush / max-flow, or enumerated box mode), or is reported with what is missing. The VAV max-cooling test commands every testable box to its cooling maximum, then flags deficiencies (starved box, damper open but low flow, duct static not maintained, fan at 100%). A prominent **Functional test ACTIVE** banner with per-system and site-wide Abort-and-release is shown while a run is in progress.
-8. **Optional bench simulator.** A `sim` hook can create new local BACnet objects on a bench station so the graphic has fake AHU / VAV / reheat data to display. It is off by default and stays a no-op until `enableSimulator` is true and `simulatorConfirm` is the phrase `CREATE_LOCAL_SIM`. See [docs/SIMULATOR.md](docs/SIMULATOR.md).
+**Guideline 36 trim and respond** (demo 1): zone requests from the 36 in-scope boxes, duct static and supply air
+temperature setpoints, top request contributors.
 
-### Model source and Open-FDD
+![Trim and respond, one simulated day (simulator)](docs/screenshots/g36_trim_respond_day_simulator.gif)
 
-NF's Haystack tags are the source of truth: the graphic's 223P model is derived from them on every build (tags → Open-FDD role per the roles file's binding rules → the 223P pattern of that role), never hand-edited or stored. When the Open-FDD app is installed on the same NF, the page reads Open-FDD's own graph through its read-only `rdf` hook instead of building a second one; when Open-FDD is absent, erroring or slow (5 s timeout, re-checked every 5 minutes while the tab is open) it builds the same Turtle from NF's point records with a vendored, unmodified copy of Open-FDD's `model.js`, so both paths give the same snapshot and the model is rebuilt only when tags change. One graph build is cached in the browser, no RDF validation runs at runtime (that stays in CI, as in Open-FDD), and nothing here writes to Open-FDD's data.
+Still: [light](docs/screenshots/g36_trim_respond_light.png) · [dark](docs/screenshots/g36_trim_respond_dark.png).
 
-Each plugin works alone or together: neither needs the other, and installing, removing or upgrading Open-FDD needs no reconfiguration here.
+**Chiller plant dashboards** (demo 2), full page: [light](docs/screenshots/chiller_plant_dashboards_light.png) ·
+[dark](docs/screenshots/chiller_plant_dashboards_dark.png).
 
-Point roles use ASHRAE 223P-derived snake_case names (same convention as Open-FDD). The test plan is built from the equipment model. Haystack tags are the model path. The hooks still refuse Turtle input (D19); Oxigraph 0.5.13 is vendored for the page's graphic only, and nothing runs OntoEnv or Shifty or fetches ontologies at runtime. A point is writable only when the model marks it writable. No site, equipment or point names are hard-coded.
+![Chiller plant dashboards (simulator)](docs/screenshots/chiller_plant_dashboards_light.png)
 
+**Equipment scope** (demo 2): per-item optimization and functional-test flags with parent gating.
 
-## VAV override strategies
+![Equipment scope tab (simulator)](docs/screenshots/scope_chiller_plant_light.png)
 
-Sites can mix boxes whose airflow setpoints are BACnet-writable with boxes that only expose a boolean flush / max-flow point, or a multistate / enumerated box-mode point. The plugin does not hard-code one write method.
+**Airside schematic and psychrometric chart** (demo 1, JS teaching plant).
 
-Each VAV is assigned a small strategy module from the bound data model, or from an optional per-box `vav_override` object in the site config:
+![ACME, 36 VAV boxes, airside (simulator)](docs/screenshots/acme_36_vav_airside_light.gif)
 
-| Strategy id | What it writes | Typical when |
-| --- | --- | --- |
-| `write_airflow_setpoint` | The box's `discharge_air_volume_flow_rate_setpoint` to its cooling maximum, then release | The setpoint is writable |
-| `toggle_boolean` | A boolean point (default `purge_operating_mode_command`) to a configured on/off value | The box has a flush or max-flow flag, not a writable airflow setpoint |
-| `set_multistate` | An enumerated / numeric mode point to a configured value, then a release value | The box exposes a mode enum |
-| `unsupported` | Nothing | No usable write path; the box is listed as not testable with the missing points |
+![Psychrometric chart (JS teaching plant)](docs/screenshots/airside_psychrometric_teaching_plant.png)
 
-Legacy plan names `airflow_setpoint`, `flush_point` and `bas_toggle` still resolve (`bas_toggle` is the older shared AHU-level write, not a per-box write). Auto-detect prefers a writable airflow setpoint, then a per-box boolean, then a mode enum. An explicit `vav_override` always wins. Abort and guaranteed release undo whatever that strategy commanded.
+More: [waterside](docs/screenshots/acme_36_vav_waterside_light.gif),
+[psychrometric explainer](docs/screenshots/airside_psychrometric_explainer.png),
+[airside curves](docs/screenshots/airside_curves_teaching_plant.png). The functional test app is described in
+[apps/functional-test](apps/functional-test/).
 
-A vendor-neutral example (vendor A = writable setpoint, vendor B = boolean flush, a third box = enumerated mode) is in `docs/mixed-vendor-vav-overrides.json`.
+## Built on
+
+- [normalframework/obc](https://github.com/normalframework/obc), Stephen Dawson-Haggerty's OpenBuildingControls
+  compiler from CDL to NF JavaScript, is used under the hood for CDL-generated Guideline 36 hooks.
+- [normalframework/gl36-demo](https://github.com/normalframework/gl36-demo) is the reference for running Guideline 36
+  on NF.
+- Ben's earlier Java trim and respond blocks (written for another BAS platform) were derived from the gl36-demo
+  JavaScript, so the reference trim and respond here is a cross-check of the same lineage, not an independent design.
+- [LBNL OpenBuildingControls](https://obc.lbl.gov) and the Guideline 36 package of the
+  [Modelica Buildings Library](https://simulationresearch.lbl.gov/modelica/) (`Buildings.Controls.OBC.ASHRAE.G36`).
+- [EnergyPlus](https://energyplus.net) for the co-simulation, [Open-FDD](https://github.com/bbartling/open-fdd) for
+  roles, units and theme, [Apache ECharts](https://echarts.apache.org) for charts.
 
 ## Development
 
@@ -91,7 +127,7 @@ npm run build:roles    # regenerate static/roles-223p.js from vendor/roles/openf
 
 To view the page without a station, serve `static/` with any static file server and open `index.html?demo=1`.
 
-The simulator plant has two engines: the default JS teaching plant (`NFFT_SIM_ENGINE=js`, labelled "not EnergyPlus") and a live 1-minute EnergyPlus co-simulation (`NFFT_SIM_ENGINE=cosim`, `sim-device/eplus/`). The page names the engine that is running. Coding agents start with [AGENTS.md](AGENTS.md).
+The simulator plant has two engines: the default JS teaching plant (labelled "not EnergyPlus") and a live 1-minute EnergyPlus co-simulation (`sim-device/eplus/`, engine setting in [docs/SIMULATOR.md](docs/SIMULATOR.md)). The page names the engine that is running. Coding agents start with [AGENTS.md](AGENTS.md).
 
 `dry_run` defaults to true. A live write also needs `confirm_live` on the start request. BACnet priority defaults to 8 and must be an integer from 3 to 16. Priorities 1 and 2 are rejected.
 
@@ -99,6 +135,9 @@ Site policy is validated against `schema/site-config.schema.json`. See `examples
 
 ## Documents
 
+- [apps/README.md](apps/README.md): the apps, where their code lives, safety classes.
+- [docs/SCOPE.md](docs/SCOPE.md): per-equipment optimization and functional-test scope.
+- [docs/COSIM_CONTRACT.md](docs/COSIM_CONTRACT.md): co-sim contract, bindings and the Download IDF route.
 - [AGENTS.md](AGENTS.md): context and rules for coding agents, including the EnergyPlus co-simulation.
 - [docs/SIMULATOR.md](docs/SIMULATOR.md): bench simulator, BACnet sim device, EnergyPlus co-simulation.
 - [sim-device/eplus/README.md](sim-device/eplus/README.md) and [examples/energyplus-cosim.md](examples/energyplus-cosim.md): build, serve and call an EnergyPlus model.

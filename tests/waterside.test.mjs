@@ -8,14 +8,14 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const sim = require('../hooks/lib/sim/sim.js');
 const simConfig = require('../hooks/lib/sim/sim_site_config.js');
-const E = require('../hooks/lib/hvac/checks/evidence.js');
-const { validateSiteConfig } = require('../hooks/lib/nf/config');
-const { modelFromBindings } = require('../hooks/lib/nf/runtime.js');
-const { buildPlan } = require('../hooks/lib/hvac/airside/plan_airside.js');
-const { runnableSteps } = require('../hooks/lib/hvac/sequence/runner.js');
-const { evaluateInterlocks } = require('../hooks/lib/hvac/sequence/interlocks.js');
-const { adminAction, createSession } = require('../hooks/lib/nf/admin');
-const { waterGaps } = require('../hooks/lib/hvac/waterside/water_roles.js');
+const E = require('../hooks/lib/core/evidence.js');
+const { validateSiteConfig } = require('../hooks/lib/core/config');
+const { modelFromBindings } = require('../hooks/lib/apps/functional-test/runtime.js');
+const { buildPlan } = require('../hooks/lib/apps/functional-test/airside/plan_airside.js');
+const { runnableSteps } = require('../hooks/lib/core/sequence/runner.js');
+const { evaluateInterlocks } = require('../hooks/lib/core/sequence/interlocks.js');
+const { adminAction, createSession } = require('../hooks/lib/apps/functional-test/admin');
+const { waterGaps } = require('../hooks/lib/core/model/water_roles.js');
 
 const cat = sim.catalog(undefined, { layout: 'office' });
 const fakeListing = () => ({ objects: cat.points.map((p, i) => ({ uuid: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, props: [{ property: 'PROP_OBJECT_NAME', value: { characterString: p.name } }] })) });
@@ -130,7 +130,7 @@ test('abort from the admin hook reaches a run held by the tick hook through the 
   const fs2 = await import('node:fs');
   const os = await import('node:os');
   const path2 = await import('node:path');
-  const { createSession: mk, adminAction: act, tick: tk } = require('../hooks/lib/nf/admin');
+  const { createSession: mk, adminAction: act, tick: tk } = require('../hooks/lib/apps/functional-test/admin');
   const root = fs2.mkdtempSync(path2.join(os.tmpdir(), 'nfft-abort-'));
   const runner = () => ({
     state: { phase: 'IDLE', stepIndex: -1, runId: '', needsAttention: false },

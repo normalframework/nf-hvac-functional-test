@@ -1,8 +1,8 @@
 'use strict';
 
 const path = require('node:path');
-const { readJson, writeJsonAtomic } = require('./persist');
-const Trigger = require('../../../static/trigger.js');
+const { readJson, writeJsonAtomic } = require('../../core/persist');
+const Trigger = require('../../../../static/trigger.js');
 
 /**
  * @param {string} root

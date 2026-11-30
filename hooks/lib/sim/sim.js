@@ -15,7 +15,7 @@ const path = require('node:path');
 const opoint = require('./sim_opoint.js');
 const office = require('./sim_office.js');
 const eplus = require('./sim_eplus.js');
-const openfddRoles = require('../nf/openfdd_roles.js');
+const openfddRoles = require('../core/openfdd_roles.js');
 const simSiteConfig = require('./sim_site_config.js');
 
 const CONFIRM_PHRASE = 'CREATE_LOCAL_SIM';

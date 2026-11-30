@@ -3,8 +3,8 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { ulid, isUlid } = require('../hooks/lib/nf/ulid');
-const { adminAction, createSession } = require('../hooks/lib/nf/admin');
+const { ulid, isUlid } = require('../hooks/lib/core/ulid');
+const { adminAction, createSession } = require('../hooks/lib/apps/functional-test/admin');
 
 test('generated run ids are ULIDs and sort by time', async () => {
   const early = ulid(Date.parse('2026-01-01T00:00:00Z'));

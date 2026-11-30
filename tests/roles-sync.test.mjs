@@ -7,7 +7,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { haystackProjection } = require('../hooks/lib/nf/model/vocabulary');
+const { haystackProjection } = require('../hooks/lib/core/model/vocabulary');
 const {
   assertDocMatchesPin,
   assertPinReady,
@@ -16,7 +16,7 @@ const {
   readOpenfddPin,
   roleNames,
   upstreamUrls,
-} = require('../hooks/lib/nf/roles_sync');
+} = require('../hooks/lib/core/roles_sync');
 
 const code = (name) => (error) => /** @type {any} */ (error).code === name;
 

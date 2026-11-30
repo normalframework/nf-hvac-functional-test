@@ -6,19 +6,19 @@ import fs from 'node:fs';
 const require = createRequire(import.meta.url);
 const { plan, COPIES } = require('../scripts/sync-browser-copies.js');
 
-test('browser copies: the page copy of each shared HVAC file is the hvac/ source plus its generated header', () => {
+test('browser copies: the page copy of each shared file is the hooks/lib source plus its generated header', () => {
   for (const item of plan()) assert.equal(item.current, item.text, `${item.copy} is stale: run npm run sync:browser`);
-  assert.deepEqual(COPIES.map(([s]) => s), ['hooks/lib/hvac/checks/evidence.js', 'hooks/lib/hvac/vav/strategies.js']);
+  assert.deepEqual(COPIES.map(([s]) => s), ['hooks/lib/core/evidence.js', 'hooks/lib/apps/functional-test/vav/strategies.js']);
 });
 
-test('browser copies: the page loads them, and the HVAC code itself lives only under hooks/lib/hvac', () => {
+test('browser copies: the page loads them, and the shared code itself lives only under hooks/lib', () => {
   const html = fs.readFileSync('static/index.html', 'utf8');
   for (const [, copy] of COPIES) assert.ok(html.includes(`src="${copy.replace('static/', '')}"`), `${copy} is a page script`);
-  for (const [, copy] of COPIES) assert.match(fs.readFileSync(copy, 'utf8'), /^\/\/ GENERATED browser copy of hooks\/lib\/hvac\//);
+  for (const [, copy] of COPIES) assert.match(fs.readFileSync(copy, 'utf8'), /^\/\/ GENERATED browser copy of hooks\/lib\/(core|apps)\//);
 });
 
 test('regroup: hooks/ holds only the four registered entry files and lib folders name their job', () => {
   assert.deepEqual(fs.readdirSync('hooks').filter((f) => f.endsWith('.js')).sort(), ['admin.js', 'sim.js', 'tick.js', 'trigger.js']);
-  assert.deepEqual(fs.readdirSync('hooks/lib').sort(), ['hvac', 'nf', 'sim']);
-  assert.deepEqual(fs.readdirSync('hooks/lib/hvac').sort(), ['airside', 'checks', 'sequence', 'vav', 'waterside']);
+  assert.deepEqual(fs.readdirSync('hooks/lib').sort(), ['apps', 'core', 'sim']);
+  assert.deepEqual(fs.readdirSync('hooks/lib/apps/functional-test').sort(), ['admin.js', 'airside', 'runtime.js', 'signoff.js', 'status_page.js', 'trigger_run.js', 'trigger_store.js', 'vav', 'waterside']);
 });

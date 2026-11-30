@@ -9,14 +9,14 @@ const path = require('node:path');
 const { createFake } = require('./fixtures/fake/server');
 const { DeviceObject } = require('./fixtures/fake/device');
 const { VirtualClock } = require('./fixtures/fake/clock');
-const { NfClient } = require('../hooks/lib/nf/client');
-const { Ledger } = require('../hooks/lib/nf/ledger');
-const { loadHaystackModel } = require('../hooks/lib/nf/model');
-const { buildPlan } = require('../hooks/lib/hvac/airside/plan_airside');
-const { applyDefaults } = require('../hooks/lib/nf/config/defaults');
-const { Runner, runnableSteps } = require('../hooks/lib/hvac/sequence/runner');
-const { next } = require('../hooks/lib/hvac/sequence/machine');
-const { shadowUuid } = require('../hooks/lib/nf/sampler');
+const { NfClient } = require('../hooks/lib/core/client');
+const { Ledger } = require('../hooks/lib/core/ledger');
+const { loadHaystackModel } = require('../hooks/lib/core/model');
+const { buildPlan } = require('../hooks/lib/apps/functional-test/airside/plan_airside');
+const { applyDefaults } = require('../hooks/lib/core/config/defaults');
+const { Runner, runnableSteps } = require('../hooks/lib/core/sequence/runner');
+const { next } = require('../hooks/lib/core/sequence/machine');
+const { shadowUuid } = require('../hooks/lib/core/sampler');
 
 const LAYER = 'hpl:bacnet:1';
 

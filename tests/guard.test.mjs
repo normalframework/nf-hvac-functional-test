@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { guardWrite } = require('../hooks/lib/nf/writers/guard');
+const { guardWrite } = require('../hooks/lib/core/writers/guard');
 
 test('guardWrite rejects a non-finite value, a clamp miss, and a missing priority array', () => {
   const valve = { role: 'cooling_valve_position_command', writable: true };

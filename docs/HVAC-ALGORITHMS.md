@@ -1,18 +1,18 @@
 # Where the HVAC test algorithms are
 
 For HVAC engineers reading this app in the Normal Framework console (Applications, any hook, the file list next to `tick.js`).
-The console lists every file in the app. The HVAC test logic is grouped under **`hooks/lib/hvac/`**; everything else is NF glue, the simulator or the page.
+The console lists every file in the app. The HVAC test logic is grouped under **`hooks/lib/apps/functional-test/`**; everything else is NF glue, the simulator or the page.
 Moving files did not change any behavior: the same functions run in the same order.
 
 ```
 hooks/                      the four registered hooks (admin, sim, tick, trigger.js): a few lines each, then call into lib/
-hooks/lib/hvac/             <- the HVAC test algorithms: start here
+hooks/lib/apps/functional-test/             <- the HVAC test algorithms: start here
   airside/                  plan_airside.js
   vav/                      execute.js, airflow_setpoint.js, bas_toggle.js, flush_point.js, strategies.js
   waterside/                plan_water.js, water_roles.js
   checks/                   evidence.js
   sequence/                 machine.js, runner.js, interlocks.js, capability.js
-hooks/lib/nf/               Normal Framework glue: admin, runtime, persist, ledger, writers/, config/, model/, roles, signoff, trigger_run, sampler, nf client
+hooks/lib/core/               Normal Framework glue: admin, runtime, persist, ledger, writers/, config/, model/, roles, signoff, trigger_run, sampler, nf client
 hooks/lib/sim/              the simulator (test data only, never writes to real equipment)
 static/                     the page (browser only), plus the schedule rule files the trigger hook also reads
 ```
@@ -21,20 +21,20 @@ static/                     the page (browser only), plus the schedule rule file
 
 | What | File | What is in it |
 | --- | --- | --- |
-| Airside plan: what each AHU step writes and which VAV boxes take part | [hooks/lib/hvac/airside/plan_airside.js](../hooks/lib/hvac/airside/plan_airside.js) | `ahu.baseline`, `ahu.recirc` (OA damper and coil valves closed), `ahu.economizer`, `vav.max_cool`, `recovery`; which points are written, which readings are needed, which steps are skipped and why |
-| Waterside plan | [hooks/lib/hvac/waterside/plan_water.js](../hooks/lib/hvac/waterside/plan_water.js), [water_roles.js](../hooks/lib/hvac/waterside/water_roles.js) | `hw.pump_dp`, `hw.reheat_max`, `hw.boiler_enable`; pump writes, per-box reheat valve strategy, the plant roles |
-| VAV max-cool writes | [hooks/lib/hvac/vav/execute.js](../hooks/lib/hvac/vav/execute.js), `airflow_setpoint.js`, `bas_toggle.js`, `flush_point.js` | One VAV box driven to max cooling airflow, readback and responder count |
-| VAV override strategies (per vendor) | [hooks/lib/hvac/vav/strategies.js](../hooks/lib/hvac/vav/strategies.js) | `write_airflow_setpoint`, `toggle_boolean`, `set_multistate`, `unsupported` |
-| Pass/fail rules, airside | [hooks/lib/hvac/checks/evidence.js](../hooks/lib/hvac/checks/evidence.js) `recircChecks`, `maxCoolChecks` | MAT vs RAT, DAT vs MAT, static vs setpoint, total flow vs fan curve |
-| Pass/fail rules, waterside | [hooks/lib/hvac/checks/evidence.js](../hooks/lib/hvac/checks/evidence.js) `waterChecks` | DP vs setpoint, pump speed headroom, flow vs design, delta T, boiler enable |
-| Step sequencing and timing | [hooks/lib/hvac/sequence/machine.js](../hooks/lib/hvac/sequence/machine.js), [runner.js](../hooks/lib/hvac/sequence/runner.js) | State machine (PRECHECK, STEP settle then hold, RELEASING, RECOVERY), writes, verify, release |
-| Safety interlocks | [hooks/lib/hvac/sequence/interlocks.js](../hooks/lib/hvac/sequence/interlocks.js), [capability.js](../hooks/lib/hvac/sequence/capability.js) | Trip limits, priority-array checks, economizer eligibility |
-| Limits and defaults (holds, setpoints, SI units) | [hooks/lib/nf/config/defaults.js](../hooks/lib/nf/config/defaults.js), `semantic.js` | Step list, hold and settle times, trip limits (validated config, so it sits with the NF glue) |
-| Which test runs when | [hooks/lib/nf/trigger_run.js](../hooks/lib/nf/trigger_run.js), [static/trigger.js](../static/trigger.js), `rrule.js`, `timetable.js` | Monthly schedule rule and windows (the rule files stay in `static/` because the page edits the same rule) |
+| Airside plan: what each AHU step writes and which VAV boxes take part | [hooks/lib/apps/functional-test/airside/plan_airside.js](../hooks/lib/apps/functional-test/airside/plan_airside.js) | `ahu.baseline`, `ahu.recirc` (OA damper and coil valves closed), `ahu.economizer`, `vav.max_cool`, `recovery`; which points are written, which readings are needed, which steps are skipped and why |
+| Waterside plan | [hooks/lib/apps/functional-test/waterside/plan_water.js](../hooks/lib/apps/functional-test/waterside/plan_water.js), [water_roles.js](../hooks/lib/core/model/water_roles.js) | `hw.pump_dp`, `hw.reheat_max`, `hw.boiler_enable`; pump writes, per-box reheat valve strategy, the plant roles |
+| VAV max-cool writes | [hooks/lib/apps/functional-test/vav/execute.js](../hooks/lib/apps/functional-test/vav/execute.js), `airflow_setpoint.js`, `bas_toggle.js`, `flush_point.js` | One VAV box driven to max cooling airflow, readback and responder count |
+| VAV override strategies (per vendor) | [hooks/lib/apps/functional-test/vav/strategies.js](../hooks/lib/apps/functional-test/vav/strategies.js) | `write_airflow_setpoint`, `toggle_boolean`, `set_multistate`, `unsupported` |
+| Pass/fail rules, airside | [hooks/lib/core/evidence.js](../hooks/lib/core/evidence.js) `recircChecks`, `maxCoolChecks` | MAT vs RAT, DAT vs MAT, static vs setpoint, total flow vs fan curve |
+| Pass/fail rules, waterside | [hooks/lib/core/evidence.js](../hooks/lib/core/evidence.js) `waterChecks` | DP vs setpoint, pump speed headroom, flow vs design, delta T, boiler enable |
+| Step sequencing and timing | [hooks/lib/core/sequence/machine.js](../hooks/lib/core/sequence/machine.js), [runner.js](../hooks/lib/core/sequence/runner.js) | State machine (PRECHECK, STEP settle then hold, RELEASING, RECOVERY), writes, verify, release |
+| Safety interlocks | [hooks/lib/core/sequence/interlocks.js](../hooks/lib/core/sequence/interlocks.js), [capability.js](../hooks/lib/core/sequence/capability.js) | Trip limits, priority-array checks, economizer eligibility |
+| Limits and defaults (holds, setpoints, SI units) | [hooks/lib/core/config/defaults.js](../hooks/lib/core/config/defaults.js), `semantic.js` | Step list, hold and settle times, trip limits (validated config, so it sits with the NF glue) |
+| Which test runs when | [hooks/lib/apps/functional-test/trigger_run.js](../hooks/lib/apps/functional-test/trigger_run.js), [static/trigger.js](../static/trigger.js), `rrule.js`, `timetable.js` | Monthly schedule rule and windows (the rule files stay in `static/` because the page edits the same rule) |
 
 ## NF glue (not HVAC logic)
 
-`hooks/lib/nf/`: `admin.js` (session, start and abort gates), `runtime.js`, `persist.js`, `ledger.js`, `run_seq.js`, `manifest.js`, `signoff.js`, `status_page.js`, `sampler.js`, `trigger_store.js`, `ulid.js`, `units.js`, `roles.js`, `roles_sync.js`, `openfdd_roles.js`, `client.js` and `duration.js` (NF API), and the folders `writers/` (override writes and release), `config/` (site config validation) and `model/` (Haystack and 223P binding).
+`hooks/lib/core/`: `admin.js` (session, start and abort gates), `runtime.js`, `persist.js`, `ledger.js`, `run_seq.js`, `manifest.js`, `signoff.js`, `status_page.js`, `sampler.js`, `trigger_store.js`, `ulid.js`, `units.js`, `roles.js`, `roles_sync.js`, `openfdd_roles.js`, `client.js` and `duration.js` (NF API), and the folders `writers/` (override writes and release), `config/` (site config validation) and `model/` (Haystack and 223P binding).
 
 ## Simulator (test data, never writes to real equipment)
 
@@ -46,7 +46,7 @@ Everything under `static/`: `index.html`, `app.js`, `*-view.js`, `app.css`, `bas
 
 ## Two generated files in `static/`
 
-The page can only load scripts from `static/`; the NF static server does not serve `hooks/`. The pass/fail rules and the VAV strategies are needed by both the hooks and the page, so the source is under `hooks/lib/hvac/` and `static/evidence.js` and `static/ftest-strategies.js` are generated copies (source plus a one-line "generated" header). After editing either source run `npm run sync:browser`; a test fails if a copy is stale. Do not edit the copies.
+The page can only load scripts from `static/`; the NF static server does not serve `hooks/`. The pass/fail rules and the VAV strategies are needed by both the hooks and the page, so the source is under `hooks/lib/apps/functional-test/` and `static/evidence.js` and `static/ftest-strategies.js` are generated copies (source plus a one-line "generated" header). After editing either source run `npm run sync:browser`; a test fails if a copy is stale. Do not edit the copies.
 
 ## Not code
 

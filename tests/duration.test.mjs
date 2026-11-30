@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { formatDuration, parseDurationMs } = require('../hooks/lib/nf/duration');
+const { formatDuration, parseDurationMs } = require('../hooks/lib/core/duration');
 
 test('duration strings cover seconds, minutes, hours, and rejection', () => {
   assert.equal(formatDuration(300), '300s');

@@ -1,7 +1,7 @@
 'use strict';
 
-const { tick, bindRelease, createSession } = require('./lib/nf/admin');
-const { ensureRuntime } = require('./lib/nf/runtime');
+const { tick, bindRelease, createSession } = require('./lib/apps/functional-test/admin');
+const { ensureRuntime } = require('./lib/apps/functional-test/runtime');
 
 /** @type {any} */
 let session = createSession();

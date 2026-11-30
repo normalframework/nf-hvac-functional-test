@@ -7,9 +7,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const { createFake } = require('./fixtures/fake/server');
-const { NfClient } = require('../hooks/lib/nf/client');
-const { adminAction, createSession, tick, bindRelease } = require('../hooks/lib/nf/admin');
-const { readStatus, abortRequest, readAbort } = require('../hooks/lib/nf/status_page');
+const { NfClient } = require('../hooks/lib/core/client');
+const { adminAction, createSession, tick, bindRelease } = require('../hooks/lib/apps/functional-test/admin');
+const { readStatus, abortRequest, readAbort } = require('../hooks/lib/apps/functional-test/status_page');
 const onTick = require('../hooks/tick');
 const onRequest = require('../hooks/admin');
 

@@ -4,7 +4,7 @@ const require = createRequire(import.meta.url);
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { validateHook } = require('../hooks/lib/nf/hooks/schema');
+const { validateHook } = require('../hooks/lib/core/hooks/schema');
 
 test('hook definitions match the scheduled and on-request shapes', () => {
   const tick = JSON.parse(fs.readFileSync('hooks-update/tick.json', 'utf8'));

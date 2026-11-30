@@ -3,7 +3,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { waterRoleDefs, waterMapEntries } = require('../../hvac/waterside/water_roles');
+const { waterRoleDefs, waterMapEntries } = require('./water_roles');
 
 const FILE = path.join(__dirname, '..', '..', '..', '..', 'vendor', 'roles', 'openfdd-roles.json');
 const PIN_FILE = path.join(__dirname, '..', '..', '..', '..', 'schema', 'openfdd-roles.pin.json');

@@ -17,8 +17,8 @@ const {
   matchRoleIri,
   checkVendoredRoleFile,
   readPin,
-} = require('../hooks/lib/nf/model');
-const { parseTtl } = require('../hooks/lib/nf/model/rdf');
+} = require('../hooks/lib/core/model');
+const { parseTtl } = require('../hooks/lib/core/model/rdf');
 
 const ROOT = path.join(__dirname, '..');
 const FIXTURES = path.join(__dirname, 'fixtures', 'rdf');

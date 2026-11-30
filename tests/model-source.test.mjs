@@ -18,8 +18,8 @@ const D = require('../static/tags-223p.js');
 const M = require('../static/model-source.js');
 const T = require('../static/graphic.js');
 const paging = require('../static/vendor/open-fdd/paging.js');
-const { loadHaystackModel } = require('../hooks/lib/nf/model/haystack');
-const { haystackProjection } = require('../hooks/lib/nf/model/vocabulary');
+const { loadHaystackModel } = require('../hooks/lib/core/model/haystack');
+const { haystackProjection } = require('../hooks/lib/core/model/vocabulary');
 
 const ROOT = path.join(__dirname, '..');
 const RECORDS = JSON.parse(fs.readFileSync(path.join(ROOT, 'static', 'demo-nf-records.json'), 'utf8'));

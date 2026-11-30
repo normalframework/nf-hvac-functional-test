@@ -5,7 +5,7 @@ const { DeviceObject } = require('./device');
 const { seedAhu } = require('./ahu');
 const { seedVav } = require('./vav');
 const { VirtualClock } = require('./clock');
-const { parseDurationMs } = require('../../../hooks/lib/nf/duration');
+const { parseDurationMs } = require('../../../hooks/lib/core/duration');
 const fs = require('node:fs');
 const path = require('node:path');
 

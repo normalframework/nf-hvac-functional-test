@@ -12,7 +12,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createFake, MOCK_ONLY_ROUTES, REMOVED_ROUTES } = require('./fixtures/fake/server');
 const { VirtualClock } = require('./fixtures/fake/clock');
-const { NfClient, NfError, errorText } = require('../hooks/lib/nf/client');
+const { NfClient, NfError, errorText } = require('../hooks/lib/core/client');
 const { shapeProblems } = require('./fixtures/nf-shape');
 
 const FIX = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'nf-real');
@@ -353,7 +353,7 @@ test('real NF has a bacnet/writeproperty route; it is recorded as existing and d
 
 // ---- Priority arrays and command writes, recorded from a real NF reading a bench BACnet controller ----
 
-const { unwrapSlot, slotMatches, parsePriorityArray } = require('../hooks/lib/nf/writers/verify');
+const { unwrapSlot, slotMatches, parsePriorityArray } = require('../hooks/lib/core/writers/verify');
 const { DeviceObject } = require('./fixtures/fake/device');
 
 const BACNET_POINT = {

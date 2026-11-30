@@ -8,14 +8,14 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const sim = require('../hooks/lib/sim/sim.js');
 const office = require('../hooks/lib/sim/sim_office.js');
-const roles = require('../hooks/lib/nf/openfdd_roles.js');
+const roles = require('../hooks/lib/core/openfdd_roles.js');
 const simConfig = require('../hooks/lib/sim/sim_site_config.js');
-const signoff = require('../hooks/lib/nf/signoff.js');
-const E = require('../hooks/lib/hvac/checks/evidence.js');
-const { validateSiteConfig } = require('../hooks/lib/nf/config');
-const { modelFromBindings, parseSiteConfig } = require('../hooks/lib/nf/runtime.js');
-const { buildPlan } = require('../hooks/lib/hvac/airside/plan_airside.js');
-const { runnableSteps } = require('../hooks/lib/hvac/sequence/runner.js');
+const signoff = require('../hooks/lib/apps/functional-test/signoff.js');
+const E = require('../hooks/lib/core/evidence.js');
+const { validateSiteConfig } = require('../hooks/lib/core/config');
+const { modelFromBindings, parseSiteConfig } = require('../hooks/lib/apps/functional-test/runtime.js');
+const { buildPlan } = require('../hooks/lib/apps/functional-test/airside/plan_airside.js');
+const { runnableSteps } = require('../hooks/lib/core/sequence/runner.js');
 
 const cat = sim.catalog(undefined, { layout: 'office' });
 const fakeListing = () => ({ objects: cat.points.map((p, i) => ({ uuid: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, props: [{ property: 'PROP_OBJECT_NAME', value: { characterString: p.name } }] })) });
@@ -161,7 +161,7 @@ test('device backend tags the sim device points and binds the site config withou
 });
 
 test('priority array reads route to BACnet port 0 (NF first interface) and fail closed on a bad port', async () => {
-  const { NfClient } = require('../hooks/lib/nf/client.js');
+  const { NfClient } = require('../hooks/lib/core/client.js');
   const urls = [];
   const point = (portId) => ({ uuid: 'u1', hpldata: { deviceAddress: { mac: 'rBYAMrrA', ...(portId === undefined ? {} : { portId }) }, property: { objectId: { objectType: 'OBJECT_ANALOG_VALUE', instance: 100 } }, hasPriorityArray: true } });
   let current = point(0);

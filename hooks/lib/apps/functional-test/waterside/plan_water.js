@@ -8,8 +8,8 @@
  * Pure: internal model plus site policy, same plan shape as plan.js, so the same runner drives it. No per-site
  * branches. Roles come from model/water_roles.js; a box bound by a fallback tag set is reported as such.
  */
-const { applyDefaults, WATER_STEP_IDS } = require('../../nf/config/defaults');
-const { evaluateWrite } = require('../../nf/model/writable');
+const { applyDefaults, WATER_STEP_IDS } = require('../../../core/config/defaults');
+const { evaluateWrite } = require('../../../core/model/writable');
 
 const REQUIRED_PLANT_READS = ['supply_hot_water_temperature', 'return_hot_water_temperature', 'hot_water_differential_pressure'];
 const REHEAT = 'terminal_unit_heating_valve_position_command';

@@ -6,8 +6,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { allocateRunSeq } = require('../hooks/lib/nf/run_seq');
-const { createManifest, writeManifest } = require('../hooks/lib/nf/manifest');
+const { allocateRunSeq } = require('../hooks/lib/core/run_seq');
+const { createManifest, writeManifest } = require('../hooks/lib/core/manifest');
 
 test('run numbers increase and the manifest is on disk before the run ends', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'seq-'));

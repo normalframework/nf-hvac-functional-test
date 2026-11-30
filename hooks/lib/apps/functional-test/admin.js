@@ -2,11 +2,11 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { validateSiteConfig } = require('./config');
-const { readState, writeState } = require('./persist');
-const { ulid } = require('./ulid');
-const Rrule = require('../../../static/rrule.js');
-const Trigger = require('../../../static/trigger.js');
+const { validateSiteConfig } = require('../../core/config');
+const { readState, writeState } = require('../../core/persist');
+const { ulid } = require('../../core/ulid');
+const Rrule = require('../../../../static/rrule.js');
+const Trigger = require('../../../../static/trigger.js');
 const { readTrigger, writeTrigger } = require('./trigger_store');
 
 const ACTIVE = new Set(['PRECHECK', 'BASELINE', 'STEP', 'RECOVERY', 'RELEASING', 'NEEDS_ATTENTION']);
@@ -123,8 +123,8 @@ function triggerView(session, doc, note) {
  */
 function planPreview(session, args = {}) {
   const { parseSiteConfig, modelFromBindings } = require('./runtime');
-  const { buildPlan } = require('../hvac/airside/plan_airside');
-  const { runnableSteps } = require('../hvac/sequence/runner');
+  const { buildPlan } = require('./airside/plan_airside');
+  const { runnableSteps } = require('../../core/sequence/runner');
   let parsed;
   try {
     parsed = parseSiteConfig({ options: session.options || {} });
@@ -136,7 +136,7 @@ function planPreview(session, args = {}) {
   if (!validated.ok) return { ok: false, code: 'site_config', errors: validated.errors || [], writes: 0 };
   let config = validated.config;
   if (args && args.test === 'waterside') {
-    const { STEP_DEFAULTS, WATER_STEP_IDS } = require('./config/defaults');
+    const { STEP_DEFAULTS, WATER_STEP_IDS } = require('../../core/config/defaults');
     config = {
       ...config,
       plan: {
@@ -149,7 +149,7 @@ function planPreview(session, args = {}) {
     };
   }
   const plan = buildPlan(modelFromBindings(config), config);
-  const { getRole } = require('./roles');
+  const { getRole } = require('../../core/roles');
   /** @type {Record<string, string>} */
   const types = {};
   for (const item of config.equipment || []) types[item.id] = item.type;
@@ -202,7 +202,7 @@ function configInForce(session) {
  * @param {any} session @param {any} args
  */
 function airsideFirstGate(session, args) {
-  const { isWaterStep } = require('../hvac/waterside/plan_water');
+  const { isWaterStep } = require('./waterside/plan_water');
   if (!args.test_id || !isWaterStep(String(args.test_id))) return { ok: true };
   const config = configInForce(session);
   if (config && config.water_test && config.water_test.require_airside_first === false) return { ok: true };

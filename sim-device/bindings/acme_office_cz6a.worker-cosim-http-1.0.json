@@ -60,6 +60,15 @@
       "name": "supply_fan_command"
     },
     {
+      "role": "discharge_air_temperature_setpoint",
+      "equipment": "ahu",
+      "kind": "passthrough",
+      "status": "available",
+      "note": "EMS System Node Setpoint on the supply fan outlet node, the node the model's warmest-zone SAT reset manager controls (alfalfa-energyplus-worker PR #22). A written value replaces the manager's setpoint for that step, and the coil setpoints derived from it move with it. Null hands control back to the manager. Older workers bound a setpoint manager field that EnergyPlus does not expose, and dropped the write without saying so.",
+      "name": "supply_air_temp_setpoint",
+      "worker_unit": "C"
+    },
+    {
       "role": "discharge_air_volume_flow_rate_setpoint",
       "equipment": "vav",
       "kind": "max_forcing",

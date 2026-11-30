@@ -26,8 +26,9 @@ from bacpypes3.basetypes import EngineeringUnits
 HERE = os.path.dirname(os.path.abspath(__file__))
 STEP_S = float(os.environ.get("NFFT_SIM_STEP_S", "60"))
 ENGINE = os.environ.get("NFFT_SIM_ENGINE", "js")
-# The first co-sim step starts EnergyPlus (warmup plus the run up to the bundle's start time).
-STEP_TIMEOUT_S = float(os.environ.get("NFFT_SIM_STEP_TIMEOUT_S", "900" if ENGINE == "cosim" else "30"))
+# The first co-sim step starts EnergyPlus and steps it through warmup to the operational start (about 16 000 one-minute
+# steps on alfalfa-energyplus-worker, roughly 10 to 15 minutes), so it gets a long timeout.
+STEP_TIMEOUT_S = float(os.environ.get("NFFT_SIM_STEP_TIMEOUT_S", "1800" if ENGINE == "cosim" else "30"))
 
 UNITS = {
     "°C": EngineeringUnits.degreesCelsius,
@@ -113,7 +114,8 @@ async def main():
         try:
             values = {sid: read(o) for sid, (p, o) in objs.items()}
             cmd = [sid for sid, (p, o) in objs.items() if p["writable"] and commanded(o)]
-            nxt = node(["step"], {"values": values, "commanded": cmd})
+            # In a worker thread: the first co-sim step runs for minutes and BACnet must keep answering NF meanwhile.
+            nxt = await asyncio.to_thread(node, ["step"], {"values": values, "commanded": cmd})
             changed = 0
             for sid, (p, o) in objs.items():
                 if p["writable"] or sid not in nxt or nxt[sid] is None:

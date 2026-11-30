@@ -158,6 +158,22 @@
       "defaultValue": {
         "string": ""
       }
+    },
+    {
+      "name": "airsideEngine",
+      "description": "Engine for the airside hook's Guideline 36 static pressure and supply air temperature resets: js (default, the reference trim and respond port) or cdl (the obc-generated LBNL CDL sequences in generated/obc). The hook writes nothing until the per-site scope enables an air handler for optimization and the site config allow-lists its outputs.",
+      "optionType": "TYPE_STRING",
+      "choices": [
+        {
+          "string": "js"
+        },
+        {
+          "string": "cdl"
+        }
+      ],
+      "defaultValue": {
+        "string": "js"
+      }
     }
   ]
 }

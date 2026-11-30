@@ -84,8 +84,11 @@ const RTU = {
   'ra-rh': { role: 'return_air_humidity', dir: 'sensor', src: 'energyplus' },
   mat: { role: 'mixed_air_temperature', dir: 'sensor', src: 'energyplus' },
   dat: { role: 'discharge_air_temperature', dir: 'sensor', src: 'energyplus' },
-  'dat-sp': { role: 'discharge_air_temperature_setpoint_effective', dir: 'sensor', src: 'energyplus' },
+  // Commandable: a held value goes to the model's supply air temperature setpoint actuator (passthrough in the
+  // binding); released, the model's own setpoint manager runs and the present value stays where it was written.
+  'dat-sp': { role: 'discharge_air_temperature_setpoint', dir: 'actuator', src: 'command', actuated: true },
   dsp: { role: 'discharge_air_static_pressure', dir: 'sensor', src: 'synthetic' },
+  // Commandable but not in EnergyPlus: the synthetic static loop below holds whatever is written here.
   'dsp-sp': { role: 'discharge_air_static_pressure_setpoint', dir: 'sensor', src: 'setpoint' },
   'sf-speed': { role: 'supply_fan_speed_command', dir: 'actuator', src: 'command', actuated: false },
   'sf-cmd': { role: 'supply_fan_command', dir: 'actuator', src: 'command', actuated: true },

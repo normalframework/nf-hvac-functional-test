@@ -48,7 +48,7 @@
       },
       "eplus": {
         "bundles": ["acme_office_cz6a"],
-        "note": "Runs on the JS teaching plant today."
+        "note": "Closed loop on the co-sim through the airside hook (js or cdl engine); no zone requests yet, see docs/AIRSIDE-RESETS.md."
       }
     },
     {
@@ -263,7 +263,7 @@
       },
       "eplus": {
         "bundles": ["ashrae901_large_office_chw"],
-        "note": "Dashboards run on the JS teaching plant today."
+        "note": "Dashboards run on the JS teaching plant; the plant bundle takes CHW setpoint writes over the co-sim, no hook drives it yet."
       }
     },
     {

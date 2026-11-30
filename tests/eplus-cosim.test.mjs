@@ -137,6 +137,24 @@ test('bindings are validated configuration; the adapter declares every translati
   assert.ok(seen.invalid.includes('rtu-1|mixed_air_temperature') && seen.missing.includes('rtu-1|return_air_temperature'));
 });
 
+test('cosim-http/1.0 client: a new session is stepped through EnergyPlus warmup to the operational start, nothing held', async () => {
+  const f = await startFakeWorker({ warmupSteps: 5, operationalStart: '07-21T13:10' });
+  try {
+    const c = new CosimClient({ baseUrl: f.url, bindingFile: W1, pollMs: 0 });
+    await c.start();
+    assert.equal(c.last.simulation_time, '07-21T13:10');
+    assert.equal(c.last.steps, 10);
+    assert.ok(c.timings.some((t) => t.phase === 'fast_forward'));
+    const raw = new CosimClient({ baseUrl: f.url, bindingFile: W1, pollMs: 0, fastForward: false });
+    await raw.start();
+    assert.equal(raw.last.steps, null, 'fastForward false steps nothing');
+  } finally { await f.close(); }
+  const stuck = await startFakeWorker({ warmupSteps: 1000 });
+  try {
+    await assert.rejects(new CosimClient({ baseUrl: stuck.url, bindingFile: W1, pollMs: 0, maxFastForwardSteps: 20 }).start(), (e) => e.code === 'warmup_not_done');
+  } finally { await stuck.close(); }
+});
+
 test('cosim-http/1.0 client: 422 for an unknown role, refused release, stale step and warmup are errors, not passes', async () => {
   const f = await startFakeWorker({ warmupPolls: 3 });
   try {

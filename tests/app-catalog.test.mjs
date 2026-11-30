@@ -13,7 +13,7 @@ const catalog = require('../apps/catalog.json');
 const Scope = require('../hooks/lib/core/scope.js');
 const roles = new Set(require('../vendor/roles/openfdd-roles.json').roles.map((r) => r.role));
 
-const OBC = new Set(['translated', 'translated_dropped_loop', 'not_in_obc_cxf', 'not_in_buildings_master', 'unknown']);
+const OBC = new Set(['generated', 'translated', 'translated_dropped_loop', 'not_in_obc_cxf', 'not_in_buildings_master', 'unknown']);
 const STATUS = new Set(['implemented', 'reference', 'placeholder']);
 const BUNDLES = new Set(['acme_office_cz6a', 'ashrae901_large_office_chw']);
 const MARKERS = ['chilledWaterPlant', 'hotWaterPlant', 'plant', 'chiller', 'boiler', 'coolingTower', 'pump', 'ahu', 'heatPump',
@@ -58,6 +58,15 @@ test('CDL rows, roles and EnergyPlus bundles are known values', () => {
     }
     for (const r of a.roles.required) assert.ok(roles.has(r), `${a.id}: role ${r} is not in the vendored file`);
     for (const b of a.eplus.bundles) assert.ok(BUNDLES.has(b), `${a.id}: bundle ${b}`);
+  }
+});
+
+test('every class marked generated is a root of the vendored obc output', () => {
+  const manifest = require('../generated/obc/MANIFEST.json');
+  const roots = new Set(manifest.roots.map((/** @type {string} */ r) => r.replace(/\.js$/, '').split('/').join('.')));
+  assert.ok(catalog.references.obc_fix.includes(manifest.source.commit));
+  for (const a of catalog.apps) {
+    for (const c of a.cdl) if (c.obc === 'generated') assert.ok(roots.has(c.class), `${a.id}: ${c.class}`);
   }
 });
 

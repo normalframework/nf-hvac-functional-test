@@ -1,0 +1,51 @@
+{
+  "source": {
+    "repository": "https://github.com/bbartling/obc",
+    "commit": "f40116556dbd9f36c948537a843c39b0cf0bcf3c",
+    "command": "npx tsx src/index translate -i ./cxf -o out"
+  },
+  "roots": [
+    "Buildings/Controls/OBC/ASHRAE/G36/Generic/TrimAndRespond.js",
+    "Buildings/Controls/OBC/ASHRAE/G36/AHUs/MultiZone/VAV/SetPoints/SupplyTemperature.js",
+    "Buildings/Controls/OBC/ASHRAE/G36/AHUs/MultiZone/VAV/SetPoints/SupplyFan.js"
+  ],
+  "files": {
+    "Buildings/Controls/OBC/ASHRAE/G36/AHUs/MultiZone/VAV/SetPoints/SupplyFan.js": "ac7ca0d65de2b8a82a79b85d25fcd9062cb1565c3fe1f4a2bf43c4791c450a83",
+    "Buildings/Controls/OBC/ASHRAE/G36/AHUs/MultiZone/VAV/SetPoints/SupplyTemperature.js": "58f0a954b5d72a7fee3d6a88de214addf5fb6930f79a0eea08163dffa19c520b",
+    "Buildings/Controls/OBC/ASHRAE/G36/Generic/TrimAndRespond.js": "eb8074004c9758f9ab31979854bfa5471b234b4cfad054b6da6516fb07dd40dc",
+    "Buildings/Controls/OBC/CDL/Conversions/IntegerToReal.js": "494f4f154f338a172ef782dc1d1d17c13bafb6e9d23dbf0921693bd3e9ccf9d6",
+    "Buildings/Controls/OBC/CDL/Discrete/FirstOrderHold.js": "ee58e97b0037d9a70b68607630b502069b662b85be2f0a1427ac2a19b07ac5b1",
+    "Buildings/Controls/OBC/CDL/Discrete/Sampler.js": "e20eea7388adb52217fcb0892d0cd5aa6c71ef2fc550cbfde6f25258bfebd8b0",
+    "Buildings/Controls/OBC/CDL/Discrete/UnitDelay.js": "70d99ed626d7f652e1ab343894e4aa579c1a2002bca4519dd32ea0ffea188615",
+    "Buildings/Controls/OBC/CDL/Integers/Equal.js": "219340b87a3539a785c6453f27db2f37643bf1e717c9dcc84e216d78e90ac901",
+    "Buildings/Controls/OBC/CDL/Integers/GreaterThreshold.js": "0b853ef74e17b70e762fbcf485690682364babd797cd5cbbe9fd7393857b7bd4",
+    "Buildings/Controls/OBC/CDL/Integers/LessThreshold.js": "b448461594e4ca189f53f434472ccb6dbe62927f30fd8fd1ae9605dc8456af72",
+    "Buildings/Controls/OBC/CDL/Integers/Sources/Constant.js": "eb07b2c54321b57ecc6d864803c09a9c129d1e39538fad90601e28b2fe6f3f88",
+    "Buildings/Controls/OBC/CDL/Logical/And.js": "e337e57f68983554ea5f3804ebae96bcc23489b62f6e38c0ab0d145f3292a12a",
+    "Buildings/Controls/OBC/CDL/Logical/Not.js": "406e64e19dfb45810c4a39616501736848e6904069d08a4da65fe63f62d03264",
+    "Buildings/Controls/OBC/CDL/Logical/Or.js": "d2109ee5f3b9b278986723c80422c3218fedb6d3ab08d836d1ad6932907130b6",
+    "Buildings/Controls/OBC/CDL/Logical/Sources/Constant.js": "14f920df4a7434a63d59430adbf778032cf7089ad1ad2d40d6479cf77f2d9a58",
+    "Buildings/Controls/OBC/CDL/Logical/TrueDelay.js": "fc31fff4022daded1303d6b7786e07d4bb1687c4748684e85b54923dcd3703d8",
+    "Buildings/Controls/OBC/CDL/Reals/Abs.js": "e9209092112571372194509600e94baad6736036a9a455e8c491c44541487126",
+    "Buildings/Controls/OBC/CDL/Reals/Add.js": "130f98f6758553d5d12953e5d22126e3e99996feabcaff969e363d7b329a67db",
+    "Buildings/Controls/OBC/CDL/Reals/Derivative.js": "fdbd261dcc6ce6d6d549cf8f928dbaaa38ec628e9739a851ee99b9a0be92d578",
+    "Buildings/Controls/OBC/CDL/Reals/Divide.js": "996a6fafbab947f3bb012a11c7e902b900ef93a6592e58310a8670ccc2324bb2",
+    "Buildings/Controls/OBC/CDL/Reals/GreaterThreshold.js": "8aa06b0ce10b2005740542f3349127fbaa04b48bfef2b03adf16c59318b3142b",
+    "Buildings/Controls/OBC/CDL/Reals/IntegratorWithReset.js": "0445b32d8e28a595d795a3e0034e4149d3de2db06b6c78b47415b17130ce5228",
+    "Buildings/Controls/OBC/CDL/Reals/LessThreshold.js": "073eda0cf02d50dbcd2696b631ea8b3f21a3d3d08c095c22dcc57ad449460393",
+    "Buildings/Controls/OBC/CDL/Reals/Limiter.js": "80f5089bcd5ac3d5618e02604ff3ef3d2a11f5982887825452babc8136f809b9",
+    "Buildings/Controls/OBC/CDL/Reals/Line.js": "800c882e8029f17913a12c04a919795ae62ecbd2366dd573d350e9ba6fc13b10",
+    "Buildings/Controls/OBC/CDL/Reals/Max.js": "9d5d8a8fefa542d705659b579bf54081b6d17b0a93be7cb73ce27e654017ff65",
+    "Buildings/Controls/OBC/CDL/Reals/Min.js": "5a70029106865e7bad001514586b9ec6c6b19cc5fac448ec365f30ae40dedf80",
+    "Buildings/Controls/OBC/CDL/Reals/Multiply.js": "506367f681a96cb6857ec13103bae2cfd0c9a6c3a0e863aaf35fbdad68287f46",
+    "Buildings/Controls/OBC/CDL/Reals/MultiplyByParameter.js": "032af384168481e067bfc91249b40f6239518a7f11318fd31c4047259f066f15",
+    "Buildings/Controls/OBC/CDL/Reals/PIDWithReset.js": "bde2386feea149153273074edbc8be395458e60d718e21a2b68349b0bfa373c2",
+    "Buildings/Controls/OBC/CDL/Reals/Sources/Constant.js": "e154fc742d1dfd8e21feffbbf5c8b58e5bdca9c7964a603920b8297a1b72edbd",
+    "Buildings/Controls/OBC/CDL/Reals/Subtract.js": "52978ca236c49637fcef14bbedb0c4d71d8d0da2b921b0994a5f0b9d7165c106",
+    "Buildings/Controls/OBC/CDL/Reals/Switch.js": "26e6497f20f1560844adaf3008731a02731f0150384a92d544082e741057872b",
+    "Buildings/Controls/OBC/CDL/Utilities/Assert.js": "a3c80e7a0db112d871016d7c0102c0339178922ba1d6d86fa5582bd40cc21e87",
+    "Initial.js": "5ae09c5fc7ac69bdee649af9bc6c003d2ee025ec64e34e9ca872281126e43180",
+    "TimeManager.js": "93c3268b43cb39eb82076af4673a2ef44d06f2b79b71de7e4d6de7148d6d841f",
+    "Trigger.js": "ad622d24fb9dd02c5be48960c950ad4e9d4317194b763c604ac0ff9678c535f2"
+  }
+}

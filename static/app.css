@@ -393,6 +393,7 @@ pre.rrule { margin: 8px 0 0; background: #0a0f1e; border: 1px solid var(--line);
 .sim-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 10px; }
 .sim-source { display: flex; gap: 8px; align-items: center; }
 .sim-source-label { font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); }
+.sim-engine { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; font-size: 12px; }
 .sim-gate { flex-basis: 100%; margin: 0; }
 .sim-step { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); margin-bottom: 10px; }
 .sim-step.live { border-color: var(--warm); background: color-mix(in srgb, var(--warm) 10%, var(--panel)); }

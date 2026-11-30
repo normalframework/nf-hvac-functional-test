@@ -80,7 +80,7 @@ test('airside and waterside windows draw from the model with live particles, rot
   const { rows } = officeRecords();
   const model = OV.summarize(rows, { source: 'sim' });
   assert.equal(model.plants.length, 1);
-  assert.ok(model.plants[0].design && model.plants[0].design.flowLs === 3, 'pump nameplate read from the equipment');
+  assert.ok(model.plants[0].design && model.plants[0].design.flowLs === 0.8932, 'pump nameplate (EnergyPlus design flow) read from the equipment');
   const { air, water, airHost, waterHost } = mountBoth(g, model);
   const a = air.counts();
   const w = water.counts();
@@ -207,4 +207,27 @@ test('terminal groups come from the model zoneGroup, else runs of six; small flo
   const plain = OV.terminalGroups(Array.from({ length: 14 }, (_, i) => box(`v${i}`, '')));
   assert.deepEqual(plain.map((t) => [t.label, t.boxes.length]), [['Boxes 1–6', 6], ['Boxes 7–12', 6], ['Boxes 13–14', 2]]);
   assert.equal(OV.GROUP_AT, 8);
+});
+
+test('the simulator page names the plant engine from the data model and lists synthetic points', async () => {
+  const layout = require('../hooks/lib/sim/sim_office.js').LAYOUT;
+  const cat = sim.catalog(null, { layout: 'office' });
+  const base = sim.initialValues(cat);
+  const label = (code) => OV.summarize(officeRecords({ ...base, 'rtu-1.sim-engine': code }).rows, { source: 'sim' }).engine.label;
+  assert.equal(label(1), `EnergyPlus ${layout.eplus.energyplus_version} live 1-min co-sim · model ${layout.eplus.model_id}`);
+  assert.match(label(0), /JS teaching plant \(not EnergyPlus\)/);
+  assert.match(label(3), /not EnergyPlus/);
+  assert.match(label(2), /not reported as live EnergyPlus/);
+  const m = OV.summarize(officeRecords({ ...base, 'rtu-1.sim-engine': 1 }).rows, { source: 'sim' });
+  assert.equal(m.synthetic.length, 4, m.synthetic.join());
+  const g = browser();
+  new Function('globalThis', 'document', fs.readFileSync('static/simulator-view.js', 'utf8'))(g, g.document);
+  const host = new FakeNode('div');
+  const { rows } = officeRecords({ ...base, 'rtu-1.sim-engine': 1 });
+  const view = g.NfftSimulatorView.mount({ api: { now: () => Date.now(), queryAll: async () => rows }, demo: false, notify: () => {}, host, runInfo: () => null, preview: () => null });
+  await view.refresh();
+  const text = host.textContent;
+  assert.ok(text.includes(`model ${layout.eplus.model_id}`), 'engine label on the page');
+  assert.ok(text.includes('Synthetic (computed by the plugin, not the model)'));
+  assert.ok(!text.includes('EnergyPlus-shaped'));
 });

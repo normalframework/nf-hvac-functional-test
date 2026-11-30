@@ -3,8 +3,8 @@
 /**
  * Per-equipment scope: which items of the NF data model each class of hook may act on.
  *
- * Every item (plant, chiller, boiler, tower, pump, air handler, VAV box or other zone) carries two flags,
- * `optimization` and `functional_test`. Both default to OFF. The flags are stored per site (the app state folder on
+ * Every item (plant, chiller, boiler, tower, pump, heat pump, air handler, VAV box, radiant or other zone) carries
+ * two flags, `optimization` and `functional_test`. Both default to OFF. The flags are stored per site (the app state folder on
  * the station, see scope_store.js), never in code. An item is in scope only when its own flag and the flag of every
  * ancestor in the tree are on: a VAV box under an air handler that is not enabled is out of scope for that class even
  * when the box itself is ticked. Out-of-scope equipment is left to its existing local control; hooks do not read it
@@ -135,7 +135,9 @@
     if (has('coolingTower')) return 'cooling_tower';
     if (has('pump')) return 'pump';
     if (has('ahu') || has('rtu') || has('doas')) return 'ahu';
-    if (has('vav') || has('fcu') || has('zone')) return 'zone';
+    if (has('heatPump')) return 'heat_pump';
+    if (has('radiantEquip')) return 'radiant';
+    if (has('vav') || has('dualDuct') || has('fcu') || has('zone')) return 'zone';
     return 'other';
   }
 

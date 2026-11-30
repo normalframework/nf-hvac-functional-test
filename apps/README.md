@@ -10,8 +10,24 @@ first: the JS teaching plant and the EnergyPlus co-simulation (`docs/COSIM_CONTR
 | Functional test (AHU, VAV max cooling, hot-water waterside) | [functional-test](functional-test/) | Functional test | Implemented |
 | Airside Guideline 36 trim and respond | [airside-g36](airside-g36/) | Optimization (reference, simulator only) | Reference implementation |
 | Chiller plant dashboards and plant reset sequences | [chiller-plant](chiller-plant/) | Read only; optimization in simulation | Dashboards and simulated sequences |
-| Boiler plant | [boiler-plant](boiler-plant/) | Optimization | Placeholder |
+| G36 multiple-zone VAV air handler | [g36-multizone-ahu](g36-multizone-ahu/) | Optimization | Placeholder |
+| G36 single-zone VAV air handler | [g36-singlezone-ahu](g36-singlezone-ahu/) | Optimization | Placeholder |
+| G36 VAV terminal units | [g36-vav-terminal-units](g36-vav-terminal-units/) | Optimization | Placeholder |
+| G36 dual-duct terminal units | [g36-dual-duct-terminal-units](g36-dual-duct-terminal-units/) | Optimization | Placeholder |
+| G36 fan coil units | [g36-fan-coil-units](g36-fan-coil-units/) | Optimization | Placeholder |
+| G36 zone groups | [g36-zone-groups](g36-zone-groups/) | Optimization | Placeholder |
 | Optimal start | [optimal-start](optimal-start/) | Optimization | Placeholder |
+| Generic trim and respond | [trim-and-respond](trim-and-respond/) | Optimization | Placeholder |
+| Cooling towers | [cooling-towers](cooling-towers/) | Optimization | Placeholder |
+| Boiler plant | [boiler-plant](boiler-plant/) | Optimization | Placeholder |
+| Air-to-water heat pump plant | [heat-pump-plant](heat-pump-plant/) | Optimization | Placeholder |
+| Heat recovery chillers | [heat-recovery-chillers](heat-recovery-chillers/) | Optimization | Placeholder |
+| Ground loop and geothermal | [ground-loop](ground-loop/) | Optimization | Placeholder |
+| Radiant systems | [radiant-systems](radiant-systems/) | Optimization | Placeholder |
+
+Every folder has a row in [catalog.json](catalog.json): LBNL CDL classes, normalframework/obc translation result, scope
+kinds (default OFF), Open-FDD roles and EnergyPlus bundle. Summary and credits:
+[docs/CDL_COVERAGE.md](../docs/CDL_COVERAGE.md).
 
 ## Where the code lives
 

@@ -54,3 +54,10 @@ the supply air temperature loop only trims.
   SPmin with no requests and responds to requests; supply air temperature follows T-max; zone contributions sum.
 - `tests/scope.test.mjs`: trim and respond with 0, 1, 2 and all zones enabled, and with the air handler off.
 - `tests/supervisory.test.mjs`: optimization priority, clamps, watchdog, lock pre-emption by a functional test.
+
+## LBNL CDL
+
+normalframework/obc translates `Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.SetPoints.SupplyTemperature` and
+`Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.SetPoints.SupplyFan`, but both use the generic trim and respond
+block, where obc drops the setpoint feedback loop. Until that is fixed upstream these reference blocks stay the
+cross-check and nothing generated is committed. See [docs/CDL_COVERAGE.md](../../docs/CDL_COVERAGE.md).

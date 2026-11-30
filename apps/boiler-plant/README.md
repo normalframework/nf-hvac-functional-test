@@ -22,3 +22,10 @@ continuous optimization side, safety class Optimization (see [docs/SAFETY_CLASSE
 - G36 sequences come from LBNL CDL compiled to NF JS with normalframework/obc; any hand-written logic here is a
   reference or cross-check only.
 - Simulation first: the JS teaching plant and the EnergyPlus co-simulation, then a separate attended step to a site.
+
+## LBNL CDL
+
+No boiler plant sequence is merged in the Buildings library: `Buildings.Controls.OBC.ASHRAE.PrimarySystem.BoilerPlant`
+exists only on unmerged lbl-srg branches (last commit 2021). The generic
+`Buildings.Controls.OBC.Utilities.SetPoints.SupplyReturnTemperatureReset` has no CXF in normalframework/obc yet.
+EnergyPlus: the hot-water plant in the `acme_office_cz6a` bundle. See [docs/CDL_COVERAGE.md](../../docs/CDL_COVERAGE.md).

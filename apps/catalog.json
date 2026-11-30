@@ -1,0 +1,430 @@
+{
+  "version": 1,
+  "description": "One row per app folder under apps/: status, the LBNL CDL classes it maps to, the normalframework/obc translation result, the equipment kinds its scope entry covers (default OFF), the Open-FDD roles it needs and the EnergyPlus bundle that would exercise it. Summary table in docs/CDL_COVERAGE.md. obc status values: translated (obc output loads and steps, behaviour not verified against LBNL references), translated_dropped_loop (obc output loads but obc removed a feedback edge, see docs/CDL_COVERAGE.md), not_in_obc_cxf (the class is in Buildings but obc has no CXF for it, so it was not attempted), not_in_buildings_master (no merged LBNL sequence), unknown.",
+  "references": {
+    "buildings": "lbl-srg/modelica-buildings master bdc6ba4 (Buildings 15.0.0 development, 2026-11-27)",
+    "obc": "normalframework/obc c8230e8",
+    "gl36_demo": "normalframework/gl36-demo ee441c6"
+  },
+  "apps": [
+    {
+      "id": "functional-test",
+      "title": "Functional test (AHU, VAV max cooling, hot-water waterside)",
+      "status": "implemented",
+      "safety_class": "functional_test",
+      "cdl": [],
+      "scope": {
+        "kinds": ["ahu", "zone", "boiler_plant", "boiler", "pump"],
+        "classes": ["functional_test"],
+        "default": false
+      },
+      "roles": {
+        "required": [],
+        "gaps": []
+      },
+      "eplus": {
+        "bundles": ["acme_office_cz6a"],
+        "note": "ahu.recirc, vav.max_cool and hw.reheat_max run on the co-sim."
+      }
+    },
+    {
+      "id": "airside-g36",
+      "title": "Airside Guideline 36 trim and respond (hand-ported reference)",
+      "status": "reference",
+      "safety_class": "optimization",
+      "cdl": [
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.SetPoints.SupplyTemperature", "obc": "translated_dropped_loop" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.SetPoints.SupplyFan", "obc": "translated_dropped_loop" }
+      ],
+      "scope": {
+        "kinds": ["ahu", "zone"],
+        "classes": ["optimization"],
+        "default": false
+      },
+      "roles": {
+        "required": ["discharge_air_temperature", "discharge_air_temperature_setpoint", "discharge_air_static_pressure", "discharge_air_static_pressure_setpoint", "discharge_air_static_pressure_reset_request_count", "outdoor_air_intake_temperature"],
+        "gaps": ["zone cooling loop output (supply air temperature requests)"]
+      },
+      "eplus": {
+        "bundles": ["acme_office_cz6a"],
+        "note": "Runs on the JS teaching plant today."
+      }
+    },
+    {
+      "id": "g36-multizone-ahu",
+      "title": "G36 multiple-zone VAV air handler",
+      "status": "placeholder",
+      "safety_class": "optimization",
+      "cdl": [
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.Controller", "obc": "translated_dropped_loop" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.SetPoints.SupplyTemperature", "obc": "translated_dropped_loop" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.SetPoints.SupplyFan", "obc": "translated_dropped_loop" }
+      ],
+      "scope": {
+        "kinds": ["ahu"],
+        "classes": ["optimization"],
+        "default": false
+      },
+      "roles": {
+        "required": ["discharge_air_temperature", "discharge_air_temperature_setpoint", "discharge_air_static_pressure", "discharge_air_static_pressure_setpoint", "discharge_air_static_pressure_reset_request_count", "outdoor_air_intake_temperature", "mixed_air_temperature", "return_air_temperature", "outdoor_air_intake_damper_position_command", "return_damper_position_command", "supply_fan_command", "supply_fan_speed_command", "supply_fan_operating_status", "cooling_valve_position_command", "heating_valve_position_command", "operating_mode_status"],
+        "gaps": ["outdoor airflow", "supply air temperature reset request count"]
+      },
+      "eplus": {
+        "bundles": ["acme_office_cz6a", "ashrae901_large_office_chw"],
+        "note": ""
+      }
+    },
+    {
+      "id": "g36-singlezone-ahu",
+      "title": "G36 single-zone VAV air handler",
+      "status": "placeholder",
+      "safety_class": "optimization",
+      "cdl": [
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.AHUs.SingleZone.VAV.Controller", "obc": "translated_dropped_loop" }
+      ],
+      "scope": {
+        "kinds": ["ahu"],
+        "classes": ["optimization"],
+        "default": false
+      },
+      "roles": {
+        "required": ["zone_air_temperature", "zone_cooling_air_temperature_setpoint", "zone_heating_air_temperature_setpoint", "discharge_air_temperature", "outdoor_air_intake_temperature", "supply_fan_speed_command", "cooling_valve_position_command", "heating_valve_position_command", "outdoor_air_intake_damper_position_command", "return_damper_position_command", "occupancy_status"],
+        "gaps": ["outdoor airflow"]
+      },
+      "eplus": {
+        "bundles": [],
+        "note": "No bundle yet."
+      }
+    },
+    {
+      "id": "g36-vav-terminal-units",
+      "title": "G36 VAV terminal units: cooling only, reheat, parallel and series fan powered",
+      "status": "placeholder",
+      "safety_class": "optimization",
+      "cdl": [
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.TerminalUnits.CoolingOnly.Controller", "obc": "translated_dropped_loop" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.TerminalUnits.Reheat.Controller", "obc": "translated_dropped_loop" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.TerminalUnits.ParallelFanCVF.Controller", "obc": "translated_dropped_loop" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.TerminalUnits.ParallelFanVVF.Controller", "obc": "translated_dropped_loop" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.TerminalUnits.SeriesFanCVF.Controller", "obc": "translated_dropped_loop" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.TerminalUnits.SeriesFanVVF.Controller", "obc": "translated_dropped_loop" }
+      ],
+      "scope": {
+        "kinds": ["zone"],
+        "classes": ["optimization"],
+        "default": false
+      },
+      "roles": {
+        "required": ["zone_air_temperature", "zone_cooling_air_temperature_setpoint", "zone_heating_air_temperature_setpoint", "terminal_unit_discharge_air_temperature", "terminal_unit_discharge_air_total_volume_flow_rate", "discharge_air_volume_flow_rate_setpoint", "damper_position_command", "terminal_unit_heating_valve_position_command", "discharge_air_temperature", "occupancy_status", "zone_air_co2"],
+        "gaps": ["terminal unit fan command and status (fan-powered boxes)"]
+      },
+      "eplus": {
+        "bundles": ["acme_office_cz6a", "ashrae901_large_office_chw"],
+        "note": "Reheat boxes only; no bundle has cooling-only or fan-powered boxes yet."
+      }
+    },
+    {
+      "id": "g36-dual-duct-terminal-units",
+      "title": "G36 dual-duct terminal units",
+      "status": "placeholder",
+      "safety_class": "optimization",
+      "cdl": [
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.TerminalUnits.DualDuctColdDuctMin.Controller", "obc": "translated_dropped_loop" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.TerminalUnits.DualDuctMixConDischargeSensor.Controller", "obc": "translated_dropped_loop" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.TerminalUnits.DualDuctMixConInletSensor.Controller", "obc": "translated_dropped_loop" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.TerminalUnits.DualDuctSnapActing.Controller", "obc": "translated_dropped_loop" }
+      ],
+      "scope": {
+        "kinds": ["zone"],
+        "classes": ["optimization"],
+        "default": false
+      },
+      "roles": {
+        "required": ["zone_air_temperature", "zone_cooling_air_temperature_setpoint", "zone_heating_air_temperature_setpoint", "terminal_unit_discharge_air_temperature", "terminal_unit_discharge_air_total_volume_flow_rate", "occupancy_status"],
+        "gaps": ["cold-duct and hot-duct damper commands", "cold-duct and hot-duct airflows"]
+      },
+      "eplus": {
+        "bundles": [],
+        "note": "No bundle yet."
+      }
+    },
+    {
+      "id": "g36-fan-coil-units",
+      "title": "G36 fan coil units",
+      "status": "placeholder",
+      "safety_class": "optimization",
+      "cdl": [
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.FanCoilUnits.Controller", "obc": "not_in_obc_cxf" }
+      ],
+      "scope": {
+        "kinds": ["zone"],
+        "classes": ["optimization"],
+        "default": false
+      },
+      "roles": {
+        "required": ["zone_air_temperature", "zone_cooling_air_temperature_setpoint", "zone_heating_air_temperature_setpoint", "discharge_air_temperature", "supply_fan_speed_command", "supply_fan_operating_status", "cooling_valve_position_command", "heating_valve_position_command", "chilled_water_reset_request_count", "hot_water_reset_request_count", "occupancy_status"],
+        "gaps": []
+      },
+      "eplus": {
+        "bundles": [],
+        "note": "No bundle yet."
+      }
+    },
+    {
+      "id": "g36-zone-groups",
+      "title": "G36 zone groups, zone status and operating modes",
+      "status": "placeholder",
+      "safety_class": "optimization",
+      "cdl": [
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.ZoneGroups.OperationMode", "obc": "translated" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.ZoneGroups.ZoneStatus", "obc": "translated" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.ZoneGroups.ZoneGroupSystem", "obc": "translated" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.ZoneGroups.GroupStatus", "obc": "not_in_obc_cxf" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.ThermalZones.Setpoints", "obc": "translated" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.ThermalZones.ControlLoops", "obc": "translated" }
+      ],
+      "scope": {
+        "kinds": ["ahu", "zone"],
+        "classes": ["optimization"],
+        "default": false
+      },
+      "roles": {
+        "required": ["zone_air_temperature", "zone_cooling_air_temperature_setpoint", "zone_heating_air_temperature_setpoint", "occupancy_status", "operating_mode_command", "operating_mode_status", "weather_service_air_temperature"],
+        "gaps": ["time to next occupied period", "window status"]
+      },
+      "eplus": {
+        "bundles": ["acme_office_cz6a"],
+        "note": "Zones and schedules exist; no zone-group controls mapped yet."
+      }
+    },
+    {
+      "id": "optimal-start",
+      "title": "Optimal start",
+      "status": "placeholder",
+      "safety_class": "optimization",
+      "cdl": [
+        { "class": "Buildings.Controls.OBC.Utilities.OptimalStart", "obc": "not_in_obc_cxf" }
+      ],
+      "scope": {
+        "kinds": ["ahu", "zone"],
+        "classes": ["optimization"],
+        "default": false
+      },
+      "roles": {
+        "required": ["zone_air_temperature", "zone_cooling_air_temperature_setpoint", "zone_heating_air_temperature_setpoint", "occupancy_status", "weather_service_air_temperature"],
+        "gaps": ["time to next occupied period"]
+      },
+      "eplus": {
+        "bundles": ["acme_office_cz6a"],
+        "note": "Zones and schedules exist; warm-up not mapped yet."
+      }
+    },
+    {
+      "id": "trim-and-respond",
+      "title": "Generic Guideline 36 trim and respond",
+      "status": "placeholder",
+      "safety_class": "optimization",
+      "cdl": [
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.Generic.TrimAndRespond", "obc": "translated_dropped_loop" }
+      ],
+      "scope": {
+        "kinds": ["ahu", "chiller_plant", "boiler_plant"],
+        "classes": ["optimization"],
+        "default": false
+      },
+      "roles": {
+        "required": ["discharge_air_static_pressure_reset_request_count", "chilled_water_reset_request_count", "hot_water_reset_request_count"],
+        "gaps": []
+      },
+      "eplus": {
+        "bundles": ["acme_office_cz6a", "ashrae901_large_office_chw"],
+        "note": "Through the air handler and plant apps that use it."
+      }
+    },
+    {
+      "id": "chiller-plant",
+      "title": "Chiller plant dashboards and plant reset sequences",
+      "status": "implemented",
+      "safety_class": "optimization",
+      "cdl": [
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.Controller", "obc": "not_in_obc_cxf" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.SetPoints.ChilledWaterPlantReset", "obc": "not_in_obc_cxf" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.SetPoints.ChilledWaterSupply", "obc": "not_in_obc_cxf" }
+      ],
+      "scope": {
+        "kinds": ["chiller_plant", "chiller", "pump"],
+        "classes": ["optimization"],
+        "default": false
+      },
+      "roles": {
+        "required": ["chiller_command", "chiller_operating_status", "supply_chilled_water_temperature", "supply_chilled_water_temperature_setpoint", "return_chilled_water_temperature", "chilled_water_pressure_delta", "chilled_water_pressure_delta_setpoint", "chilled_water_volume_flow_rate", "chilled_water_pump_command", "chilled_water_reset_request_count", "weather_service_air_wet_bulb_temperature"],
+        "gaps": ["chiller isolation valve commands", "minimum flow bypass valve"]
+      },
+      "eplus": {
+        "bundles": ["ashrae901_large_office_chw"],
+        "note": "Dashboards run on the JS teaching plant today."
+      }
+    },
+    {
+      "id": "cooling-towers",
+      "title": "Cooling towers (G36 chiller plant tower sequences)",
+      "status": "placeholder",
+      "safety_class": "optimization",
+      "cdl": [
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.Towers.Controller", "obc": "not_in_obc_cxf" }
+      ],
+      "scope": {
+        "kinds": ["cooling_tower", "pump"],
+        "classes": ["optimization"],
+        "default": false
+      },
+      "roles": {
+        "required": ["cooling_tower_fan_command", "supply_condenser_water_temperature", "return_condenser_water_temperature", "condenser_water_pump_command", "weather_service_air_wet_bulb_temperature"],
+        "gaps": ["tower fan speed", "tower isolation valve commands", "basin water level"]
+      },
+      "eplus": {
+        "bundles": ["ashrae901_large_office_chw"],
+        "note": ""
+      }
+    },
+    {
+      "id": "boiler-plant",
+      "title": "Boiler plant",
+      "status": "placeholder",
+      "safety_class": "optimization",
+      "cdl": [
+        {
+          "class": "Buildings.Controls.OBC.ASHRAE.PrimarySystem.BoilerPlant",
+          "obc": "not_in_buildings_master",
+          "note": "Only on unmerged lbl-srg/modelica-buildings branches (issue1916 to issue2180, last commit 2021-10-25)."
+        },
+        { "class": "Buildings.Controls.OBC.Utilities.SetPoints.SupplyReturnTemperatureReset", "obc": "not_in_obc_cxf" }
+      ],
+      "scope": {
+        "kinds": ["boiler_plant", "boiler", "pump"],
+        "classes": ["optimization"],
+        "default": false
+      },
+      "roles": {
+        "required": ["boiler_operating_status", "supply_hot_water_temperature", "return_hot_water_temperature", "hot_water_reset_request_count", "pump_operating_status"],
+        "gaps": ["boiler enable command", "hot-water supply temperature setpoint", "hot-water differential pressure and setpoint"]
+      },
+      "eplus": {
+        "bundles": ["acme_office_cz6a"],
+        "note": ""
+      }
+    },
+    {
+      "id": "heat-pump-plant",
+      "title": "Air-to-water heat pump plant",
+      "status": "placeholder",
+      "safety_class": "optimization",
+      "cdl": [
+        {
+          "class": "Buildings.Templates.Plants.Controls.HeatPumps.AirToWater",
+          "obc": "not_in_obc_cxf",
+          "note": "Templates package, outside Buildings.Controls.OBC; CDL conformance not checked."
+        },
+        {
+          "class": "Buildings.Templates.Plants.Controls.MinimumFlow.ControllerHeatPumps",
+          "obc": "not_in_obc_cxf",
+          "note": "Templates package, outside Buildings.Controls.OBC; CDL conformance not checked."
+        },
+        {
+          "class": "Buildings.Templates.Plants.Controls.Pumps.Primary.VariableSpeedWithHeatPumps",
+          "obc": "not_in_obc_cxf",
+          "note": "Templates package, outside Buildings.Controls.OBC; CDL conformance not checked."
+        }
+      ],
+      "scope": {
+        "kinds": ["heat_pump", "pump"],
+        "classes": ["optimization"],
+        "default": false
+      },
+      "roles": {
+        "required": ["supply_hot_water_temperature", "return_hot_water_temperature", "supply_chilled_water_temperature", "return_chilled_water_temperature", "compressor_operating_status", "hot_water_reset_request_count", "chilled_water_reset_request_count", "weather_service_air_temperature"],
+        "gaps": ["heat pump enable command", "heat pump heating or cooling mode command"]
+      },
+      "eplus": {
+        "bundles": [],
+        "note": "No bundle yet."
+      }
+    },
+    {
+      "id": "heat-recovery-chillers",
+      "title": "Heat recovery chillers",
+      "status": "placeholder",
+      "safety_class": "optimization",
+      "cdl": [
+        {
+          "class": "Buildings.Templates.Plants.Controls.HeatRecoveryChillers.Controller",
+          "obc": "not_in_obc_cxf",
+          "note": "Templates package, outside Buildings.Controls.OBC; CDL conformance not checked."
+        }
+      ],
+      "scope": {
+        "kinds": ["chiller"],
+        "classes": ["optimization"],
+        "default": false
+      },
+      "roles": {
+        "required": ["chiller_command", "chiller_operating_status", "supply_chilled_water_temperature", "supply_hot_water_temperature", "return_hot_water_temperature"],
+        "gaps": ["heat recovery mode command", "hot-side leaving water setpoint"]
+      },
+      "eplus": {
+        "bundles": [],
+        "note": "No bundle yet."
+      }
+    },
+    {
+      "id": "ground-loop",
+      "title": "Ground loop and geothermal heat pump systems",
+      "status": "placeholder",
+      "safety_class": "optimization",
+      "cdl": [
+        {
+          "class": "Buildings.DHC.ETS.Combined.Controls",
+          "obc": "unknown",
+          "note": "District energy transfer station controls, outside Buildings.Controls.OBC; borefield control only in Buildings.Obsolete. Not checked for CDL conformance."
+        }
+      ],
+      "scope": {
+        "kinds": ["plant", "heat_pump"],
+        "classes": ["optimization"],
+        "default": false
+      },
+      "roles": {
+        "required": [],
+        "gaps": ["ground loop supply and return temperature", "ground loop flow", "borefield entering and leaving temperature"]
+      },
+      "eplus": {
+        "bundles": [],
+        "note": "No bundle yet."
+      }
+    },
+    {
+      "id": "radiant-systems",
+      "title": "Radiant heating and cooling supply temperature",
+      "status": "placeholder",
+      "safety_class": "optimization",
+      "cdl": [
+        { "class": "Buildings.Controls.OBC.RadiantSystems.Heating.HighMassSupplyTemperature_TRoom", "obc": "not_in_obc_cxf" },
+        { "class": "Buildings.Controls.OBC.RadiantSystems.Cooling.HighMassSupplyTemperature_TRoomRelHum", "obc": "not_in_obc_cxf" },
+        { "class": "Buildings.Controls.OBC.RadiantSystems.Cooling.HighMassSupplyTemperature_TSurRelHum", "obc": "not_in_obc_cxf" }
+      ],
+      "scope": {
+        "kinds": ["radiant"],
+        "classes": ["optimization"],
+        "default": false
+      },
+      "roles": {
+        "required": ["zone_air_temperature", "zone_air_relative_humidity", "zone_cooling_air_temperature_setpoint", "zone_heating_air_temperature_setpoint"],
+        "gaps": ["slab or surface temperature", "radiant supply water temperature and setpoint", "radiant valve or pump command"]
+      },
+      "eplus": {
+        "bundles": [],
+        "note": "No bundle yet."
+      }
+    }
+  ]
+}

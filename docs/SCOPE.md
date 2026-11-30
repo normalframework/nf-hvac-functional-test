@@ -1,6 +1,7 @@
 # Equipment scope
 
-Every item in the NF data model (plant, chiller, boiler, cooling tower, pump, air handler, VAV box or other zone) has
+Every item in the NF data model (plant, chiller, boiler, cooling tower, pump, heat pump, air handler, VAV box, radiant
+or other zone) has
 two enable flags: `optimization` and `functional_test`. Both are OFF by default. Hooks act only on items that are
 enabled for their class; everything else stays on its existing local control.
 

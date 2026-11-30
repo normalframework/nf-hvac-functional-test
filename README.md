@@ -5,7 +5,8 @@ handlers, VAV boxes and central plants. Everything is driven by the data model (
 roles), runs in simulation first, and labels every plotted value with where it came from.
 
 > Status: the functional test app is implemented (dry-run by default); Guideline 36 trim and respond and the chiller
-> plant run on the simulator; boiler plant and optimal start are placeholders. Install: [docs/INSTALL.md](docs/INSTALL.md).
+> plant run on the simulator; every other system type LBNL covers in CDL has a placeholder app
+> ([docs/CDL_COVERAGE.md](docs/CDL_COVERAGE.md)). Install: [docs/INSTALL.md](docs/INSTALL.md).
 
 ![Chiller plant dashboards, one simulated season (simulator)](docs/screenshots/chiller_plant_season_simulator.gif)
 
@@ -137,6 +138,7 @@ Site policy is validated against `schema/site-config.schema.json`. See `examples
 
 - [apps/README.md](apps/README.md): the apps, where their code lives, safety classes.
 - [docs/SCOPE.md](docs/SCOPE.md): per-equipment optimization and functional-test scope.
+- [docs/CDL_COVERAGE.md](docs/CDL_COVERAGE.md): LBNL CDL sequences per system type and what normalframework/obc translates.
 - [docs/COSIM_CONTRACT.md](docs/COSIM_CONTRACT.md): co-sim contract, bindings and the Download IDF route.
 - [AGENTS.md](AGENTS.md): context and rules for coding agents, including the EnergyPlus co-simulation.
 - [docs/SIMULATOR.md](docs/SIMULATOR.md): bench simulator, BACnet sim device, EnergyPlus co-simulation.

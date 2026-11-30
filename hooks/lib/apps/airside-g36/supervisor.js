@@ -167,7 +167,7 @@ async function runAirside(o) {
     const refs = [fan, oat, ...zones.flatMap((z) => Object.values(z.io))].filter(Boolean);
     let readings;
     try {
-      readings = await readAll(o.client, refs);
+      readings = await readAll(o.client, refs, o.nowMs);
     } catch (e) {
       await release(`read_failed:${e instanceof Error ? e.message : e}`);
       finish();
@@ -268,17 +268,22 @@ async function runAirside(o) {
 
 /**
  * Read the given points once; each reading carries its age and whether it is fresh enough to use.
- * @param {any} client @param {{ uuid: string, layer: string }[]} refs
+ * NF's POST /api/v2/command/read is a live read of the device and its rows carry no timestamp, so a row with a value
+ * and no error is as old as the read (readAtMs). A row with its own ts keeps it.
+ * @param {any} client @param {{ uuid: string, layer: string }[]} refs @param {number} [readAtMs]
  */
-async function readAll(client, refs) {
+async function readAll(client, refs, readAtMs) {
   /** @type {Map<string, { value: any, ts: number | null }>} */
   const out = new Map();
   if (!refs.length) return out;
   const seen = new Map(refs.map((r) => [r.uuid, r]));
   const reply = await client.readPoints([...seen.values()].map((r) => ({ uuid: r.uuid, layer: r.layer })));
   for (const row of (reply && reply.results) || []) {
-    const ts = Date.parse(row.ts);
-    out.set(row.point.uuid, { value: scalar(row.scalar), ts: Number.isFinite(ts) ? ts : null });
+    if (!row || !row.point) continue;
+    const value = row.error ? null : scalar(row.scalar);
+    const own = Date.parse(row.ts);
+    const ts = Number.isFinite(own) ? own : value !== null && Number.isFinite(readAtMs) ? /** @type {number} */ (readAtMs) : null;
+    out.set(row.point.uuid, { value, ts });
   }
   return out;
 }

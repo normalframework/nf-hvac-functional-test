@@ -55,6 +55,8 @@ function fakeNf(values) {
   nf.client = {
     async readPoints(refs) {
       nf.reads += 1;
+      // nf.realShape: the rows NF's POST /api/v2/command/read returns (live read, no ts; captured on a local NF).
+      if (nf.realShape) return { results: refs.map((r) => (nf.failed && nf.failed.has(r.uuid) ? { point: r, error: 'timeout' } : { point: r, value: {}, scalar: nf.values[r.uuid] === undefined ? '' : String(nf.values[r.uuid]), hplValue: {} })) };
       return { results: refs.map((r) => ({ point: r, scalar: nf.values[r.uuid] === undefined ? '' : String(nf.values[r.uuid]), ts: new Date(nf.ts[r.uuid] ?? nf.now).toISOString() })) };
     },
     async listCommands() { return { commands: nf.commands.map((c) => ({ id: String(c.id), name: c.name })) }; },
@@ -236,4 +238,19 @@ test('airside stays dry run when only the site dry_run is false', async () => {
   assert.equal(policyOf(config).dryRun, false);
   config.dry_run = true;
   assert.equal(policyOf(config).dryRun, true);
+});
+
+test('airside: NF live reads without a timestamp count as fresh; a failed read still trips the watchdog', async () => {
+  const nf = fakeNf({ ...busy, fan: 'true', oat: '25.639999' });
+  nf.realShape = true;
+  const root = tmp();
+  const config = siteConfig();
+  const scope = scopeOn(config);
+  let st = await runAirside({ client: nf.client, root, config, scope, engine: 'js', nowMs: T0, ftActive: false, servicePriority: 13 });
+  assert.equal(st.ahus[0].action, 'write', JSON.stringify(st.ahus[0]));
+  assert.equal(nf.commands.length, 1);
+  nf.failed = new Set(['oat']);
+  st = await runAirside({ client: nf.client, root, config, scope, engine: 'js', nowMs: T0 + 60000, ftActive: false, servicePriority: 13 });
+  assert.match(st.ahus[0].reason, /^watchdog:oat/);
+  assert.equal(nf.commands.length, 0);
 });

@@ -153,7 +153,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "perimeter-north"
+   "zone_group": "perimeter-north",
+   "eplus_vav": "vav-f1-north-01",
+   "eplus_zone": "zone-f1-north-01",
+   "max_flow_ls": 152.7,
+   "min_flow_ls": 30.5
   },
   {
    "id": "zone-1-02",
@@ -163,7 +167,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "perimeter-north"
+   "zone_group": "perimeter-north",
+   "eplus_vav": "vav-f1-north-02",
+   "eplus_zone": "zone-f1-north-02",
+   "max_flow_ls": 152.7,
+   "min_flow_ls": 30.5
   },
   {
    "id": "zone-1-03",
@@ -173,7 +181,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "perimeter-north"
+   "zone_group": "perimeter-north",
+   "eplus_vav": "vav-f1-north-03",
+   "eplus_zone": "zone-f1-north-03",
+   "max_flow_ls": 152.7,
+   "min_flow_ls": 30.5
   },
   {
    "id": "zone-1-04",
@@ -183,7 +195,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "perimeter-north"
+   "zone_group": "perimeter-north",
+   "eplus_vav": "vav-f1-north-04",
+   "eplus_zone": "zone-f1-north-04",
+   "max_flow_ls": 152.8,
+   "min_flow_ls": 30.6
   },
   {
    "id": "zone-1-05",
@@ -193,7 +209,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "perimeter-north"
+   "zone_group": "perimeter-north",
+   "eplus_vav": "vav-f1-west-01",
+   "eplus_zone": "zone-f1-west-01",
+   "max_flow_ls": 149.1,
+   "min_flow_ls": 29.8
   },
   {
    "id": "zone-1-06",
@@ -203,7 +223,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "perimeter-north"
+   "zone_group": "perimeter-north",
+   "eplus_vav": "vav-f1-west-02",
+   "eplus_zone": "zone-f1-west-02",
+   "max_flow_ls": 147.4,
+   "min_flow_ls": 29.5
   },
   {
    "id": "zone-1-07",
@@ -213,7 +237,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "perimeter-east"
+   "zone_group": "perimeter-east",
+   "eplus_vav": "vav-f1-east-01",
+   "eplus_zone": "zone-f1-east-01",
+   "max_flow_ls": 150.5,
+   "min_flow_ls": 30.1
   },
   {
    "id": "zone-1-08",
@@ -223,7 +251,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-b",
-   "zone_group": "perimeter-east"
+   "zone_group": "perimeter-east",
+   "eplus_vav": "vav-f1-east-02",
+   "eplus_zone": "zone-f1-east-02",
+   "max_flow_ls": 150.5,
+   "min_flow_ls": 30.1
   },
   {
    "id": "zone-1-09",
@@ -233,7 +265,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-b",
-   "zone_group": "perimeter-east"
+   "zone_group": "perimeter-east",
+   "eplus_vav": "vav-f1-east-03",
+   "eplus_zone": "zone-f1-east-03",
+   "max_flow_ls": 150.5,
+   "min_flow_ls": 30.1
   },
   {
    "id": "zone-1-10",
@@ -243,7 +279,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "perimeter-east"
+   "zone_group": "perimeter-east",
+   "eplus_vav": "vav-f1-south-01",
+   "eplus_zone": "zone-f1-south-01",
+   "max_flow_ls": 152.7,
+   "min_flow_ls": 30.5
   },
   {
    "id": "zone-1-11",
@@ -253,7 +293,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "perimeter-east"
+   "zone_group": "perimeter-east",
+   "eplus_vav": "vav-f1-south-02",
+   "eplus_zone": "zone-f1-south-02",
+   "max_flow_ls": 152.7,
+   "min_flow_ls": 30.5
   },
   {
    "id": "zone-1-12",
@@ -263,7 +307,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "perimeter-east"
+   "zone_group": "perimeter-east",
+   "eplus_vav": "vav-f1-south-03",
+   "eplus_zone": "zone-f1-south-03",
+   "max_flow_ls": 152.7,
+   "min_flow_ls": 30.5
   },
   {
    "id": "zone-1-13",
@@ -273,7 +321,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "core"
+   "zone_group": "core",
+   "eplus_vav": "vav-f1-core-01",
+   "eplus_zone": "zone-f1-core-01",
+   "max_flow_ls": 373.2,
+   "min_flow_ls": 74.6
   },
   {
    "id": "zone-1-14",
@@ -283,7 +335,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "core"
+   "zone_group": "core",
+   "eplus_vav": "vav-f1-core-02",
+   "eplus_zone": "zone-f1-core-02",
+   "max_flow_ls": 373.8,
+   "min_flow_ls": 74.8
   },
   {
    "id": "zone-1-15",
@@ -293,7 +349,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "core"
+   "zone_group": "core",
+   "eplus_vav": "vav-f1-core-03",
+   "eplus_zone": "zone-f1-core-03",
+   "max_flow_ls": 373.4,
+   "min_flow_ls": 74.7
   },
   {
    "id": "zone-1-16",
@@ -303,7 +363,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "core"
+   "zone_group": "core",
+   "eplus_vav": "vav-f1-core-04",
+   "eplus_zone": "zone-f1-core-04",
+   "max_flow_ls": 373.9,
+   "min_flow_ls": 74.8
   },
   {
    "id": "zone-1-17",
@@ -313,7 +377,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "core"
+   "zone_group": "core",
+   "eplus_vav": "vav-f1-south-04",
+   "eplus_zone": "zone-f1-south-04",
+   "max_flow_ls": 152.7,
+   "min_flow_ls": 30.5
   },
   {
    "id": "zone-2-01",
@@ -323,7 +391,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-b",
-   "zone_group": "perimeter-north"
+   "zone_group": "perimeter-north",
+   "eplus_vav": "vav-f2-north-01",
+   "eplus_zone": "zone-f2-north-01",
+   "max_flow_ls": 151.3,
+   "min_flow_ls": 30.3
   },
   {
    "id": "zone-2-02",
@@ -333,7 +405,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-b",
-   "zone_group": "perimeter-north"
+   "zone_group": "perimeter-north",
+   "eplus_vav": "vav-f2-north-02",
+   "eplus_zone": "zone-f2-north-02",
+   "max_flow_ls": 151.3,
+   "min_flow_ls": 30.3
   },
   {
    "id": "zone-2-03",
@@ -343,7 +419,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "perimeter-north"
+   "zone_group": "perimeter-north",
+   "eplus_vav": "vav-f2-north-03",
+   "eplus_zone": "zone-f2-north-03",
+   "max_flow_ls": 151.3,
+   "min_flow_ls": 30.3
   },
   {
    "id": "zone-2-04",
@@ -353,7 +433,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "perimeter-north"
+   "zone_group": "perimeter-north",
+   "eplus_vav": "vav-f2-north-04",
+   "eplus_zone": "zone-f2-north-04",
+   "max_flow_ls": 151.3,
+   "min_flow_ls": 30.3
   },
   {
    "id": "zone-2-05",
@@ -363,7 +447,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-b",
-   "zone_group": "perimeter-north"
+   "zone_group": "perimeter-north",
+   "eplus_vav": "vav-f2-west-01",
+   "eplus_zone": "zone-f2-west-01",
+   "max_flow_ls": 148.9,
+   "min_flow_ls": 29.8
   },
   {
    "id": "zone-2-06",
@@ -373,7 +461,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "perimeter-north"
+   "zone_group": "perimeter-north",
+   "eplus_vav": "vav-f2-west-02",
+   "eplus_zone": "zone-f2-west-02",
+   "max_flow_ls": 148.6,
+   "min_flow_ls": 29.7
   },
   {
    "id": "zone-2-07",
@@ -383,7 +475,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "perimeter-east"
+   "zone_group": "perimeter-east",
+   "eplus_vav": "vav-f2-east-01",
+   "eplus_zone": "zone-f2-east-01",
+   "max_flow_ls": 149.0,
+   "min_flow_ls": 29.8
   },
   {
    "id": "zone-2-08",
@@ -393,7 +489,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "perimeter-east"
+   "zone_group": "perimeter-east",
+   "eplus_vav": "vav-f2-east-02",
+   "eplus_zone": "zone-f2-east-02",
+   "max_flow_ls": 149.0,
+   "min_flow_ls": 29.8
   },
   {
    "id": "zone-2-09",
@@ -403,7 +503,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-b",
-   "zone_group": "perimeter-east"
+   "zone_group": "perimeter-east",
+   "eplus_vav": "vav-f2-east-03",
+   "eplus_zone": "zone-f2-east-03",
+   "max_flow_ls": 149.0,
+   "min_flow_ls": 29.8
   },
   {
    "id": "zone-2-10",
@@ -413,7 +517,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "perimeter-east"
+   "zone_group": "perimeter-east",
+   "eplus_vav": "vav-f2-south-01",
+   "eplus_zone": "zone-f2-south-01",
+   "max_flow_ls": 151.3,
+   "min_flow_ls": 30.3
   },
   {
    "id": "zone-2-11",
@@ -423,7 +531,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-b",
-   "zone_group": "perimeter-east"
+   "zone_group": "perimeter-east",
+   "eplus_vav": "vav-f2-south-02",
+   "eplus_zone": "zone-f2-south-02",
+   "max_flow_ls": 151.3,
+   "min_flow_ls": 30.3
   },
   {
    "id": "zone-2-12",
@@ -433,7 +545,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-b",
-   "zone_group": "perimeter-east"
+   "zone_group": "perimeter-east",
+   "eplus_vav": "vav-f2-south-03",
+   "eplus_zone": "zone-f2-south-03",
+   "max_flow_ls": 151.3,
+   "min_flow_ls": 30.3
   },
   {
    "id": "zone-2-13",
@@ -443,7 +559,11 @@
    "reheat": "hot_water",
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
-   "zone_group": "core"
+   "zone_group": "core",
+   "eplus_vav": "vav-f2-core-01",
+   "eplus_zone": "zone-f2-core-01",
+   "max_flow_ls": 370.3,
+   "min_flow_ls": 74.1
   },
   {
    "id": "zone-1-18",
@@ -454,7 +574,11 @@
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
    "appended": true,
-   "zone_group": "core"
+   "zone_group": "core",
+   "eplus_vav": "vav-f1-west-03",
+   "eplus_zone": "zone-f1-west-03",
+   "max_flow_ls": 145.0,
+   "min_flow_ls": 29.0
   },
   {
    "id": "zone-2-14",
@@ -465,7 +589,11 @@
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
    "appended": true,
-   "zone_group": "core"
+   "zone_group": "core",
+   "eplus_vav": "vav-f2-core-02",
+   "eplus_zone": "zone-f2-core-02",
+   "max_flow_ls": 370.3,
+   "min_flow_ls": 74.1
   },
   {
    "id": "zone-2-15",
@@ -476,7 +604,11 @@
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
    "appended": true,
-   "zone_group": "core"
+   "zone_group": "core",
+   "eplus_vav": "vav-f2-core-03",
+   "eplus_zone": "zone-f2-core-03",
+   "max_flow_ls": 370.3,
+   "min_flow_ls": 74.1
   },
   {
    "id": "zone-2-16",
@@ -487,7 +619,11 @@
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
    "appended": true,
-   "zone_group": "core"
+   "zone_group": "core",
+   "eplus_vav": "vav-f2-core-04",
+   "eplus_zone": "zone-f2-core-04",
+   "max_flow_ls": 370.3,
+   "min_flow_ls": 74.1
   },
   {
    "id": "zone-2-17",
@@ -498,7 +634,11 @@
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
    "appended": true,
-   "zone_group": "core"
+   "zone_group": "core",
+   "eplus_vav": "vav-f2-south-04",
+   "eplus_zone": "zone-f2-south-04",
+   "max_flow_ls": 151.3,
+   "min_flow_ls": 30.3
   },
   {
    "id": "zone-2-18",
@@ -509,7 +649,11 @@
    "hw_source": "hw-plant-1",
    "controller_family": "vendor-a",
    "appended": true,
-   "zone_group": "core"
+   "zone_group": "core",
+   "eplus_vav": "vav-f2-west-03",
+   "eplus_zone": "zone-f2-west-03",
+   "max_flow_ls": 147.9,
+   "min_flow_ls": 29.6
   }
  ],
  "weather_point_roles": [
@@ -571,5 +715,43 @@
   }
  ],
  "zone_groups_why": "Zone groups let the schematics draw a floor as a few groups (count, roll-up airflow, test status) instead of 18 boxes at once; a group or box expands on click.",
- "appended_why": "Boxes marked appended were added after the BACnet sim device was first built. Their points come after the plant test points so the device's existing object instances do not move."
+ "appended_why": "Boxes marked appended were added after the BACnet sim device was first built. Their points come after the plant test points so the device's existing object instances do not move.",
+ "eplus": {
+  "source": "bbartling/alfalfa-energyplus-worker PR #16 (cursor/generic-office-vav-idf-b585 @ 96a2c572): models/generated/acme_office_cz6a/design_values.json and the hard-sized model it builds",
+  "model_id": "acme_office_cz6a",
+  "energyplus_version": "24.2",
+  "climate_zone": "6A",
+  "weather_file": "USA_WI_Madison-Dane.County.Rgnl.AP.726410_TMY3.epw",
+  "floor_area_m2": 3175,
+  "timestep_minutes": 1,
+  "vav_map_why": "Each plugin box keeps its NF point names (nfft-sim.vav-<floor>-<nn>.*) and maps to one EnergyPlus terminal. The ACME data model groups a floor as perimeter north, perimeter east and core (6 each); the EnergyPlus model has north 4, south 4, east 3, west 3, core 4 per floor, so north takes north+2 west, east takes east+3 south, core takes core+1 south+1 west. Design airflow per box is the EnergyPlus autosized maximum.",
+  "ahus": {
+   "rtu-1": {
+    "design_supply_m3s": 7.19348,
+    "fan_design_pressure_pa": 600.0,
+    "fan_design_pressure_note": "600 Pa rated fan pressure rise (the model input; EnergyPlus reports the same rise)",
+    "fan_design_power_w": 7707.3,
+    "cooling_design_load_w": 100991.66,
+    "cooling_rated_capacity_w": 148816.19,
+    "heating_design_load_w": 51483.28,
+    "gas_heat_nominal_w": 42517.2,
+    "min_oa_m3s": 1.37131,
+    "economizer": "differential enthalpy",
+    "erv": true,
+    "eplus_air_loop": "rtu-1 PackagedVAV"
+   }
+  },
+  "hw_plants": {
+   "hw-plant-1": {
+    "pump_design_flow_ls": 0.8932,
+    "pump_design_head_kpa": 179.4,
+    "pump_design_power_w": 228.20758,
+    "boiler_nominal_w": 40428.811,
+    "hws_setpoint_c": 82,
+    "eplus_plant_loop": "HW Loop Hot Water Loop"
+   }
+  },
+  "bundle": "sim-device/eplus/models/acme_office_cz6a.json",
+  "bundle_why": "The co-sim server loads the model from that bundle (IDF, weather, EnergyPlus object keys per equipment), generated by sim-device/eplus/build_bundle.py from the prepared IDF and this layout. Nothing about this building is coded in the server or the plugin."
+ }
 }

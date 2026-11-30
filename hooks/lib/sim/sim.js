@@ -14,6 +14,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const opoint = require('./sim_opoint.js');
 const office = require('./sim_office.js');
+const eplus = require('./sim_eplus.js');
 const openfddRoles = require('../nf/openfdd_roles.js');
 const simSiteConfig = require('./sim_site_config.js');
 
@@ -220,6 +221,13 @@ function catalog(rec, opts) {
       simOnly: attrs.nfftSimOnly === 'true',
     };
   });
+  if (layout === 'office') {
+    // Where each value comes from when the plant is the EnergyPlus co-sim (energyplus, derived, synthetic, ...).
+    for (const p of points) {
+      const b = eplus.bind(p.sourceId, /(^|,)writable(,|$)/.test(p.markers));
+      if (b) /** @type {any} */ (p).simSource = b.src;
+    }
+  }
   if (withExtras) {
     for (const p of opoint.EXTRA_POINTS) {
       points.push({
@@ -443,16 +451,18 @@ function stepPhysics(values, opts) {
 }
 
 /**
- * Illustrative teaching fan for the office rooftop unit, sized to the 36 boxes' summed maximum (12.43 m3/s):
- * fan total pressure = speed^2 * p0 - a * Q^2 (Pa, m3/s), so 750 Pa at 12.5 m3/s and full speed; duct static at the
- * sensor = fan pressure - b * Q^2 (400 Pa at the design point, the same headroom the 30-box fan had). Replaced by EnergyPlus design values when a design file is loaded in the page.
+ * Teaching fan for the office rooftop unit, on the ACME EnergyPlus fan's design point (600 Pa rated rise at
+ * 7.19 m3/s, alfalfa-energyplus-worker PR #16): fan total pressure = speed^2 * p0 - a * Q^2 (Pa, m3/s), so 600 Pa at
+ * 7.19 m3/s and full speed; duct static at the sensor = fan pressure - b * Q^2 (250 Pa at the design point). The
+ * same curve backs the synthetic duct static when the plant is the EnergyPlus co-sim (sim_eplus.FAN).
  */
-const OFFICE_FAN = Object.freeze({ p0: 1000, a: 1.6, b: 2.24, eta: 0.65, minSpeed: 0.25, designFlowM3s: 12.5, designPressurePa: 750 });
+const OFFICE_FAN = Object.freeze({ ...(eplus.FAN || { p0: 800, a: 3.865, b: 6.764, minSpeed: 0.25, designFlowM3s: 7.19, designPressurePa: 600 }), eta: 0.65 });
 /**
- * Illustrative hot-water pump sized to the 36 reheat coils: shutoff head h0 (kPa) at full speed, curve droop a and
- * main piping loss k (kPa per (L/s)^2), branch design differential pressure, bypass flow and the design point.
+ * Teaching hot-water pump on the ACME EnergyPlus pump's design point (179.4 kPa rated head at 0.893 L/s): shutoff
+ * head h0 (kPa) at full speed, curve droop a and main piping loss k (kPa per (L/s)^2), branch design differential
+ * pressure, bypass flow and the design point. With every reheat valve open the loop holds 40 kPa at about 92 % speed.
  */
-const OFFICE_PUMP = Object.freeze({ h0: 180, a: 6.7, k: 4, branchDpKpa: 40, bypassLs: 0.3, minSpeed: 0.3, designFlowLs: 3.0, designHeadKpa: 140 });
+const OFFICE_PUMP = Object.freeze({ h0: 251, a: 170, k: 30, branchDpKpa: 40, bypassLs: 0.03, minSpeed: 0.3, designFlowLs: eplus.PUMP ? eplus.PUMP.designFlowLs : 0.893, designHeadKpa: eplus.PUMP ? eplus.PUMP.designHeadKpa : 179.4 });
 
 const clamp = (/** @type {number} */ v, /** @type {number} */ lo, /** @type {number} */ hi) => Math.max(lo, Math.min(hi, v));
 const r1 = (/** @type {number} */ v) => Math.round(v * 10) / 10;
@@ -629,9 +639,14 @@ function hotWater(next, p, boxes, pump) {
   return { values: out, dp, q, speed: s, c };
 }
 
-/** Reheat coil design water flow (L/s) for a box, from its design maximum airflow (L/s). @param {number} maxLs */
+/**
+ * Reheat coil design water flow (L/s) for a box, from its design maximum airflow (L/s): the plant's EnergyPlus design
+ * flow shared over the layout's boxes by design airflow (ACME: 0.893 L/s over 7193 L/s, 0.019 L/s for a 150 L/s box).
+ * @param {number} maxLs
+ */
 function reheatDesignLs(maxLs) {
-  return Math.round((0.05 + clamp((maxLs - 180) / 340, 0, 1) * 0.05) * 1000) / 1000;
+  const total = office.LAYOUT.zones.reduce((/** @type {number} */ t, /** @type {any} */ z) => t + (Number(z.max_flow_ls) || 0), 0) || 7193;
+  return Math.round(maxLs * ((eplus.PUMP ? eplus.PUMP.designFlowLs : 0.893) / total) * 10000) / 10000;
 }
 
 
@@ -947,6 +962,14 @@ function tagPayload(cat, listing, planned, createdThisTick) {
     if (p.kind) attrs.kind = p.kind;
     if (p.unit) attrs.unit = p.unit;
     if (p.simOnly) /** @type {any} */ (attrs).nfftSimOnly = 'true';
+    if (p.simSource) /** @type {any} */ (attrs).nfftSimSource = p.simSource;
+    if (/(^|,)nfftSimEngine(,|$)/.test(p.markers) && office.LAYOUT.eplus) {
+      // The engine point names the co-sim model it would run, from the layout data model; its value says which plant
+      // actually ran (0 JS teaching plant, 1 live EnergyPlus, 2 external co-sim, 3 fake co-sim).
+      /** @type {any} */ (attrs).nfftSimModel = String(office.LAYOUT.eplus.model_id);
+      /** @type {any} */ (attrs).nfftSimEngineVersion = String(office.LAYOUT.eplus.energyplus_version || '');
+      /** @type {any} */ (attrs).nfftSimTimestepMin = String(office.LAYOUT.eplus.timestep_minutes || 1);
+    }
     if (p.roleRef) /** @type {any} */ (attrs).roleRef = p.roleRef;
     /** @type {{ name: string, layer: string, attrs: any, uuid?: string }} */
     // Haystack tags live in the model layer. A row without a layer is accepted by NF 3.10 and tags nothing.

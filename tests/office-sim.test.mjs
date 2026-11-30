@@ -53,7 +53,7 @@ test('stepOffice: max cooling raises the fan speed, holds duct static and keeps 
   assert.ok(v['rtu-1.sf-speed-fb'] < 95);
   assert.ok(Math.abs(v['rtu-1.dsp'] - 175) < 17.5, `static ${v['rtu-1.dsp']}`);
   const q = Object.keys(v).filter((k) => /^vav-.*\.flow$/.test(k)).reduce((t, k) => t + v[k], 0);
-  assert.ok(q > 11000 && q < 12500, `flow ${q}`);
+  assert.ok(q > 6500 && q < 7300, `flow ${q} (EnergyPlus design 7193 L/s)`);
 });
 
 test('stepOffice: recirculation makes MAT track RAT and DAT carry fan heat', () => {

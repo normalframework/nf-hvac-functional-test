@@ -34,6 +34,32 @@ vendored Open-FDD roles file; no site, equipment or point names are hard-coded i
 - Do not run the simulator, the co-sim or functional-test writes on a live station. Do not deploy the co-sim or the
   sim device to a production station or to a 1 GB Raspberry Pi; they are for an office or local NF instance only.
 
+## Psychrometrics and airside curves
+
+`static/psychro-model.js` (PsychroLib 2.5.0, vendored unmodified in `static/vendor/psychrolib/`, SHA-256 pinned in
+`tests/psychro.test.mjs`), `static/airside-curves.js` and `static/psychro-view.js` draw the Airside tab's
+psychrometric chart and performance curves from the same overview model as the schematic. Read only.
+
+- SI inside. Pressure from the site `geoElevation` tag (standard atmosphere), else sea level, and the page says which.
+- Source quality on every value: `measured` (real site point), `derived` (formula shown), `eplus_live` (sim point
+  with source `energyplus` while the engine reports live EnergyPlus), `eplus_fill`, `sim` (JS teaching plant, fake or
+  external co-sim, or a synthetic, derived or command sim point), `design`, `illustrative`, `missing`. A derived value
+  carries the worst quality of its inputs. Never label a teaching-plant or synthetic value as measured or EnergyPlus.
+- A state with no humidity stays incomplete (dotted dry-bulb marker); the loop is open and no load is computed from
+  it. The off-coil state uses DAT minus the design fan rise and, without a supply humidity sensor, a stated wet-coil
+  assumption (95 % RH, never adding moisture).
+- Curves are only drawn from signals the model has. Synthetic duct static and synthetic fan-speed feedback do not
+  carry a curve (static is unsupported; speed falls back to the command, labelled). Missing fan power or VAV damper
+  values make that curve unsupported with the missing input named.
+- Data model today (office layout): AHU OAT, RAT, MAT, DAT, return air humidity (`ra-rh`), OA damper, fan speed
+  command, VAV flow, max flow and damper. No outdoor, mixed or supply humidity, no AHU supply airflow (the page sums
+  the box airflows and says so), no fan power. The JS teaching plant does not model moisture: `ra-rh` stays at its
+  catalog value.
+- Gap-fill contract (not implemented): `loop(ahu, { fill: { O: { rh, t, q }, ... } })` in `psychro-model.js` fills only missing
+  inputs, keeps the fill's quality (`eplus_fill`, or `sim` for the teaching plant) and never turns a loop measured. A
+  calibrated EnergyPlus model feeding that is a follow-up; it would need the co-sim to emit outdoor and supply
+  humidity, which the current map does not.
+
 ## Simulator engines
 
 The plant behind the simulator points is chosen by `NFFT_SIM_ENGINE` on the BACnet sim device (`sim-device/`).

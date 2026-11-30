@@ -53,6 +53,11 @@
 <script defer src="schem-kit.js"></script>
 <script defer src="flow-anim.js"></script>
 <script defer src="airside-view.js"></script>
+<!-- PsychroLib 2.5.0, vendored unmodified (static/vendor/psychrolib/README.md). -->
+<script defer src="vendor/psychrolib/psychrolib.js"></script>
+<script defer src="psychro-model.js"></script>
+<script defer src="airside-curves.js"></script>
+<script defer src="psychro-view.js"></script>
 <script defer src="waterside-view.js"></script>
 <script defer src="sequence-view.js"></script>
 <script defer src="nf-schedule-view.js"></script>
@@ -95,6 +100,7 @@
 
   <section class="tab" id="tab-airside">
     <div id="airView"></div>
+    <div id="airPsychro" class="mt"></div>
     <div class="panel">
       <h2>Supply fan operating point <span class="hint">fan curve, duct system curve and the live operating point, from the data model · read only</span>
         <button class="btn" type="button" id="airRefresh">Re-read model</button>

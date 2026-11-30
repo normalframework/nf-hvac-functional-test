@@ -64,7 +64,7 @@
       "equipment": "ahu",
       "kind": "passthrough",
       "status": "available",
-      "note": "SetpointManager:Warmest maximum setpoint temperature (actuator 'rtu-1 PackagedVAV Warmest'). The model's warmest reset still runs under it, so a written value caps the supply air temperature setpoint: the setpoint equals it while every zone is satisfied at that supply temperature and goes lower when a zone needs colder air. Null releases the cap back to the model's own maximum.",
+      "note": "EMS System Node Setpoint on the supply fan outlet node, the node the model's warmest-zone SAT reset manager controls (alfalfa-energyplus-worker PR #22). A written value replaces the manager's setpoint for that step, and the coil setpoints derived from it move with it. Null hands control back to the manager. Older workers bound a setpoint manager field that EnergyPlus does not expose, and dropped the write without saying so.",
       "name": "supply_air_temp_setpoint",
       "worker_unit": "C"
     },

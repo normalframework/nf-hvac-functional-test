@@ -84,7 +84,7 @@ Matching is longest tag set, then a hard rule: a `cmd` marker keeps only roles t
 
 `hooks/lib/core/model/rdf.js` no longer splits Turtle. `loadRdfModel`, `parseTtl`, and `loadRdfMap` throw `RdfInputDisabledError`. `schema/rdf-role-map.json` is removed so local-name types cannot bind a role. `matchRoleIri` matches the full IRI and returns null on zero or several roles. `schema/shared-role-file.pin.json` records Oxigraph 0.5.13, the 223P ontology sha256, and a null role-file hash. `checkVendoredRoleFile` fails when a vendored file's sha256 differs from that pin.
 
-Superseded in part by D29: the hooks will not get an RDF planner. Oxigraph 0.5.13 is vendored for the page's graphic only. The shared Turtle role file, a persistent graph, SPARQL over a stored model and SHACL validation of models belong to the Open-FDD NF app, not this repo. `docs/superpowers/plans/2026-11-26-rdf-alignment.md` is kept as history.
+Superseded in part by D29: the hooks will not get an RDF planner. Oxigraph 0.5.13 is vendored for the page's graphic only. The shared Turtle role file, a persistent graph, SPARQL over a stored model and SHACL validation of models belong to the Open-FDD NF app, not this repo. The original RDF alignment plan was removed in the monorepo cleanup; git history keeps it.
 
 Update: Oxigraph 0.5.13 is now vendored at `static/vendor/oxigraph/` (the same files as the Open-FDD NF app), used by the page's functional test graphic only (D25, D26). The hooks still refuse Turtle; the test plan is still built from the site config and Haystack tags.
 

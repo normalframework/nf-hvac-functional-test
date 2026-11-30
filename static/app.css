@@ -93,32 +93,6 @@ pre.rrule { margin: 8px 0 0; background: #0a0f1e; border: 1px solid var(--line);
 .save-bar { position: sticky; bottom: 0; display: flex; gap: 10px; align-items: center; justify-content: flex-end; padding: 10px 0; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(6px); }
 .save-bar .dirty { color: var(--warm); font-weight: 600; }
 
-/* ---- weekly grid ---- */
-.week { user-select: none; touch-action: none; }
-.week-head, .week-row { display: grid; grid-template-columns: 120px 1fr; }
-.week-hours { display: grid; grid-template-columns: repeat(24, 1fr); font-size: 10px; color: var(--muted); }
-.week-hours span { border-left: 1px solid var(--cell-line); padding-left: 3px; }
-.week-day { font-size: 12px; padding: 8px 8px 0 0; color: var(--muted); }
-.week-day b { color: var(--text); display: block; font-size: 13px; }
-.week-day .ev { color: var(--tag-odd-text); background: var(--tag-odd-bg); border-radius: 6px; padding: 1px 6px; font-size: 10px; display: inline-block; margin-top: 2px; }
-.week-day.today b { color: var(--accent); }
-.week-lane { position: relative; height: 46px; margin: 3px 0; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line); cursor: crosshair; overflow: hidden;
-  background-image: repeating-linear-gradient(90deg, transparent 0, transparent calc(100% / 24 - 1px), var(--cell-line) calc(100% / 24 - 1px), var(--cell-line) calc(100% / 24)); }
-.week-lane.event { border-color: var(--warm); }
-.week-occ { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 30%, transparent) 0 4px, transparent 4px 9px); pointer-events: none; }
-.week-eventfill { position: absolute; inset: 0; background: color-mix(in srgb, var(--warm) 14%, transparent); pointer-events: none; }
-.week-block { position: absolute; top: 6px; bottom: 6px; border-radius: 7px; background: linear-gradient(135deg, var(--cool), var(--accent)); color: #04111d; font-size: 11px; font-weight: 600;
-  display: flex; align-items: center; justify-content: center; cursor: grab; box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 40%, transparent); white-space: nowrap; overflow: hidden; }
-.week-block.drag { cursor: grabbing; opacity: .9; }
-.week-block .h { position: absolute; top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
-.week-block .h.l { left: 0; } .week-block .h.r { right: 0; }
-.week-block.ghost { background: color-mix(in srgb, var(--accent) 35%, transparent); box-shadow: none; }
-.week-run { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; transform: rotate(45deg); background: var(--accent); border: 2px solid var(--panel); z-index: 2; pointer-events: auto; }
-.week-run.skip { background: var(--muted); }
-.week-now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--hot); z-index: 3; pointer-events: none; }
-.lg-window { background: var(--accent); } .lg-occ { background: var(--muted); } .lg-event { background: var(--warm); } .lg-run { background: var(--accent); border-radius: 2px !important; transform: rotate(45deg); } .lg-skip { background: var(--muted); border-radius: 2px !important; transform: rotate(45deg); }
-.week-nav { margin-left: auto; }
-
 /* ---- air path ---- */
 .airpath svg { display: block; width: 100%; height: auto; }
 .ap-duct { fill: color-mix(in srgb, var(--accent) 10%, var(--panel2)); stroke: var(--line); }

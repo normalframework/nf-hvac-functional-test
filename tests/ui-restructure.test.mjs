@@ -49,7 +49,7 @@ test('page: Overview, Operating point and the weekly grid are gone; the new tabs
   const html = fs.readFileSync('static/index.html', 'utf8');
   for (const tab of ['sim', 'airside', 'waterside', 'machine', 'schedule', 'history']) assert.match(html, new RegExp(`data-tab="${tab}"`));
   for (const gone of ['data-tab="overview"', 'data-tab="opoint"', 'id="weekGrid"', 'data-tab="equipment"']) assert.ok(!html.includes(gone), gone);
-  assert.ok(fs.existsSync('static/week-grid.js'), 'the weekly grid widget code is kept for reuse');
+  assert.ok(!fs.existsSync('static/week-grid.js'), 'the unused weekly grid widget was removed');
 });
 
 test('page: Airside and Waterside are separate windows, each with its own state machine; suites split the sequences', () => {

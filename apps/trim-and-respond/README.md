@@ -8,10 +8,10 @@ The Guideline 36 generic trim and respond block that the air handler and plant r
 
 | Class | normalframework/obc |
 |---|---|
-| `Buildings.Controls.OBC.ASHRAE.G36.Generic.TrimAndRespond` | translated, but obc dropped a feedback loop; not usable until fixed upstream |
+| `Buildings.Controls.OBC.ASHRAE.G36.Generic.TrimAndRespond` | generated from the obc feedback-loop fix and checked; see [generated/obc](../../generated/obc/README.md) |
 
-Details and the obc blocker: [docs/CDL_COVERAGE.md](../../docs/CDL_COVERAGE.md). Generated logic will go under a
-`generated/` folder and is never edited by hand; bindings use Haystack roles; a per-site adapter does the I/O.
+Details: [docs/CDL_COVERAGE.md](../../docs/CDL_COVERAGE.md). The generated block is in `generated/obc/` and is never
+edited by hand; no hook uses it yet. Bindings will use Haystack roles; a per-site adapter does the I/O.
 
 ## Scope
 

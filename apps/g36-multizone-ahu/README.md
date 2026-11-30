@@ -8,9 +8,9 @@ Guideline 36 multiple-zone VAV air handler: supply air temperature and duct stat
 
 | Class | normalframework/obc |
 |---|---|
-| `Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.Controller` | translated, but obc dropped a feedback loop; not usable until fixed upstream |
-| `Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.SetPoints.SupplyTemperature` | translated, but obc dropped a feedback loop; not usable until fixed upstream |
-| `Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.SetPoints.SupplyFan` | translated, but obc dropped a feedback loop; not usable until fixed upstream |
+| `Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.Controller` | translated, but obc dropped a feedback loop; the fix closes it with a one-step delay (no state block in that loop), not checked yet |
+| `Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.SetPoints.SupplyTemperature` | generated from the obc feedback-loop fix and checked; see [generated/obc](../../generated/obc/README.md) |
+| `Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.SetPoints.SupplyFan` | generated from the obc feedback-loop fix and checked; see [generated/obc](../../generated/obc/README.md) |
 
 Details and the obc blocker: [docs/CDL_COVERAGE.md](../../docs/CDL_COVERAGE.md). Generated logic will go under a
 `generated/` folder and is never edited by hand; bindings use Haystack roles; a per-site adapter does the I/O.

@@ -24,8 +24,8 @@ pnpm install
 npx tsx src/index translate -i ./cxf -o out
 ```
 
-On Linux the output is identical to the `out/` folder committed in obc. On Windows obc writes `require()` paths with
-backslashes, which JavaScript reads as escapes, so the output does not load; run obc on Linux, macOS or WSL. Each
+On Linux the output is identical to the `out/` folder committed in obc. On Windows obc `c8230e8` writes `require()`
+paths with backslashes, which JavaScript reads as escapes, so the output does not load; the fix below corrects that. Each
 generated module was then loaded and stepped five times with empty inputs. That only shows the code runs; no
 generated sequence has been compared with LBNL reference results yet.
 
@@ -63,11 +63,11 @@ and fan coil units, from a Buildings snapshot older than master.
 - Errors that do not matter: the `Types` packages and `Interfaces` connectors have no block to translate, and three
   validation models use non-CDL sources (`Modelica.Blocks.Sources.Sine`, `Buildings.Controls.SetPoints.OccupancySchedule`).
 
-## Blocker: obc drops feedback loops
+## Feedback loops: fixed in a fork, proposed upstream
 
-Before ordering blocks, obc removes every edge that closes a loop (`translateGraph` in `src/translator.ts`) and the
-input stays unset. In CDL such loops are legal when they pass through a state block (`UnitDelay`, `Pre`), so the
-generated code is wrong wherever this happens:
+obc `c8230e8` removes every edge that closes a loop (`translateGraph` in `src/translator.ts`) and the input stays
+unset. In CDL such loops are legal when they pass through a block whose output does not depend on its current input
+(`UnitDelay`, `Pre`), so the generated code is wrong wherever this happens:
 
 | Class | Edge removed |
 |---|---|
@@ -78,29 +78,50 @@ generated code is wrong wherever this happens:
 | `G36.TerminalUnits.SeriesFanCVF.Controller` | `setOve` to `damVal` |
 | `G36.TerminalUnits.SeriesFanVVF.Controller` | `setOve` to `damVal` |
 
-Trim and respond shows it plainly. With the previous setpoint gone, the output is the clamped net change of one step,
-not the running setpoint. For example, with the setpoint starting at 50, limits 0 to 100, trim -1, respond +2 and
-3 requests later on, the CDL block should hold 50 during the delay, trim to 49, 48, ... and then rise 4 per step; the
-generated module holds 50, drops to 0 and then sits at 4. Every multiple-zone AHU set-point reset
-(supply air temperature, duct static pressure) is built on this block and every terminal unit uses
-`TimeSuppression`. So nothing generated is committed here yet. The fix belongs in obc: evaluate state blocks in two
-phases (read the held output first, update after the loop) instead of dropping the edge, and check the result against
-the LBNL validation results.
+With the setpoint feedback gone, trim and respond outputs the clamped change of one step instead of the running
+setpoint: starting at 50, limits 0 to 100, trim -1, respond +2 and 3 requests later on, it holds 50, drops to 0 and
+sits at 4 instead of trimming to 49, 48, ... and then rising 4 per step.
+
+The fix, in [bbartling/obc](https://github.com/bbartling/obc) commit `f401165` (branch
+`fix/feedback-loops-held-output`, proposed to normalframework/obc), reads the held output of a `UnitDelay` or `Pre`
+at the start of each step and still updates the block later in the step; `UnitDelay` now outputs the input just before
+the sample instant, as CDL's `pre(u)` does. Loops between composite blocks with no such block (the first two
+controllers and the series fan-powered units above) are closed with a one-step delay and a warning. It also writes
+`require()` paths with forward slashes, so obc now runs on Windows too. Checked with obc's new tests against the LBNL
+v11.0.0 reference results (the Buildings version of obc's CXF), stepping at 1 s:
+
+| Validation model | Signals | Before | After |
+|---|---|---|---|
+| `Generic.Validation.TrimAndRespond` | `trimRespondLogic.y`, `trimRespondLogic1.y` | 6 and 62 of 101 points | 101 and 101 |
+| `AHUs.MultiZone.VAV.SetPoints.Validation.SupplyTemperature` | `conTSupSet.TAirSupSet` | fails | 101 of 101 |
+| `AHUs.MultiZone.VAV.SetPoints.Validation.SupplyFan` | static pressure set point (`staPreSetRes.y`) | fails | 101 of 101 |
+| `Generic.Validation.TimeSuppressionPositiveStartTime` | both outputs | 101 of 101 | 101 of 101 |
+| `TerminalUnits.Reheat.Validation.Controller` | `VSet_flow`, `yVal`, `yZonTemResReq` | 101 of 101 | 101 of 101 |
+| `CDL.Discrete.Validation.UnitDelay` | `unitDelay1.y` (1 ms step) | fails | matches |
+
+Left for later: the third trim and respond instance in that validation model is switched on 12 microseconds before a
+sample instant, which a fixed step cannot resolve; obc's `Ramp` treats `startTime` as relative to when it was created;
+the SupplyFan fan speed (PID) and the reheat damper output still differ from the references; and obc does not translate
+conditional components (`if have_perZonRehBox`), so `SupplyFan` is only right with the default
+`have_perZonRehBox = false`.
+
+The three resets and the CDL blocks they use are vendored in [generated/obc](../generated/obc/README.md), built from
+that commit; `apps/catalog.json` marks them `generated`. The other rows keep their result against obc `c8230e8`.
 
 ## Systems
 
 | App | Status | LBNL CDL classes (obc result) | Scope kinds (default OFF) | EnergyPlus bundle |
 |---|---|---|---|---|
 | [functional-test](../apps/functional-test/) | implemented | none (active tests stay JS) | `ahu`, `zone`, `boiler_plant`, `boiler`, `pump` | `acme_office_cz6a` |
-| [airside-g36](../apps/airside-g36/) | reference | `G36.AHUs.MultiZone.VAV.SetPoints.SupplyTemperature` (translated, dropped loop)<br>`G36.AHUs.MultiZone.VAV.SetPoints.SupplyFan` (translated, dropped loop) | `ahu`, `zone` | `acme_office_cz6a` |
-| [g36-multizone-ahu](../apps/g36-multizone-ahu/) | placeholder | `G36.AHUs.MultiZone.VAV.Controller` (translated, dropped loop)<br>`G36.AHUs.MultiZone.VAV.SetPoints.SupplyTemperature` (translated, dropped loop)<br>`G36.AHUs.MultiZone.VAV.SetPoints.SupplyFan` (translated, dropped loop) | `ahu` | `acme_office_cz6a`, `ashrae901_large_office_chw` |
+| [airside-g36](../apps/airside-g36/) | reference | `G36.AHUs.MultiZone.VAV.SetPoints.SupplyTemperature` (generated)<br>`G36.AHUs.MultiZone.VAV.SetPoints.SupplyFan` (generated) | `ahu`, `zone` | `acme_office_cz6a` |
+| [g36-multizone-ahu](../apps/g36-multizone-ahu/) | placeholder | `G36.AHUs.MultiZone.VAV.Controller` (translated, dropped loop)<br>`G36.AHUs.MultiZone.VAV.SetPoints.SupplyTemperature` (generated)<br>`G36.AHUs.MultiZone.VAV.SetPoints.SupplyFan` (generated) | `ahu` | `acme_office_cz6a`, `ashrae901_large_office_chw` |
 | [g36-singlezone-ahu](../apps/g36-singlezone-ahu/) | placeholder | `G36.AHUs.SingleZone.VAV.Controller` (translated, dropped loop) | `ahu` | no bundle yet |
 | [g36-vav-terminal-units](../apps/g36-vav-terminal-units/) | placeholder | `G36.TerminalUnits.CoolingOnly.Controller` (translated, dropped loop)<br>`G36.TerminalUnits.Reheat.Controller` (translated, dropped loop)<br>`G36.TerminalUnits.ParallelFanCVF.Controller` (translated, dropped loop)<br>`G36.TerminalUnits.ParallelFanVVF.Controller` (translated, dropped loop)<br>`G36.TerminalUnits.SeriesFanCVF.Controller` (translated, dropped loop)<br>`G36.TerminalUnits.SeriesFanVVF.Controller` (translated, dropped loop) | `zone` | `acme_office_cz6a`, `ashrae901_large_office_chw` |
 | [g36-dual-duct-terminal-units](../apps/g36-dual-duct-terminal-units/) | placeholder | `G36.TerminalUnits.DualDuctColdDuctMin.Controller` (translated, dropped loop)<br>`G36.TerminalUnits.DualDuctMixConDischargeSensor.Controller` (translated, dropped loop)<br>`G36.TerminalUnits.DualDuctMixConInletSensor.Controller` (translated, dropped loop)<br>`G36.TerminalUnits.DualDuctSnapActing.Controller` (translated, dropped loop) | `zone` | no bundle yet |
 | [g36-fan-coil-units](../apps/g36-fan-coil-units/) | placeholder | `G36.FanCoilUnits.Controller` (no CXF in obc) | `zone` | no bundle yet |
 | [g36-zone-groups](../apps/g36-zone-groups/) | placeholder | `G36.ZoneGroups.OperationMode` (translated)<br>`G36.ZoneGroups.ZoneStatus` (translated)<br>`G36.ZoneGroups.ZoneGroupSystem` (translated)<br>`G36.ZoneGroups.GroupStatus` (no CXF in obc)<br>`G36.ThermalZones.Setpoints` (translated)<br>`G36.ThermalZones.ControlLoops` (translated) | `ahu`, `zone` | `acme_office_cz6a` |
 | [optimal-start](../apps/optimal-start/) | placeholder | `OBC.Utilities.OptimalStart` (no CXF in obc) | `ahu`, `zone` | `acme_office_cz6a` |
-| [trim-and-respond](../apps/trim-and-respond/) | placeholder | `G36.Generic.TrimAndRespond` (translated, dropped loop) | `ahu`, `chiller_plant`, `boiler_plant` | `acme_office_cz6a`, `ashrae901_large_office_chw` |
+| [trim-and-respond](../apps/trim-and-respond/) | placeholder | `G36.Generic.TrimAndRespond` (generated) | `ahu`, `chiller_plant`, `boiler_plant` | `acme_office_cz6a`, `ashrae901_large_office_chw` |
 | [chiller-plant](../apps/chiller-plant/) | implemented | `G36.Plants.Chillers.Controller` (no CXF in obc)<br>`G36.Plants.Chillers.SetPoints.ChilledWaterPlantReset` (no CXF in obc)<br>`G36.Plants.Chillers.SetPoints.ChilledWaterSupply` (no CXF in obc) | `chiller_plant`, `chiller`, `pump` | `ashrae901_large_office_chw` |
 | [cooling-towers](../apps/cooling-towers/) | placeholder | `G36.Plants.Chillers.Towers.Controller` (no CXF in obc) | `cooling_tower`, `pump` | `ashrae901_large_office_chw` |
 | [boiler-plant](../apps/boiler-plant/) | placeholder | `OBC.ASHRAE.PrimarySystem.BoilerPlant` (not in Buildings)<br>`OBC.Utilities.SetPoints.SupplyReturnTemperatureReset` (no CXF in obc) | `boiler_plant`, `boiler`, `pump` | `acme_office_cz6a` |

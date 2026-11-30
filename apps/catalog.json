@@ -1,9 +1,10 @@
 {
   "version": 1,
-  "description": "One row per app folder under apps/: status, the LBNL CDL classes it maps to, the normalframework/obc translation result, the equipment kinds its scope entry covers (default OFF), the Open-FDD roles it needs and the EnergyPlus bundle that would exercise it. Summary table in docs/CDL_COVERAGE.md. obc status values: translated (obc output loads and steps, behaviour not verified against LBNL references), translated_dropped_loop (obc output loads but obc removed a feedback edge, see docs/CDL_COVERAGE.md), not_in_obc_cxf (the class is in Buildings but obc has no CXF for it, so it was not attempted), not_in_buildings_master (no merged LBNL sequence), unknown.",
+  "description": "One row per app folder under apps/: status, the LBNL CDL classes it maps to, the normalframework/obc translation result, the equipment kinds its scope entry covers (default OFF), the Open-FDD roles it needs and the EnergyPlus bundle that would exercise it. Summary table in docs/CDL_COVERAGE.md. obc status values: generated (built by obc with the feedback-loop fix, vendored in generated/obc/ and checked against LBNL reference results), translated (obc output loads and steps, behaviour not verified against LBNL references), translated_dropped_loop (obc output loads but obc removed a feedback edge, see docs/CDL_COVERAGE.md; fixed in the obc_fix commit, not yet checked for this class), not_in_obc_cxf (the class is in Buildings but obc has no CXF for it, so it was not attempted), not_in_buildings_master (no merged LBNL sequence), unknown.",
   "references": {
     "buildings": "lbl-srg/modelica-buildings master bdc6ba4 (Buildings 15.0.0 development, 2026-11-27)",
     "obc": "normalframework/obc c8230e8",
+    "obc_fix": "bbartling/obc f40116556dbd9f36c948537a843c39b0cf0bcf3c (feedback-loop fix, proposed upstream; generated/obc/ is built from it)",
     "gl36_demo": "normalframework/gl36-demo ee441c6"
   },
   "apps": [
@@ -33,8 +34,8 @@
       "status": "reference",
       "safety_class": "optimization",
       "cdl": [
-        { "class": "Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.SetPoints.SupplyTemperature", "obc": "translated_dropped_loop" },
-        { "class": "Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.SetPoints.SupplyFan", "obc": "translated_dropped_loop" }
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.SetPoints.SupplyTemperature", "obc": "generated" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.SetPoints.SupplyFan", "obc": "generated" }
       ],
       "scope": {
         "kinds": ["ahu", "zone"],
@@ -57,8 +58,8 @@
       "safety_class": "optimization",
       "cdl": [
         { "class": "Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.Controller", "obc": "translated_dropped_loop" },
-        { "class": "Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.SetPoints.SupplyTemperature", "obc": "translated_dropped_loop" },
-        { "class": "Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.SetPoints.SupplyFan", "obc": "translated_dropped_loop" }
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.SetPoints.SupplyTemperature", "obc": "generated" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.SetPoints.SupplyFan", "obc": "generated" }
       ],
       "scope": {
         "kinds": ["ahu"],
@@ -225,7 +226,7 @@
       "status": "placeholder",
       "safety_class": "optimization",
       "cdl": [
-        { "class": "Buildings.Controls.OBC.ASHRAE.G36.Generic.TrimAndRespond", "obc": "translated_dropped_loop" }
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.Generic.TrimAndRespond", "obc": "generated" }
       ],
       "scope": {
         "kinds": ["ahu", "chiller_plant", "boiler_plant"],

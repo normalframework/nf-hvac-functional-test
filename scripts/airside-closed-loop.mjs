@@ -81,7 +81,7 @@ const nf = {
 const root = fs.mkdtempSync(path.join(os.tmpdir(), `airside-${engine}-`));
 const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
 const bindingFile = args.binding || path.join(here, '..', 'sim-device', 'bindings', 'acme_office_cz6a.worker-cosim-http-1.0.json');
-const client = new CosimClient({ baseUrl: url, stateFile: path.join(root, 'cosim.json'), bindingFile });
+const client = new CosimClient({ baseUrl: url, stateFile: path.join(root, 'cosim.json'), bindingFile, fastForward: false });
 const t0 = Date.now();
 await client.start();
 const caps = client.info && client.info.capabilities ? client.info.capabilities : {};
@@ -93,14 +93,20 @@ const toMs = (t) => {
 };
 
 const rows = [];
+let ff = 0;
 try {
-// Fast-forward to the start hour with nothing held, so both engines see the same plant.
-while (true) {
-  const r = await stepCosimDetailed(client, cat, values, []);
-  values = { ...values, ...r.values };
-  simMs = toMs(r.record.simulation_time);
-  if (new Date(simMs).getUTCHours() >= startHour) break;
-}
+// Fast-forward with nothing held, so both engines see the same plant: through EnergyPlus's warmup days (the worker
+// marks those steps warmup: true and reports no supply airflow) and on to the start hour of the first real day.
+  while (true) {
+    const st = await client.step(1);
+    ff += 1;
+    simMs = toMs(st.simulation_time);
+    if (!st.warmup && new Date(simMs).getUTCHours() >= startHour) break;
+    if (ff > 40000) throw new Error('fast-forward did not leave warmup in 40000 steps');
+  }
+  const first = await stepCosimDetailed(client, cat, values, []);
+  values = { ...values, ...first.values };
+  simMs = toMs(first.record.simulation_time);
 for (let i = 0; i < minutes; i += 1) {
   const status = await runAirside({ client: nf, root, config, scope, engine, nowMs: simMs, ftActive: false, servicePriority: 13, periodS: 60 });
   for (const [sid, v] of held) values[sid] = v;
@@ -159,6 +165,7 @@ const summary = {
   mean_fan_speed_synthetic_pct: mean(on.map((r) => r.fan_speed_synthetic_pct)),
   fan_power_index_synthetic: mean(on.map((r) => (typeof r.fan_speed_synthetic_pct === 'number' ? (r.fan_speed_synthetic_pct / 100) ** 3 : null))),
   rejected_steps: rows.filter((r) => r.rejected).length,
+  fast_forward_steps: ff,
   capabilities: { run_period_calendar_start: caps.run_period_calendar_start, operational_start_simulation_time: caps.operational_start_simulation_time },
 };
 fs.writeFileSync(out, JSON.stringify({ summary, rows }, null, 1));

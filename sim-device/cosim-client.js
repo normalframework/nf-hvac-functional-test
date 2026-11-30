@@ -40,7 +40,7 @@ class CosimClient {
   /**
    * @param {{ baseUrl: string, timeoutMs?: number, createTimeoutMs?: number, warmupTimeoutMs?: number, pollMs?: number,
    *   stateFile?: string, modelId?: string, timestepMinutes?: number, binding?: any, bindingFile?: string, layout?: any,
-   *   sleep?: (ms: number) => Promise<void> }} o
+   *   sleep?: (ms: number) => Promise<void>, fastForward?: boolean, maxFastForwardSteps?: number }} o
    *   timeoutMs: each ordinary request (default 120 s). createTimeoutMs: session create, which loads the model and may
    *   run EnergyPlus sizing and warmup before it answers (default 15 min). warmupTimeoutMs: how long to wait for a
    *   cosim-http/1.0 session to report running (default 15 min). stateFile keeps the session id between step.js
@@ -62,6 +62,11 @@ class CosimClient {
     this.pollMs = o.pollMs === undefined ? 2000 : o.pollMs;
     this.sleep = o.sleep || ((/** @type {number} */ ms) => new Promise((ok) => setTimeout(ok, ms)));
     this.stateFile = o.stateFile || '';
+    // cosim-http/1.0 holds the EnergyPlus clock through the warmup days too (alfalfa-energyplus-worker steps them one
+    // request at a time, warmup: true, no supply airflow). A new session is stepped through them, with nothing held,
+    // to the service's operational_start_simulation_time before the first real step.
+    this.fastForward = o.fastForward !== false;
+    this.maxFastForwardSteps = o.maxFastForwardSteps || 40000;
     /** @type {string | null} */
     this.sessionId = null;
     /** @type {any} */
@@ -138,7 +143,37 @@ class CosimClient {
     this.info = await this.call('/v1/sessions', 'POST', { model_id: this.modelId, timestep_minutes: this.timestepMinutes }, this.createTimeoutMs);
     this.sessionId = String(this.info.session_id);
     this.save();
-    return this.awaitReady(t0);
+    const ready = await this.awaitReady(t0);
+    if (this.fastForward) await this.skipWarmup();
+    return ready;
+  }
+
+  /**
+   * cosim-http/1.0: step a new session, with nothing held, until it is out of EnergyPlus warmup and at the service's
+   * operational start (capabilities.operational_start_simulation_time, "MM-DDTHH:MM"). Recorded in timings.
+   */
+  async skipWarmup() {
+    if (this.contract !== 'cosim-http/1.0') return { steps: 0 };
+    const t0 = Date.now();
+    const caps = (this.info && this.info.capabilities) || (this.capabilities && this.capabilities.capabilities) || {};
+    const target = clockMinutes(caps.operational_start_simulation_time);
+    let n = 0;
+    /** @type {any} */
+    let st = null;
+    while (n < this.maxFastForwardSteps) {
+      st = await this.call(`/v1/sessions/${this.sessionId}/step`, 'POST', undefined, Math.max(this.timeoutMs, 15 * 60000));
+      n += 1;
+      const now = clockMinutes(st.simulation_time);
+      if (!st.warmup && (target === null || (now !== null && now >= target))) break;
+    }
+    if (st && st.warmup) throw new CosimError('warmup_not_done', `session ${this.sessionId} still in warmup after ${n} steps`, { steps: n });
+    if (st) {
+      this.last = { steps: Number(st.step_index), simulation_time: st.simulation_time || null };
+      this.lastOutputs = st.outputs || [];
+    }
+    this.timings.push({ wall_ms: Date.now() - t0, phase: 'fast_forward' });
+    this.save();
+    return { steps: n, simulation_time: st ? st.simulation_time : null };
   }
 
   /**

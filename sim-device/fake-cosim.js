@@ -213,9 +213,10 @@ const WORKER_OUTPUTS = Object.freeze({
  * - missingOutputs: worker names whose rows come back null with source and quality "missing" (default: damper
  *   position and the hot-water temperatures, as on the worker at 9f6c3e1);
  * - warmupPolls: session GETs that report "starting" before "running".
+ * - warmupSteps: step replies marked warmup: true (EnergyPlus warmup days, as the worker reports them) before real ones.
  * - modelDownload true: advertise model_download and serve GET /v1/sessions/{id}/model and /v1/models/{bundle}/idf
  *   (a fake IDF); idfCorrupt true reports a SHA-256 that does not match the bytes.
- * @param {{ port?: number, layout?: any, startMinute?: number, coilAvailability?: boolean, nullRelease?: boolean, applyLag?: boolean, silentUnknown?: boolean, missingOutputs?: string[], warmupPolls?: number, modelDownload?: boolean, idfCorrupt?: boolean }} [o]
+ * @param {{ port?: number, layout?: any, startMinute?: number, coilAvailability?: boolean, nullRelease?: boolean, applyLag?: boolean, silentUnknown?: boolean, missingOutputs?: string[], warmupPolls?: number, warmupSteps?: number, operationalStart?: string, modelDownload?: boolean, idfCorrupt?: boolean }} [o]
  * @returns {Promise<{ url: string, close: () => Promise<void>, sessions: Map<string, any> }>}
  */
 function startFakeWorker(o = {}) {
@@ -223,7 +224,7 @@ function startFakeWorker(o = {}) {
   const coils = o.coilAvailability !== false;
   const missingOutputs = new Set(o.missingOutputs || ['damper_position', 'hw_supply_temp', 'hw_return_temp']);
   const CONTRACT = 'cosim-http/1.0';
-  const capabilities = { contract_version: CONTRACT, model_download: o.modelDownload === true, supports_null_release: o.nullRelease !== false, supports_command_correlation: true, vav_max_flow_strategy: 'scheduled_minimum_air_flow_fraction_to_terminal_maximum', oa_recirc_strategy: 'outdoor_air_controller_mass_flow_override', coil_off_strategy: coils ? 'availability_schedule_override' : null };
+  const capabilities = { contract_version: CONTRACT, model_download: o.modelDownload === true, supports_null_release: o.nullRelease !== false, supports_command_correlation: true, vav_max_flow_strategy: 'scheduled_minimum_air_flow_fraction_to_terminal_maximum', oa_recirc_strategy: 'outdoor_air_controller_mass_flow_override', coil_off_strategy: coils ? 'availability_schedule_override' : null, ...(o.operationalStart ? { operational_start_simulation_time: o.operationalStart } : {}) };
   /** @type {Map<string, any>} */
   const sessions = new Map();
   let n = 0;
@@ -354,7 +355,7 @@ function startFakeWorker(o = {}) {
         const reply = o.applyLag && Object.keys(batch).length
           ? { step_index: prev.steps, simulation_time: simTime(prev.minute), outputs: prev.rows, commands_applied: {}, applied_at_step_index: null, actuator_resets_acknowledged: [] }
           : { step_index: s.steps, simulation_time: simTime(s.minute), outputs: s.rows, commands_applied: applied, applied_at_step_index: Object.keys(applied).length ? s.steps : null, actuator_resets_acknowledged: resets };
-        return send(200, { session_id: s.id, warmup: false, meta: { mode: 'fake' }, command_id: `obs-${s.steps}`, request_command_id: `req-${s.steps}`, completed_at_step_index: reply.step_index, ...reply });
+        return send(200, { session_id: s.id, warmup: s.steps <= (o.warmupSteps || 0), meta: { mode: 'fake' }, command_id: `obs-${s.steps}`, request_command_id: `req-${s.steps}`, completed_at_step_index: reply.step_index, ...reply });
       }
       return send(404, { detail: 'not found' });
     });

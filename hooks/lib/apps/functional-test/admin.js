@@ -512,6 +512,10 @@ async function drive(session) {
     writeState(session.root, { ...saved, abort_request: null, pending_start: null });
     return;
   }
+  // NF keeps the tick process alive: a finished runner must not block the next queued start.
+  if (session.runner && saved.pending_start && !ACTIVE.has(session.runner.state && session.runner.state.phase)) {
+    session.runner = null;
+  }
   if (!session.runner && saved.pending_start && session.factory) {
     const runner = await session.factory(saved.pending_start);
     if (!runner) {

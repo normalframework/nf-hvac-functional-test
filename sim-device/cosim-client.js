@@ -14,7 +14,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const eplus = require('../hooks/lib/sim/sim_eplus.js');
-const { CosimAdapter } = require('../hooks/lib/sim/cosim_adapter.js');
+const crypto = require('node:crypto');
+const { CosimAdapter, modelDownloadSupport, parseModelInfo, verifyIdf } = require('../hooks/lib/sim/cosim_adapter.js');
 
 const BINDINGS = path.join(__dirname, 'bindings');
 
@@ -305,6 +306,36 @@ class CosimClient {
     const rows = this.adapter.releaseRows();
     const ack = rows.length ? await this.command(rows) : { command_id: null, released: 0, sent: [], accepted: [], unsupported: [], rejected: [] };
     return { ack, owned_after: this.adapter.owned.size };
+  }
+
+  /**
+   * cosim-http/1.0: the session's model (bundle, EnergyPlus version, IDF SHA-256), when the service offers model
+   * download. Raises CosimError('model_download_unsupported') otherwise.
+   */
+  async modelInfo() {
+    if (this.contract !== 'cosim-http/1.0') throw new CosimError('model_download_unsupported', `contract ${this.contract} has no model download`);
+    const caps = this.capabilities || await this.call('/v1/capabilities');
+    const support = modelDownloadSupport(caps);
+    if (!support.supported) throw new CosimError('model_download_unsupported', String(support.reason));
+    if (!this.sessionId) throw new CosimError('no_session', 'start a session before asking for its model');
+    const parsed = parseModelInfo(await this.call(`/v1/sessions/${this.sessionId}/model`));
+    if (!parsed.ok) throw new CosimError(parsed.code, 'the service described the model incompletely');
+    return parsed.model;
+  }
+
+  /**
+   * Download the session's IDF and check it against the reported SHA-256. Returns the text with the version and hash.
+   * @param {any} [model] from modelInfo()
+   */
+  async downloadIdf(model) {
+    const m = model || await this.modelInfo();
+    const res = await fetch(`${this.baseUrl}${m.idf_path}`, { signal: AbortSignal.timeout(this.timeoutMs) });
+    if (!res.ok) throw new CosimError('idf_download_failed', `GET ${m.idf_path}: ${res.status}`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    const sha = crypto.createHash('sha256').update(buf).digest('hex');
+    const v = verifyIdf(sha, m.sha256);
+    if (!v.ok) throw new CosimError(String(v.code), `IDF SHA-256 ${sha} does not match the reported ${m.sha256}`);
+    return { text: buf.toString('utf8'), sha256: sha, energyplus_version: m.energyplus_version, bundle: m.bundle, bytes: buf.length };
   }
 
   end() {

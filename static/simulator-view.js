@@ -110,7 +110,8 @@
       const derived = kind === 'energyplus' && (m.derived || []).length ? ` Derived from model outputs: ${m.derived.length} points (status, damper positions, read-only airflow setpoints).` : '';
       return d.el('div', { class: `sim-engine ${kind}` },
         d.el('span', { class: `pill ${kind === 'energyplus' ? 'ok' : kind === 'unknown' ? '' : 'op-warn'}`, title: 'From the simulator engine point (nfft-sim.<ahu>.sim-engine)', text: e ? e.label : 'Simulator engine not reported' }),
-        kind === 'energyplus' || kind === 'external' || kind === 'fake' ? d.el('span', { class: 'muted', text: ` ${synth}${derived}` }) : null);
+        kind === 'energyplus' || kind === 'external' || kind === 'fake' ? d.el('span', { class: 'muted', text: ` ${synth}${derived}` }) : null,
+        /** @type {any} */ (globalThis).NfIdfDownload ? d.el('div', { class: 'sim-idf' }, /** @type {any} */ (globalThis).NfIdfDownload.mount(d, o.api, e, () => render())) : null);
     }
 
     function stepBanner(/** @type {any} */ t) {

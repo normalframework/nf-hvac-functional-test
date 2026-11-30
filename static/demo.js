@@ -230,6 +230,8 @@
         return later(status());
       },
       commands: () => later(commands()),
+      /** Demo mode has no co-sim worker: the Download IDF control shows why instead of a button. */
+      cosimModel: () => later({ ok: false, code: 'demo_no_worker', writes: 0 }),
       openFddHook: null,
       demoRecords,
       async queryAll(/** @type {any} */ body) {

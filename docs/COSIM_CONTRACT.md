@@ -69,6 +69,27 @@ The plugin bundle `acme_office_cz6a` is EnergyPlus 24.2 (IDF generated, gitignor
 runs EnergyPlus 26.1.0 and converts with the official `IDFVersionUpdater` transitions when the IDF is older; the
 latest EnergyPlus release is 26.2.0, which neither side has run. The IDF `Version` field is never relabelled by hand.
 
+## Model download (Download IDF button)
+
+The simulator dashboard offers a Download IDF button when the engine point reports live EnergyPlus co-sim. What the
+plugin expects from the worker (cosim-http/1.0, optional; the worker change is pending on its side):
+
+| Request | Answer |
+| --- | --- |
+| `GET /v1/capabilities` | `capabilities.model_download: true` when the two routes below exist. |
+| `GET /v1/sessions/{id}/model` | `{ model_id, bundle, energyplus_version, idf_version, idf_sha256, idf_bytes, idf_url }` |
+| `GET /v1/models/{bundle}/idf` | The IDF text, with headers `X-EnergyPlus-Version` and `X-IDF-SHA256`. |
+
+Path of the bytes: the page's CSP allows `connect-src 'self'`, so the page never calls the worker. It asks the admin
+hook (`action: cosim_model`, op `info` or `idf`, read-only, `writes: 0`), which fetches from the worker named by the
+`cosimUrl` app option (`hooks/lib/sim/cosim_model.js`, `relayIdf`). The hook computes SHA-256 over the bytes and
+refuses a mismatch with the reported hash; the page shows the version and that hash. The IDF is capped at 8 MB per
+relay. The sim device's `CosimClient.modelInfo()` and `downloadIdf()` use the session route and the same check.
+
+When the button is not offered, the page says why instead: JS teaching plant or fake engine (no IDF), empty
+`cosimUrl`, a worker without `model_download`, an unreachable worker, a hash mismatch, or demo mode (no worker).
+Tests use the fake worker's `modelDownload` option; its IDF is a fake, not an EnergyPlus model.
+
 ## Remaining alignment with alfalfa-energyplus-worker db9633d
 
 - One step request can advance up to 4 timesteps while waiting for commands to apply; the client records

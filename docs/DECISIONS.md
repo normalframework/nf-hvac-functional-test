@@ -162,3 +162,19 @@ The BACnet sim device can step its plant through a co-sim service (`NFFT_SIM_ENG
 - The engine is written to `<ahu>.sim-engine` (0 JS, 1 live EnergyPlus, 2 external, 3 fake) and the page names it. Only a session reporting `engine: "energyplus"` and `mode: "live"` counts as EnergyPlus.
 - The HTTP contract is alfalfa-energyplus-worker PR #17's with `equipment_id` on every row (`POST .../actuators` with `values`). PR #18's `PUT .../actuators` with `actuators` is a different contract; the two are not integrated.
 - Evidence: `tests/eplus-cosim.test.mjs` passes `ahu.recirc`, `vav.max_cool` and `hw.reheat_max` on the fake co-sim in CI and on live EnergyPlus 24.2.0 (manual `eplus-cosim` workflow); `sim-device/eplus/test_eplus_map.py` covers the map and bundle without EnergyPlus. EnergyPlus 26.1 was not run against the 24.2 IDF.
+
+## D31. Truthful co-sim evidence and an explicit service adapter (2026-11-30)
+
+The D30 loop could score values the plant never reported (a stale previous output or a teaching value), counted
+`COMPLETE` as a pass, and hard-wired one HTTP shape. Corrected:
+
+- `observe()` gives every sim point a quality; missing or invalid outputs are absent; only `ok` and `derived` are
+  scored. The return damper is synthetic (the complement of the OA fraction), not derived.
+- The service contract is a validated binding file (`schema/cosim-binding.schema.json`) read by
+  `hooks/lib/sim/cosim_adapter.js`. Two contracts: `plugin-cosim/1` (this repo's server) and `cosim-http/1.0`
+  (alfalfa-energyplus-worker db9633d). Details and the remaining gaps: `docs/COSIM_CONTRACT.md`.
+- The plan takes the downstream capabilities; an unsupported required write makes the step `unsupported`.
+- The Runner waits for the plant acknowledgement, holds from it, times out, and writes per-step verdicts and box
+  coverage. `COMPLETE` is not a physics pass. A refused or unacknowledged release leaves the run `NEEDS_ATTENTION`.
+- The D30 live evidence predates these rules and is not counted until rerun.
+

@@ -1,6 +1,8 @@
-// The functional-test hook logic (Runner) closed around a co-sim plant stepped one minute at a time.
-// CI uses the fake co-sim (sim-device/fake-cosim.js, NOT EnergyPlus). Set NFFT_EPLUS_COSIM_URL to a running
-// sim-device/eplus/cosim_server.py to run the same loop on live EnergyPlus (the optional CI job does).
+// The functional-test hook logic (Runner) closed around a co-sim plant stepped one minute at a time, through the
+// contract adapter and a binding configuration. CI uses fakes only (sim-device/fake-cosim.js: startFakeCosim for
+// plugin-cosim/1, startFakeWorker for cosim-http/1.0); they are NOT EnergyPlus and every assertion on them says so.
+// The live tests run only when NFFT_EPLUS_COSIM_URL names a running EnergyPlus service; NFFT_COSIM_BINDING picks the
+// binding file (default: the plugin's own server, plugin-cosim/1).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -10,9 +12,16 @@ const sim = require('../hooks/lib/sim/sim.js');
 const office = require('../hooks/lib/sim/sim_office.js');
 const eplus = require('../hooks/lib/sim/sim_eplus.js');
 const E = require('../hooks/lib/hvac/checks/evidence.js');
-const { startFakeCosim } = require('../sim-device/fake-cosim.js');
-const { engineCode, clockMinutes } = require('../sim-device/cosim-client.js');
+const fs = require('node:fs');
+const path = require('node:path');
+const { startFakeCosim, startFakeWorker } = require('../sim-device/fake-cosim.js');
+const { CosimClient, engineCode, clockMinutes, BINDINGS } = require('../sim-device/cosim-client.js');
+const { CosimAdapter, validateBinding } = require('../hooks/lib/sim/cosim_adapter.js');
+const { createState, next } = require('../hooks/lib/hvac/sequence/machine.js');
 const { runLoop } = require('./fixtures/cosim-loop.js');
+const V1 = path.join(BINDINGS, `${L_MODEL()}.plugin-cosim-v1.json`);
+const W1 = path.join(BINDINGS, `${L_MODEL()}.worker-cosim-http-1.0.json`);
+function L_MODEL() { return require('../hooks/lib/sim/sim_office.js').LAYOUT.eplus.model_id; }
 
 const cat = sim.catalog(undefined, { layout: 'office' });
 const L = office.LAYOUT;
@@ -37,7 +46,7 @@ test('the co-sim binding comes from the layout data model: every box, air handle
   assert.equal(fan.designFlowM3s, L.eplus.ahus[L.ahus[0].id].design_supply_m3s);
   // Every point is labelled by where its value comes from; synthetic ones are few and named.
   const synthetic = cat.points.filter((p) => p.simSource === 'synthetic').map((p) => p.sourceId).sort();
-  assert.deepEqual(synthetic, ['hw-plant-1.dp', 'hw-plant-1.pump-speed-fb', 'rtu-1.dsp', 'rtu-1.sf-speed-fb']);
+  assert.deepEqual(synthetic, ['hw-plant-1.dp', 'hw-plant-1.pump-speed-fb', 'rtu-1.dsp', 'rtu-1.ra-dmp', 'rtu-1.sf-speed-fb']);
 });
 
 test('uncommanded points release their actuator; commanded ones go out in SI with the co-sim equipment id', () => {
@@ -55,6 +64,7 @@ test('uncommanded points release their actuator; commanded ones go out in SI wit
 
 test('engine codes: only a live EnergyPlus session counts as EnergyPlus; the clock is the simulated minute', () => {
   assert.equal(engineCode({ engine: 'energyplus', mode: 'live' }), eplus.ENGINE.energyplus);
+  assert.equal(engineCode({ engine: 'energyplus', mode: 'live_pyenergyplus' }), eplus.ENGINE.energyplus);
   assert.equal(engineCode({ engine: 'energyplus', mode: 'replay' }), eplus.ENGINE.external);
   assert.equal(engineCode({ engine: 'fake', mode: 'fake' }), eplus.ENGINE.fake);
   assert.equal(clockMinutes('07-21T13:01'), (181 + 20) * 1440 + 13 * 60 + 1);
@@ -70,44 +80,175 @@ test('the fake co-sim rejects a model it does not have', async () => {
   }
 });
 
-/** Checks shared by the fake and the live EnergyPlus run. @param {Awaited<ReturnType<typeof runLoop>>} r */
+test('a point EnergyPlus did not report this step has no value: never the previous or a teaching value', () => {
+  const v = sim.initialValues(cat);
+  const rows = [{ equipment_id: 'rtu-1', role_id: 'mixed_air_temperature', value: 22.5, unit: 'C' }, { equipment_id: 'rtu-1', role_id: 'return_air_temperature', value: null, unit: 'C' }, { equipment_id: 'rtu-1', role_id: 'outdoor_air_flow_fraction', value: 12, unit: '%', quality: 'ok', transform: 'fraction_to_percent' }];
+  const o = eplus.observe(cat, v, rows);
+  assert.equal(o.values['rtu-1.mat'], 22.5);
+  assert.equal(o.quality['rtu-1.mat'].status, 'ok');
+  assert.equal(o.values['rtu-1.rat'], undefined, 'null row: no value');
+  assert.equal(o.quality['rtu-1.rat'].status, 'invalid');
+  assert.equal(o.values['rtu-1.clg-vlv'], undefined, 'absent row: no value (the teaching plant started it at 50 %)');
+  assert.equal(o.values['rtu-1.ra-rh'], undefined);
+  assert.equal(o.quality['rtu-1.oa-dmp'].status, 'derived');
+  assert.match(o.quality['rtu-1.oa-dmp'].transform, /fraction_to_percent.*not damper blade position/);
+  assert.equal(o.quality['rtu-1.ra-dmp'].status, 'synthetic');
+  assert.equal(o.quality['rtu-1.sf-status'].status, 'invalid', 'no supply airflow this step: fan status is not invented');
+  assert.equal(eplus.applyOutputs(cat, v, rows)['rtu-1.rat'], undefined);
+  for (const [sid, q] of Object.entries(o.quality)) if (q.status === 'synthetic' || q.status === 'held') assert.ok(!eplus.ELIGIBLE.has(q.status), sid);
+});
+
+test('bindings are validated configuration; the adapter declares every translation and refuses what it cannot carry', () => {
+  assert.equal(validateBinding({ schema: 'nf-hvac-ft-cosim-binding/1' }).ok, false);
+  const bad = JSON.parse(fs.readFileSync(W1, 'utf8'));
+  bad.controls.push({ ...bad.controls[0] });
+  assert.match(validateBinding(bad).errors.join(), /declared twice/);
+  const w = new CosimAdapter(JSON.parse(fs.readFileSync(W1, 'utf8')), L);
+  const box = L.zones[0];
+  // Without discovery an intended control is not supported, so recirculation with the coils off cannot be planned.
+  assert.equal(w.supports('rtu-1', 'cooling_valve_position_command', 0).ok, false);
+  w.setDiscovered({ controls: [{ equipment_id: 'rtu-1', role_id: 'rtu-1.oa_damper_command' }, { equipment_id: 'rtu-1', role_id: 'rtu-1.cooling_availability_command' }, { equipment_id: box.eplus_vav, role_id: `${box.eplus_vav}.min_flow_fraction` }] });
+  assert.equal(w.supports('rtu-1', 'cooling_valve_position_command', 0).ok, true);
+  assert.match(w.supports('rtu-1', 'cooling_valve_position_command', 40).reason, /only 0/);
+  assert.match(w.supports('rtu-1', 'heating_valve_position_command', 0).reason, /not_offered_by_service/);
+  assert.match(w.supports('rtu-1', 'outdoor_air_intake_damper_position_command', 50).reason, /only 0/);
+  assert.match(w.supports(box.eplus_vav, 'discharge_air_volume_flow_rate_setpoint', box.max_flow_ls / 2).reason, /cannot track/);
+  assert.match(w.supports('rtu-1', 'no_such_role', 1).reason, /no_binding/);
+  const t = w.translate([
+    { equipment_id: 'rtu-1', role_id: 'outdoor_air_intake_damper_position_command', value: 0 },
+    { equipment_id: 'rtu-1', role_id: 'return_damper_position_command', value: 100 },
+    { equipment_id: 'rtu-1', role_id: 'cooling_valve_position_command', value: 0 },
+    { equipment_id: 'rtu-1', role_id: 'heating_valve_position_command', value: 0 },
+    { equipment_id: box.eplus_vav, role_id: 'discharge_air_volume_flow_rate_setpoint', value: box.max_flow_ls },
+    { equipment_id: L.zones[1].eplus_vav, role_id: 'discharge_air_volume_flow_rate_setpoint', value: null },
+  ]);
+  assert.deepEqual(t.send.map((r) => [r.role_id, r.value]), [['rtu-1.oa_damper_command', 0], ['rtu-1.cooling_availability_command', 0], [`${box.eplus_vav}.min_flow_fraction`, 1]]);
+  assert.deepEqual(t.unsupported.map((u) => u.role_id), ['heating_valve_position_command']);
+  assert.equal(t.accepted.find((a) => a.plugin_role === 'return_damper_position_command').kind, 'implied');
+  // A release goes out only for an override this adapter sent and the service acknowledged.
+  w.commit(t, new Set(['rtu-1|rtu-1.oa_damper_command']));
+  const rel = w.translate([{ equipment_id: 'rtu-1', role_id: 'outdoor_air_intake_damper_position_command', value: null }, { equipment_id: 'rtu-1', role_id: 'cooling_valve_position_command', value: null }]);
+  assert.deepEqual(rel.send, [{ equipment_id: 'rtu-1', role_id: 'rtu-1.oa_damper_command', value: null, unit: 'kg/s' }]);
+  // Outputs: a missing or null row is invalid with no value; conversions are recorded.
+  const seen = w.observe([{ equipment_id: 'rtu-1', role_id: 'rtu-1.oa_damper_position', value: 0.19, unit: 'fraction', source: 'energyplus_report', quality: 'valid' }, { equipment_id: 'rtu-1', role_id: 'rtu-1.mat', value: null, unit: '°C', source: 'missing', quality: 'missing' }]);
+  const oa = seen.rows.find((r) => r.role_id === 'outdoor_air_flow_fraction');
+  assert.deepEqual([oa.value, oa.unit, oa.quality, oa.transform], [19, '%', 'ok', 'fraction_to_percent']);
+  assert.equal(seen.rows.find((r) => r.role_id === 'mixed_air_temperature').value, null);
+  assert.ok(seen.invalid.includes('rtu-1|mixed_air_temperature') && seen.missing.includes('rtu-1|return_air_temperature'));
+});
+
+test('cosim-http/1.0 client: 422 for an unknown role, refused release, stale step and warmup are errors, not passes', async () => {
+  const f = await startFakeWorker({ warmupPolls: 3 });
+  try {
+    const c = new CosimClient({ baseUrl: f.url, bindingFile: W1, pollMs: 0 });
+    const info = await c.start();
+    assert.equal(info.status, 'running', 'waited through warmup');
+    assert.equal(info.engine, 'fake');
+    const raw = await fetch(`${f.url}/v1/sessions/${c.sessionId}/actuators`, { method: 'POST', body: JSON.stringify({ values: [{ role_id: 'rtu-1.no_such_role', value: 1 }] }) });
+    assert.equal(raw.status, 422);
+    assert.equal((await raw.json()).detail.rejected[0].reason, 'unknown_role_id');
+    await assert.rejects(c.command([{ equipment_id: 'rtu-1', role_id: 'heating_stage_1_command', value: 1 }]), (e) => e.code === 'command_rejected' && /no_binding/.test(JSON.stringify(e.detail.unsupported)));
+  } finally { await f.close(); }
+  const slow = await startFakeWorker({ warmupPolls: 1000 });
+  try {
+    await assert.rejects(new CosimClient({ baseUrl: slow.url, bindingFile: W1, pollMs: 0, warmupTimeoutMs: 1 }).start(), (e) => e.code === 'warmup_timeout');
+  } finally { await slow.close(); }
+  const lag = await startFakeWorker({ applyLag: true });
+  try {
+    const c = new CosimClient({ baseUrl: lag.url, bindingFile: W1, pollMs: 0 });
+    await c.start();
+    await c.command([{ equipment_id: 'rtu-1', role_id: 'outdoor_air_intake_damper_position_command', value: 0 }]);
+    await assert.rejects(c.step(1), (e) => e.code === 'step_not_advanced' || e.code === 'step_uncorrelated');
+  } finally { await lag.close(); }
+  const norel = await startFakeWorker({ nullRelease: false });
+  try {
+    const c = new CosimClient({ baseUrl: norel.url, bindingFile: W1, pollMs: 0 });
+    await c.start();
+    await c.command([{ equipment_id: 'rtu-1', role_id: 'outdoor_air_intake_damper_position_command', value: 0 }]);
+    await c.step(1);
+    await assert.rejects(c.releaseAll(), (e) => e.code === 'release_refused');
+    assert.equal(c.adapter.owned.size, 1, 'a refused release stays owned; nothing pretends it was released');
+  } finally { await norel.close(); }
+  const old = await startFakeCosim();
+  try {
+    await assert.rejects(new CosimClient({ baseUrl: old.url, bindingFile: W1 }).start(), (e) => e.code === 'contract_mismatch');
+  } finally { await old.close(); }
+});
+
+test('plugin-cosim/1 client: an observation older than the step is refused', async () => {
+  const f = await startFakeCosim({ staleOutputs: true });
+  try {
+    const c = new CosimClient({ baseUrl: f.url, bindingFile: V1 });
+    await c.start();
+    await c.step(1);
+    await assert.rejects(c.outputs(), (e) => e.code === 'stale_observation');
+  } finally { await f.close(); }
+});
+
+test('the machine waits for the plant acknowledgement; hold counts from it; no acknowledgement fails the run', () => {
+  const step = { step_id: 'ahu.recirc', writes: [{ role: 'x', value: 0, equipment_id: 'a' }], hold_ms: 120000, settle_ms: 60000, preconditions: [] };
+  let st = createState({ requireApplied: true, applyTimeoutMs: 180000, maxTickGapMs: 3600000 });
+  st = next(st, { type: 'START', now: 0, runId: 'r', steps: [step] }).state;
+  st = next(st, { type: 'PRECHECK_OK', now: 0 }).state;
+  st = next(st, { type: 'STEP_WRITTEN' }).state;
+  let r = next(st, { type: 'TICK', now: 60000 });
+  assert.ok(r.effects.some((e) => e.type === 'await_applied'));
+  const applied = next(r.state, { type: 'STEP_APPLIED', now: 120000, detail: { applied: true } }).state;
+  assert.equal(next(applied, { type: 'TICK', now: 280000 }).state.phase, 'STEP', 'settle 60 s + hold 120 s from the acknowledgement');
+  const done = next(applied, { type: 'TICK', now: 300000 });
+  assert.equal(done.state.phase, 'RELEASING');
+  assert.equal(done.state.outcomes[0].applied_at, 120000);
+  r = next(r.state, { type: 'TICK', now: 180000 });
+  assert.equal(r.state.phase, 'RELEASING');
+  assert.equal(r.state.reason, 'apply_timeout');
+  assert.equal(r.state.outcomes[0].result, 'apply_timeout');
+});
+
+test('verdicts are passed, failed, unsupported or inconclusive; every served box is accounted for', () => {
+  const ok = [{ id: 'a', pass: true }, { id: 'b', pass: true }];
+  assert.equal(E.stepVerdict(ok).verdict, 'passed');
+  assert.equal(E.stepVerdict([{ id: 'a', pass: false }, { id: 'b', pass: null }]).verdict, 'failed');
+  assert.equal(E.stepVerdict([{ id: 'a', pass: true }, { id: 'b', pass: null }]).verdict, 'inconclusive');
+  assert.equal(E.stepVerdict(ok, { applied: false }).verdict, 'inconclusive');
+  assert.equal(E.stepVerdict(ok, { unsupported: 'no coil control' }).verdict, 'unsupported');
+  const cov = E.boxCoverage(['b1', 'b2', 'b3', 'b4'], [{ equipment_id: 'b1', strategy: 's', reason: null }, { equipment_id: 'b2', strategy: 's', reason: null }, { equipment_id: 'b3', strategy: null, reason: 'role_unbound:x' }, { equipment_id: 'b4', strategy: 's', reason: null }], ['b1', 'b2'], { b1: true, b2: null });
+  assert.deepEqual(cov.counts, { passed: 1, inconclusive: 1, untestable: 1, not_commanded: 1 });
+});
+
+/** Checks shared by the fakes and the live EnergyPlus run. @param {Awaited<ReturnType<typeof runLoop>>} r */
 function assertHookDrivesPlant(r) {
+  const ev = r.evaluation;
+  // COMPLETE only says the sequence ran to its end and released; the verdicts below are the physics.
   assert.equal(r.runner.state.phase, 'COMPLETE', r.runner.state.reason);
-  assert.equal(r.leftover, 0, 'every override released');
-  const ahuId = r.config.equipment.find((e) => e.type === 'ahu').id;
-  const recirc = r.samples.filter((s) => s.step === 0);
-  const maxCool = r.samples.filter((s) => s.step === 1);
-  assert.ok(recirc.length >= 3 && maxCool.length >= 2);
-  // ahu.recirc: before the hook, the model's own economizer brings in outside air; the step after the hook's
-  // command the plant's outside-air fraction is 0 and mixed air is return air.
+  assert.equal(ev.steps['ahu.recirc'].verdict, 'passed', JSON.stringify(ev.steps['ahu.recirc']));
+  const recirc = ev.steps['ahu.recirc'];
+  assert.ok(recirc.window >= 2, 'scored on samples after the acknowledged application plus settle');
   assert.ok(r.baseline['rtu-1.oa-dmp'] > 5, `baseline OA ${r.baseline['rtu-1.oa-dmp']}`);
-  assert.ok(recirc[0].commanded.includes('rtu-1.oa-dmp-cmd'));
-  assert.ok(recirc[0].raw['rtu-1.oa-dmp'] < 0.5, `OA after command ${recirc[0].raw['rtu-1.oa-dmp']}`);
-  for (const s of recirc) assert.ok(Math.abs(s.raw['rtu-1.mat'] - s.raw['rtu-1.rat']) < 0.3);
-  const rc = E.recircChecks(recirc, ahuId);
-  assert.ok(rc.every((c) => c.status === 'pass'), JSON.stringify(rc));
-  // vav.max_cool: the step after a box's airflow command its flow is at its design maximum (the model's minimum-flow
-  // schedule is the actuator, so this is a floor the box reaches, not setpoint tracking).
-  const vavs = L.zones.filter((z) => z.eplus_vav).map((z) => z.vav);
-  const before = r.samples[r.samples.indexOf(maxCool[0]) - 1];
-  const hit = maxCool.find((s) => vavs.filter((x) => s.commanded.includes(`${x}.flow-sp`) || s.commanded.includes(`${x}.purge-cmd`)).length >= 30);
-  assert.ok(hit, 'the hook commanded the boxes');
-  let raised = 0;
-  for (const z of L.zones.filter((x) => x.eplus_vav)) {
-    if (!hit.commanded.includes(`${z.vav}.flow-sp`) && !hit.commanded.includes(`${z.vav}.purge-cmd`)) continue;
-    assert.ok(hit.raw[`${z.vav}.flow`] >= 0.9 * z.max_flow_ls, `${z.vav} ${hit.raw[`${z.vav}.flow`]} of ${z.max_flow_ls}`);
-    if (before.raw[`${z.vav}.flow`] < 0.9 * z.max_flow_ls) raised += 1;
-  }
-  assert.ok(raised > 0, 'some box was below its maximum before the command');
-  return { recirc, maxCool, hit };
+  const vav = ev.steps['vav.max_cool'];
+  assert.equal(vav.verdict, 'passed', JSON.stringify({ reason: vav.reason, counts: vav.coverage && vav.coverage.counts }));
+  assert.equal(vav.coverage.served, L.zones.filter((z) => z.eplus_vav).length);
+  assert.equal((vav.coverage.counts.passed || 0) + (vav.coverage.counts.untestable || 0), vav.coverage.served, 'every served box is tested or explicitly untestable');
+  for (const b of vav.coverage.boxes.filter((x) => x.status === 'untestable')) assert.ok(b.reason, b.equipment_id);
+  assert.ok(vav.unsupported_checks.some((c) => c.id.includes('static')), 'duct static from a synthetic curve is not certified');
+  // Release: NF slots and the plant's own overrides.
+  assert.equal(r.leftover, 0, 'NF slots released');
+  assert.equal(r.leftoverPlant, 0, 'no plant override left owned');
+  assert.ok(ev.reset.released_rows > 0);
+  // The log chain: requested -> accepted binding -> applied step -> fresh observation.
+  const applied = r.journal.filter((j) => j.accepted && j.accepted.some((a) => a.plugin_role === 'outdoor_air_intake_damper_position_command' && a.value !== null));
+  assert.ok(applied.length, 'OA command accepted');
+  assert.ok(applied[0].step.applied_step !== null && applied[0].observation.step >= applied[0].step.applied_step);
+  assert.ok(r.journal.every((j) => !j.error), JSON.stringify(r.journal.filter((j) => j.error).map((j) => j.error)));
+  return ev;
 }
 
-test('hook loop on the fake co-sim: recirc and max cooling commands change the next step', async () => {
+test('hook loop on the fake plugin co-sim (plugin-cosim/1, NOT EnergyPlus)', async () => {
   const f = await startFakeCosim();
   try {
-    const r = await runLoop({ cosimUrl: f.url, steps: STEPS });
+    const r = await runLoop({ cosimUrl: f.url, steps: STEPS, bindingFile: V1 });
     assert.equal(r.info.engine, 'fake');
     assertHookDrivesPlant(r);
+    assert.equal(r.journal[1].step.verified, 'step_count', 'plugin-cosim/1 can only verify the step count');
     assert.ok(r.samples.every((s) => s.raw['rtu-1.sim-engine'] === eplus.ENGINE.fake));
     const clocks = r.samples.map((s) => s.raw['rtu-1.sim-clock']);
     assert.ok(clocks.every((c, i) => i === 0 || c === clocks[i - 1] + 1), 'one simulated minute per step');
@@ -116,21 +257,71 @@ test('hook loop on the fake co-sim: recirc and max cooling commands change the n
   }
 });
 
+test('hook loop on the fake worker (cosim-http/1.0, NOT EnergyPlus): same Runner, other binding file, no source edit', async () => {
+  const f = await startFakeWorker();
+  try {
+    const r = await runLoop({ cosimUrl: f.url, steps: STEPS, bindingFile: W1 });
+    assert.equal(r.info.engine, 'fake');
+    const ev = assertHookDrivesPlant(r);
+    assert.equal(ev.reset.resets_acknowledged, ev.reset.released_rows, 'every release acknowledged as reset_actuator');
+    assert.ok(r.journal.slice(1).every((j) => j.step.verified === 'commands_applied'));
+    // Points the worker does not serve are not bound; points it declares but sends empty are invalid, never stale.
+    assert.ok(!r.cat.points.some((p) => p.sourceId === 'rtu-1.ra-rh'));
+    assert.ok(r.journal[1].observation.invalid.some((k) => k.endsWith('|damper_position')));
+    assert.ok(r.samples.every((s) => s.q['vav_1_01:damper_position'] === undefined || s.q['vav_1_01:damper_position'] === 'invalid'));
+  } finally {
+    await f.close();
+  }
+});
+
+test('without coil-off controls the recirculation test is unsupported, not passed', async () => {
+  const f = await startFakeWorker({ coilAvailability: false });
+  try {
+    const r = await runLoop({ cosimUrl: f.url, steps: STEPS, bindingFile: W1 });
+    const rc = r.plan.steps.find((s) => s.step_id === 'ahu.recirc');
+    assert.equal(rc.status, 'skipped');
+    assert.match(rc.skip_reason, /^downstream_unsupported:cooling_valve_position_command/);
+    assert.equal(r.evaluation.steps['ahu.recirc'].verdict, 'unsupported');
+    assert.equal(r.evaluation.steps['vav.max_cool'].verdict, 'passed');
+    assert.ok(r.journal.every((j) => !j.requested.some((q) => q.role_id === 'outdoor_air_intake_damper_position_command')), 'nothing of the unsupported step was sent');
+  } finally {
+    await f.close();
+  }
+});
+
+test('a plant that refuses release leaves the run needing attention, not COMPLETE', async () => {
+  const f = await startFakeWorker({ nullRelease: false });
+  try {
+    const r = await runLoop({ cosimUrl: f.url, steps: STEPS, bindingFile: W1, applyTimeoutMinutes: 2 });
+    assert.notEqual(r.runner.state.phase, 'COMPLETE');
+    assert.ok(r.journal.some((j) => j.error && j.error.code === 'release_refused'));
+    assert.ok(r.leftoverPlant > 0, 'overrides still latched in the plant are reported');
+  } finally {
+    await f.close();
+  }
+});
+
 const LIVE = process.env.NFFT_EPLUS_COSIM_URL;
-test('hook loop on live EnergyPlus (NFFT_EPLUS_COSIM_URL)', { skip: !LIVE && 'set NFFT_EPLUS_COSIM_URL to a running sim-device/eplus/cosim_server.py' }, async () => {
-  const r = await runLoop({ cosimUrl: String(LIVE), steps: STEPS });
+const LIVE_BINDING = process.env.NFFT_COSIM_BINDING || V1;
+test('hook loop on live EnergyPlus (NFFT_EPLUS_COSIM_URL, NFFT_COSIM_BINDING)', { skip: !LIVE && 'set NFFT_EPLUS_COSIM_URL to a running EnergyPlus co-sim service' }, async () => {
+  const r = await runLoop({ cosimUrl: String(LIVE), steps: STEPS, bindingFile: LIVE_BINDING, maxMinutes: 90 });
+  if (process.env.NFFT_EPLUS_RUN_DIR) {
+    fs.mkdirSync(process.env.NFFT_EPLUS_RUN_DIR, { recursive: true });
+    fs.writeFileSync(path.join(process.env.NFFT_EPLUS_RUN_DIR, 'live-run.json'), JSON.stringify({ info: r.info, capability: r.capability, plan: r.plan, outcomes: r.runner.state.outcomes, evaluation: r.evaluation, journal: r.journal, gate: r.gate, samples: r.samples, phase: r.runner.state.phase, reason: r.runner.state.reason }, null, 1));
+  }
   assert.equal(r.info.engine, 'energyplus');
-  assert.equal(r.info.mode, 'live');
+  assert.equal(engineCode(r.info), eplus.ENGINE.energyplus, `mode ${r.info.mode}`);
   assert.equal(r.info.model_id, L.eplus.model_id);
-  const { hit } = assertHookDrivesPlant(r);
+  assertHookDrivesPlant(r);
   assert.ok(r.samples.every((s) => s.raw['rtu-1.sim-engine'] === eplus.ENGINE.energyplus));
-  console.log(`live EnergyPlus ${r.info.energyplus_version}, model ${r.info.model_id}, ${r.samples.length} one-minute steps; box flows at max cooling: ${L.zones.slice(0, 3).map((z) => `${z.vav} ${hit.raw[`${z.vav}.flow`]}/${z.max_flow_ls} L/s`).join(', ')}`);
+  console.log(`live EnergyPlus ${r.info.energyplus_version}, model ${r.info.model_id}, binding ${r.capability.binding_id}, ${r.samples.length} steps; verdicts ${JSON.stringify(Object.fromEntries(Object.entries(r.evaluation.steps).map(([k, x]) => [k, x.verdict])))}`);
 });
 
 /** hw.reheat_max: within two steps of the hook opening every reheat valve the plant carries hot water and boxes heat. */
 function assertReheatDrivesPlant(r) {
   assert.equal(r.runner.state.phase, 'COMPLETE', r.runner.state.reason);
   assert.equal(r.leftover, 0);
+  assert.equal(r.leftoverPlant, 0);
   const plant = L.hw_plants[0].id;
   const design = L.eplus.hw_plants[plant].pump_design_flow_ls;
   assert.ok(r.baseline[`${plant}.hw-flow`] < 0.1 * design, 'no reheat before the test (summer afternoon)');
@@ -148,14 +339,14 @@ const WATER = [{ step_id: 'hw.reheat_max', hold_minutes: 4, settle_minutes: 1 }]
 test('hook loop on the fake co-sim: reheat valve commands bring hot-water flow and box heat', async () => {
   const f = await startFakeCosim();
   try {
-    assertReheatDrivesPlant(await runLoop({ cosimUrl: f.url, steps: WATER }));
+    assertReheatDrivesPlant(await runLoop({ cosimUrl: f.url, steps: WATER, bindingFile: V1 }));
   } finally {
     await f.close();
   }
 });
 
-test('hook loop on live EnergyPlus: reheat (NFFT_EPLUS_COSIM_URL)', { skip: !LIVE && 'set NFFT_EPLUS_COSIM_URL' }, async () => {
-  const r = await runLoop({ cosimUrl: String(LIVE), steps: WATER });
+test('hook loop on live EnergyPlus: reheat (NFFT_EPLUS_COSIM_URL, plugin-cosim/1 binding only)', { skip: (!LIVE && 'set NFFT_EPLUS_COSIM_URL') || (LIVE_BINDING !== V1 && 'the worker binding declares no reheat, pump or boiler control') }, async () => {
+  const r = await runLoop({ cosimUrl: String(LIVE), steps: WATER, bindingFile: V1 });
   assert.equal(r.info.engine, 'energyplus');
   assertReheatDrivesPlant(r);
 });

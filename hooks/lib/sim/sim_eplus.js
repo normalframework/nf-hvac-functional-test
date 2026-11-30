@@ -96,7 +96,7 @@ const RTU = {
   'sf-speed-fb': { role: 'supply_fan_speed_feedback', dir: 'sensor', src: 'synthetic' },
   'oa-dmp': { role: 'outdoor_air_flow_fraction', dir: 'sensor', src: 'derived' },
   'ra-dmp-cmd': { role: 'return_damper_position_command', dir: 'actuator', src: 'command', actuated: true },
-  'ra-dmp': { role: 'return_damper_position', dir: 'sensor', src: 'derived' },
+  'ra-dmp': { role: 'return_damper_position', dir: 'sensor', src: 'synthetic' },
   'clg-vlv-cmd': { role: 'cooling_valve_position_command', dir: 'actuator', src: 'command', actuated: true },
   'clg-vlv': { role: 'cooling_valve_position', dir: 'sensor', src: 'energyplus' },
   'htg-vlv-cmd': { role: 'heating_valve_position_command', dir: 'actuator', src: 'command', actuated: true },
@@ -220,70 +220,188 @@ function toPluginUnit(row, want) {
 }
 
 /**
- * Next sensor values from one co-sim step: EnergyPlus outputs where the model has them, derived and synthetic
- * values (labelled in the binding) where it does not. Commanded and setpoint points keep their present values.
+ * Quality of one plugin point after a co-sim step. Only `ok` and `derived` values are eligible as test evidence:
+ * - ok: an EnergyPlus output read after this step (unit conversions recorded in `transform`);
+ * - derived: computed only from valid outputs of this step (the rule is in `transform`);
+ * - invalid: the service sent nothing usable for this step; the point has no value (never the previous or a
+ *   teaching-plant value);
+ * - synthetic: not modelled by EnergyPlus, computed here from design curves; illustration, not evidence;
+ * - held: a setpoint the BAS would own, kept at its present value; command: a commandable point; engine: labels.
+ * @typedef {{ status: 'ok'|'derived'|'invalid'|'synthetic'|'held'|'command'|'engine', source: string, unit?: string, transform?: string, from?: string[], reason?: string }} PointQuality
+ */
+
+/** Statuses a functional-test check may score. */
+const ELIGIBLE = Object.freeze(new Set(['ok', 'derived']));
+
+/**
+ * Next sensor values from one co-sim step, with a quality record per point. EnergyPlus-sourced points take this
+ * step's output or have no value; derived points are computed only from valid outputs; synthetic and held points are
+ * labelled as such. Commanded points keep their present values.
  * @param {{ points: any[] }} cat
  * @param {Record<string, number>} values present values (sourceId -> number) before the step
- * @param {{ equipment_id: string, role_id: string, value: number, unit?: string }[]} outputs co-sim outputs after the step
+ * @param {{ equipment_id: string, role_id: string, value: number | null, unit?: string, quality?: string, transform?: string, source?: string }[]} outputs
+ *   co-sim outputs after the step in plugin roles (a row without `quality` is good when its value is finite)
  * @param {{ engine?: number, clockMin?: number }} [meta]
+ * @returns {{ values: Record<string, number>, quality: Record<string, PointQuality> }}
  */
-function applyOutputs(cat, values, outputs, meta) {
+function observe(cat, values, outputs, meta) {
+  /** @type {Record<string, number>} */
   const next = { ...values };
+  /** @type {Record<string, PointQuality>} */
+  const quality = {};
   const binds = bindings(cat);
   /** @type {Map<string, any>} */
-  const out = new Map(outputs.map((o) => [`${o.equipment_id}|${o.role_id}`, o]));
+  const out = new Map();
+  for (const o of outputs) {
+    const finite = o.value !== null && o.value !== undefined && Number.isFinite(Number(o.value));
+    const good = o.quality === undefined ? finite : o.quality === 'ok' && finite;
+    if (good) out.set(`${o.equipment_id}|${o.role_id}`, o);
+  }
   const unitOf = new Map(cat.points.map((p) => [p.sourceId, p.unit || '']));
   const get = (/** @type {string} */ eq, /** @type {string} */ role) => out.get(`${eq}|${role}`);
+  const invalid = (/** @type {string} */ sid, /** @type {string} */ reason) => {
+    delete next[sid];
+    quality[sid] = { status: 'invalid', source: 'none', reason };
+  };
   for (const b of binds) {
+    if (b.src === 'command') quality[b.sourceId] = { status: 'command', source: 'command' };
+    else if (b.src === 'setpoint') quality[b.sourceId] = { status: 'held', source: 'present value (not EnergyPlus)' };
+    else if (b.src === 'design') quality[b.sourceId] = { status: 'held', source: 'design value' };
     if (b.src !== 'energyplus') continue;
-    const row = b.role_id === 'discharge_air_temperature_setpoint_effective' ? get(b.equipment_id, 'discharge_air_temperature_setpoint') : get(b.equipment_id, b.role_id);
-    if (row && Number.isFinite(Number(row.value))) next[b.sourceId] = r2(toPluginUnit(row, unitOf.get(b.sourceId) || ''));
+    const role = b.role_id === 'discharge_air_temperature_setpoint_effective' ? 'discharge_air_temperature_setpoint' : b.role_id;
+    const row = get(b.equipment_id, role);
+    if (!row) { invalid(b.sourceId, `no valid ${b.equipment_id}/${role} this step`); continue; }
+    const want = unitOf.get(b.sourceId) || '';
+    next[b.sourceId] = r2(toPluginUnit(row, want));
+    const conv = String(row.unit || '') && String(row.unit || '').replace('³', '3') !== want.replace('³', '3') ? `${row.unit} to ${want}` : '';
+    quality[b.sourceId] = { status: 'ok', source: String(row.source || 'energyplus'), unit: want, transform: [row.transform && row.transform !== 'identity' ? row.transform : '', conv].filter(Boolean).join(', ') || undefined };
   }
   for (const ahu of office.LAYOUT.ahus) {
     const a = ahu.id;
     const qRow = get(a, 'supply_air_volume_flow_rate');
-    const q = qRow ? toPluginUnit(qRow, 'm³/s') : 0;
-    const on = q > 0.05;
-    next[`${a}.sf-status`] = on ? 1 : 0;
-    const sp = num(values[`${a}.dsp-sp`], 175);
-    const fan = fanCurve(a) || FAN;
-    if (fan) {
-      const k = fan.a + fan.b;
-      // Synthetic static loop (the BAS's): the speed that holds the static setpoint at EnergyPlus's airflow.
-      const s = on ? clamp(Math.sqrt((sp + k * q * q) / fan.p0), fan.minSpeed, 1) : 0;
-      next[`${a}.sf-speed-fb`] = r1(100 * s);
-      next[`${a}.dsp`] = r1(on ? Math.max(0, s * s * fan.p0 - k * q * q) : 0);
+    const q = qRow ? toPluginUnit(qRow, 'm³/s') : null;
+    const on = q !== null && q > 0.05;
+    if (q === null) {
+      invalid(`${a}.sf-status`, 'no valid supply airflow this step');
+      invalid(`${a}.sf-speed-fb`, 'no valid supply airflow this step');
+      invalid(`${a}.dsp`, 'no valid supply airflow this step');
+    } else {
+      next[`${a}.sf-status`] = on ? 1 : 0;
+      quality[`${a}.sf-status`] = { status: 'derived', source: 'energyplus', from: ['supply_air_volume_flow_rate'], transform: 'on when supply airflow > 0.05 m3/s' };
+      const sp = num(values[`${a}.dsp-sp`], 175);
+      const fan = fanCurve(a) || FAN;
+      if (fan) {
+        const k = fan.a + fan.b;
+        // Synthetic static loop (the BAS's): the speed that holds the static setpoint at EnergyPlus's airflow.
+        const s = on ? clamp(Math.sqrt((sp + k * q * q) / fan.p0), fan.minSpeed, 1) : 0;
+        next[`${a}.sf-speed-fb`] = r1(100 * s);
+        next[`${a}.dsp`] = r1(on ? Math.max(0, s * s * fan.p0 - k * q * q) : 0);
+        const why = 'design fan and duct curve solved for the static setpoint at the EnergyPlus airflow; computed to meet its own setpoint, so it cannot certify static or fan headroom';
+        quality[`${a}.sf-speed-fb`] = { status: 'synthetic', source: 'design curve', from: ['supply_air_volume_flow_rate'], transform: why };
+        quality[`${a}.dsp`] = { status: 'synthetic', source: 'design curve', from: ['supply_air_volume_flow_rate'], transform: why };
+      }
     }
     const oa = get(a, 'outdoor_air_flow_fraction');
     if (oa) {
       next[`${a}.oa-dmp`] = r1(clamp(Number(oa.value), 0, 100));
+      quality[`${a}.oa-dmp`] = { status: 'derived', source: String(oa.source || 'energyplus'), from: ['outdoor_air_flow_fraction'], transform: `${oa.transform && oa.transform !== 'identity' ? `${oa.transform}, ` : ''}modeled outdoor-air fraction in %, not damper blade position` };
       next[`${a}.ra-dmp`] = r1(on ? 100 - clamp(Number(oa.value), 0, 100) : 0);
+      quality[`${a}.ra-dmp`] = { status: 'synthetic', source: 'complement of the outdoor-air fraction', from: ['outdoor_air_flow_fraction'], transform: '100 - OA fraction; the model has no return damper output' };
+    } else {
+      invalid(`${a}.oa-dmp`, 'no valid outdoor-air fraction this step');
+      invalid(`${a}.ra-dmp`, 'no valid outdoor-air fraction this step');
     }
     next[`${a}.sim-engine`] = meta && meta.engine !== undefined ? meta.engine : ENGINE.energyplus;
     next[`${a}.sim-clock`] = meta && meta.clockMin !== undefined ? meta.clockMin : num(values[`${a}.sim-clock`], 0) + 1;
+    quality[`${a}.sim-engine`] = { status: 'engine', source: 'session' };
+    quality[`${a}.sim-clock`] = { status: 'engine', source: 'session' };
   }
   for (const b of binds) {
     if (b.src === 'derived' && b.role_id === 'discharge_air_volume_flow_rate_setpoint') {
       const vav = b.sourceId.split('.')[0];
-      next[b.sourceId] = num(next[`${vav}.flow`], num(values[b.sourceId], 0));
+      if (quality[`${vav}.flow`] && quality[`${vav}.flow`].status === 'ok') {
+        next[b.sourceId] = num(next[`${vav}.flow`], 0);
+        quality[b.sourceId] = { status: 'synthetic', source: 'measured flow', from: ['discharge_air_volume_flow_rate'], transform: 'read-only airflow setpoint shown as the measured flow; not a model output' };
+      } else invalid(b.sourceId, 'no valid box flow this step');
     }
   }
   for (const plant of office.LAYOUT.hw_plants) {
     const p = plant.id;
-    const q = num(next[`${p}.hw-flow`], 0);
-    const pumpOn = q > 0.02;
-    next[`${p}.pump-status`] = pumpOn ? 1 : 0;
-    const dpSp = num(values[`${p}.dp-sp`], 40);
-    const limit = clamp(num(values[`${p}.pump-speed`], 100), 0, 100) / 100;
-    const pc = pumpCurve(p) || PUMP;
-    if (pc) {
-      const s = pumpOn ? clamp(Math.sqrt((dpSp + pc.k * q * q) / pc.h0), pc.minSpeed, Math.max(limit, pc.minSpeed)) : 0;
-      next[`${p}.pump-speed-fb`] = r1(100 * s);
-      next[`${p}.dp`] = r1(pumpOn ? Math.max(0, s * s * pc.h0 - pc.k * q * q) : 0);
+    const okFlow = quality[`${p}.hw-flow`] && quality[`${p}.hw-flow`].status === 'ok';
+    if (!okFlow) {
+      for (const s of ['pump-status', 'pump-speed-fb', 'dp']) invalid(`${p}.${s}`, 'no valid hot-water flow this step');
+    } else {
+      const q = num(next[`${p}.hw-flow`], 0);
+      const pumpOn = q > 0.02;
+      next[`${p}.pump-status`] = pumpOn ? 1 : 0;
+      quality[`${p}.pump-status`] = { status: 'derived', source: 'energyplus', from: ['hot_water_flow'], transform: 'on when loop flow > 0.02 L/s' };
+      const dpSp = num(values[`${p}.dp-sp`], 40);
+      const limit = clamp(num(values[`${p}.pump-speed`], 100), 0, 100) / 100;
+      const pc = pumpCurve(p) || PUMP;
+      if (pc) {
+        const s = pumpOn ? clamp(Math.sqrt((dpSp + pc.k * q * q) / pc.h0), pc.minSpeed, Math.max(limit, pc.minSpeed)) : 0;
+        next[`${p}.pump-speed-fb`] = r1(100 * s);
+        next[`${p}.dp`] = r1(pumpOn ? Math.max(0, s * s * pc.h0 - pc.k * q * q) : 0);
+        const why = 'design pump and loop curve solved for the DP setpoint at the EnergyPlus flow; not a pump-curve measurement';
+        quality[`${p}.pump-speed-fb`] = { status: 'synthetic', source: 'design curve', from: ['hot_water_flow'], transform: why };
+        quality[`${p}.dp`] = { status: 'synthetic', source: 'design curve', from: ['hot_water_flow'], transform: why };
+      }
     }
-    next[`${p}.blr-status`] = num(next[`${p}.blr-fire`], 0) > 1 ? 1 : 0;
+    if (quality[`${p}.blr-fire`] && quality[`${p}.blr-fire`].status === 'ok') {
+      next[`${p}.blr-status`] = num(next[`${p}.blr-fire`], 0) > 1 ? 1 : 0;
+      quality[`${p}.blr-status`] = { status: 'derived', source: 'energyplus', from: ['boiler_firing_rate'], transform: 'on when firing rate > 1 %' };
+    } else invalid(`${p}.blr-status`, 'no valid boiler firing rate this step');
   }
-  return next;
+  return { values: next, quality };
 }
 
-module.exports = { MODEL_ID, ENGINE, engineLabel, fanCurve, pumpCurve, FAN, PUMP, VAV_TO_EPLUS, EPLUS_TO_VAV, bind, bindings, actuatorRows, applyOutputs, toPluginUnit };
+/** Derived and synthetic points and the output role each one is computed from. */
+const DERIVED_FROM = Object.freeze({
+  ahu: { 'sf-status': 'supply_air_volume_flow_rate', 'sf-speed-fb': 'supply_air_volume_flow_rate', dsp: 'supply_air_volume_flow_rate', 'oa-dmp': 'outdoor_air_flow_fraction', 'ra-dmp': 'outdoor_air_flow_fraction' },
+  plant: { 'pump-status': 'hot_water_flow', 'pump-speed-fb': 'hot_water_flow', dp: 'hot_water_flow', 'blr-status': 'boiler_firing_rate' },
+  vav: { 'flow-sp': 'discharge_air_volume_flow_rate' },
+});
+
+/**
+ * Catalog points a plant can serve, given the output roles it declares per equipment kind ("ahu|<role>"): an
+ * EnergyPlus point needs its output, a derived or synthetic point needs the output it is computed from; commands,
+ * held setpoints, design values and engine labels are always present. A point outside this set has no source on
+ * that plant and should not be bound as a sensor.
+ * @param {{ points: any[] }} cat
+ * @param {Set<string>} declared "<kind>|<role>" output roles the plant declares
+ */
+function servedPoints(cat, declared) {
+  const served = new Set();
+  for (const b of bindings(cat)) {
+    const equip = b.sourceId.slice(0, b.sourceId.indexOf('.'));
+    const suffix = b.sourceId.slice(b.sourceId.indexOf('.') + 1);
+    const kind = KIND.get(equip);
+    if (!kind) continue;
+    if (b.src === 'energyplus') {
+      const role = b.role_id === 'discharge_air_temperature_setpoint_effective' ? 'discharge_air_temperature_setpoint' : b.role_id;
+      if (declared.has(`${kind}|${role}`)) served.add(b.sourceId);
+      continue;
+    }
+    if (b.src === 'derived' || b.src === 'synthetic') {
+      const from = /** @type {Record<string, string>} */ (DERIVED_FROM[kind])[suffix];
+      if (from && declared.has(`${kind}|${from}`)) served.add(b.sourceId);
+      continue;
+    }
+    served.add(b.sourceId);
+  }
+  return served;
+}
+
+/**
+ * Next sensor values from one co-sim step (observe() without the quality record). A point EnergyPlus did not
+ * report this step has no value in the result; it does not keep its previous or initial value.
+ * @param {{ points: any[] }} cat
+ * @param {Record<string, number>} values
+ * @param {{ equipment_id: string, role_id: string, value: number | null, unit?: string, quality?: string }[]} outputs
+ * @param {{ engine?: number, clockMin?: number }} [meta]
+ */
+function applyOutputs(cat, values, outputs, meta) {
+  return observe(cat, values, outputs, meta).values;
+}
+
+module.exports = { MODEL_ID, ENGINE, ELIGIBLE, engineLabel, fanCurve, pumpCurve, FAN, PUMP, VAV_TO_EPLUS, EPLUS_TO_VAV, bind, bindings, actuatorRows, observe, applyOutputs, servedPoints, toPluginUnit };

@@ -28,6 +28,13 @@ def apply(s, **cmd):
 
 
 class MapTest(unittest.TestCase):
+    def test_known_roles_refuse_unknown(self):
+        roles = eplus_map.known_roles(eplus_map.actuator_specs(BUNDLE))
+        eq = BUNDLE["ahus"][0]["equipment_id"]
+        self.assertIn((eq, "outdoor_air_intake_damper_position_command"), roles)
+        self.assertNotIn((eq, "no_such_role"), roles)
+        self.assertNotIn((eq, "heating_stage_1_command"), roles)
+
     def test_bundle_covers_layout(self):
         layout = json.loads(LAYOUT.read_text(encoding="utf-8"))
         terms = {t["equipment_id"] for a in BUNDLE["ahus"] for t in a["terminals"]}

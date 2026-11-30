@@ -99,9 +99,31 @@ function stepPlant(P, cmd, minute) {
   return rows;
 }
 
+/** Roles the fake plant reads, per equipment kind; anything else is rejected, as a real service must. */
+const FAKE_CONTROLS = Object.freeze({
+  ahu: new Set(['supply_fan_command', 'outdoor_air_intake_damper_position_command', 'return_damper_position_command', 'cooling_valve_position_command', 'heating_valve_position_command', 'discharge_air_temperature_setpoint']),
+  vav: new Set(['discharge_air_volume_flow_rate_setpoint', 'purge_operating_mode_command', 'terminal_unit_heating_valve_position_command']),
+  plant: new Set(['hot_water_pump_command', 'hot_water_pump_speed_command', 'boiler_enable_command']),
+});
+
+/** @param {ReturnType<typeof plantFrom>} P @returns {Map<string, 'ahu'|'vav'|'plant'>} */
+function knownEquipment(P) {
+  /** @type {Map<string, 'ahu'|'vav'|'plant'>} */
+  const m = new Map();
+  for (const a of P.ahus) { m.set(a.id, 'ahu'); for (const b of a.boxes) m.set(b.id, 'vav'); }
+  for (const p of P.plants) m.set(p.id, 'plant');
+  return m;
+}
+
+/** "MM-DDTHH:MM" of a minute of 2026. @param {number} minute */
+function simTime(minute) {
+  const d = new Date(Date.UTC(2026, 0, 1) + minute * 60000);
+  return `${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}T${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+}
+
 /**
- * Start a fake co-sim server.
- * @param {{ port?: number, layout?: any, startMinute?: number }} [o]
+ * Start a fake co-sim server (contract plugin-cosim/1).
+ * @param {{ port?: number, layout?: any, startMinute?: number, staleOutputs?: boolean }} [o]
  * @returns {Promise<{ url: string, close: () => Promise<void>, sessions: Map<string, any> }>}
  */
 function startFakeCosim(o = {}) {
@@ -135,16 +157,25 @@ function startFakeCosim(o = {}) {
       }
       if (!s) return send(404, { error: 'unknown session' });
       if (req.method === 'GET' && parts.length === 3) return send(200, info(s));
-      if (req.method === 'GET' && parts[3] === 'outputs') return send(200, { simulation_time: s.time(), values: s.rows });
+      // o.staleOutputs emulates a server that answers with the packet completed before the last step.
+      if (req.method === 'GET' && parts[3] === 'outputs') return send(200, o.staleOutputs && s.prev ? s.prev : { simulation_time: s.time(), values: s.rows });
       if (req.method === 'POST' && parts[3] === 'actuators') {
+        let accepted = 0;
+        /** @type {any[]} */
+        const rejected = [];
+        const known = knownEquipment(s.P);
         for (const v of body.values || []) {
           const k = `${v.equipment_id}|${v.role_id}`;
+          const kind = known.get(v.equipment_id);
+          if (!kind || !FAKE_CONTROLS[kind].has(v.role_id)) { rejected.push({ equipment_id: v.equipment_id, role_id: v.role_id, reason: kind ? 'unknown role_id' : 'unknown equipment_id' }); continue; }
           if (v.value === null || v.value === undefined) s.cmd.delete(k); else s.cmd.set(k, Number(v.value));
+          accepted += 1;
         }
-        return send(200, { accepted: (body.values || []).length, rejected: [] });
+        return send(200, { accepted, rejected });
       }
       if (req.method === 'POST' && parts[3] === 'step') {
         const k = Math.max(1, Math.round(Number(body.minutes || s.P.step) / s.P.step));
+        s.prev = { simulation_time: s.time(), values: s.rows };
         for (let i = 0; i < k; i += 1) { s.minute += s.P.step; s.rows = stepPlant(s.P, s.cmd, s.minute); s.steps += 1; }
         return send(200, { simulation_time: s.time(), completed: true, steps: s.steps });
       }
@@ -158,9 +189,171 @@ function startFakeCosim(o = {}) {
   }));
 }
 
-module.exports = { startFakeCosim, plantFrom, stepPlant };
+
+/**
+ * Worker-side ids of the fake worker, mirroring alfalfa-energyplus-worker models/cosim_bundles/<model>/role_map.json
+ * (`<equipment_id>.<name>`; plant rows under "plant." on equipment "HW Loop"). Output rows: plugin role of the fake
+ * plant -> worker name, factor from the plant's unit, worker unit.
+ */
+const WORKER_OUTPUTS = Object.freeze({
+  ahu: [['outdoor_air_intake_temperature', 'oat', 1, '°C'], ['mixed_air_temperature', 'mat', 1, '°C'], ['return_air_temperature', 'rat', 1, '°C'], ['discharge_air_temperature', 'dat', 1, '°C'], ['supply_air_volume_flow_rate', 'supply_airflow', 1, 'm³/s'], ['outdoor_air_flow_fraction', 'oa_damper_position', 0.01, 'fraction']],
+  vav: [['zone_air_temperature', 'zone_temp', 1, '°C'], ['discharge_air_volume_flow_rate', 'airflow', 0.001, 'm³/s'], ['damper_position', 'damper_position', 0.01, 'fraction']],
+  plant: [['supply_hot_water_temperature', 'hw_supply_temp', 1, '°C'], ['return_hot_water_temperature', 'hw_return_temp', 1, '°C']],
+});
+
+/**
+ * Fake worker serving contract cosim-http/1.0 as alfalfa-energyplus-worker PR #19 documents it
+ * (docs/cosim-http-contract.md there). NOT EnergyPlus: engine "fake". Options emulate defects seen on 2026-11-30 so
+ * tests can prove the client refuses them:
+ * - coilAvailability false: no cooling/heating availability commands in the writable catalog (the worker at 9f6c3e1);
+ * - nullRelease false: a null value is refused with 422 (the worker at 9f6c3e1);
+ * - applyLag true: the step answers with the packet completed before the batch was applied (the packet-queue offset);
+ * - silentUnknown true: an unknown role id is accepted into pending and then dropped (the worker at 9f6c3e1);
+ * - missingOutputs: worker names whose rows come back null with source and quality "missing" (default: damper
+ *   position and the hot-water temperatures, as on the worker at 9f6c3e1);
+ * - warmupPolls: session GETs that report "starting" before "running".
+ * @param {{ port?: number, layout?: any, startMinute?: number, coilAvailability?: boolean, nullRelease?: boolean, applyLag?: boolean, silentUnknown?: boolean, missingOutputs?: string[], warmupPolls?: number }} [o]
+ * @returns {Promise<{ url: string, close: () => Promise<void>, sessions: Map<string, any> }>}
+ */
+function startFakeWorker(o = {}) {
+  const layout = o.layout || office.LAYOUT;
+  const coils = o.coilAvailability !== false;
+  const missingOutputs = new Set(o.missingOutputs || ['damper_position', 'hw_supply_temp', 'hw_return_temp']);
+  const CONTRACT = 'cosim-http/1.0';
+  const capabilities = { contract_version: CONTRACT, supports_null_release: o.nullRelease !== false, supports_command_correlation: true, vav_max_flow_strategy: 'scheduled_minimum_air_flow_fraction_to_terminal_maximum', oa_recirc_strategy: 'outdoor_air_controller_mass_flow_override', coil_off_strategy: coils ? 'availability_schedule_override' : null };
+  /** @type {Map<string, any>} */
+  const sessions = new Map();
+  let n = 0;
+  /** @param {ReturnType<typeof plantFrom>} P */
+  const writable = (P) => {
+    const c = [];
+    for (const a of P.ahus) {
+      c.push({ equipment_id: a.id, role_id: `${a.id}.oa_damper_command`, unit: 'kg/s', writable: true });
+      if (coils) {
+        c.push({ equipment_id: a.id, role_id: `${a.id}.cooling_availability_command`, unit: 'fraction', writable: true });
+        c.push({ equipment_id: a.id, role_id: `${a.id}.heating_availability_command`, unit: 'fraction', writable: true });
+      }
+      for (const b of a.boxes) c.push({ equipment_id: b.id, role_id: `${b.id}.min_flow_fraction`, unit: 'fraction', writable: true });
+    }
+    return c;
+  };
+  /** Worker overrides -> the fake plant's command map. @param {any} x */
+  const plantCmd = (x) => {
+    /** @type {Map<string, number>} */
+    const cmd = new Map();
+    for (const a of x.P.ahus) {
+      const oa = x.over.get(`${a.id}.oa_damper_command`);
+      if (oa !== undefined) cmd.set(`${a.id}|outdoor_air_intake_damper_position_command`, oa <= 0 ? 0 : clamp((100 * oa) / Math.max(0.1, 1.2 * x.supply), 0, 100));
+      const clg = x.over.get(`${a.id}.cooling_availability_command`);
+      if (clg !== undefined && clg <= 0) cmd.set(`${a.id}|cooling_valve_position_command`, 0);
+      const htg = x.over.get(`${a.id}.heating_availability_command`);
+      if (htg !== undefined && htg <= 0) cmd.set(`${a.id}|heating_valve_position_command`, 0);
+      for (const b of a.boxes) {
+        const f = x.over.get(`${b.id}.min_flow_fraction`);
+        if (f !== undefined) cmd.set(`${b.id}|discharge_air_volume_flow_rate_setpoint`, clamp(f, 0, 1) * b.max);
+      }
+    }
+    return cmd;
+  };
+  /** Plant rows -> worker rows. @param {any} x @param {any[]} rows */
+  const workerRows = (x, rows) => {
+    const by = new Map(rows.map((r) => [`${r.equipment_id}|${r.role_id}`, r]));
+    const out = [];
+    for (const [eq, kind] of knownEquipment(x.P)) {
+      for (const [role, name, k, unit] of WORKER_OUTPUTS[kind]) {
+        const plant = kind === 'plant';
+        const r = by.get(`${eq}|${role}`);
+        const bad = missingOutputs.has(String(name)) || !r;
+        out.push({ equipment_id: plant ? 'HW Loop' : eq, role_id: plant ? `plant.${name}` : `${eq}.${name}`, value: bad ? null : Math.round(Number(r.value) * Number(k) * 100000) / 100000, unit, source: bad ? 'missing' : 'fake', quality: bad ? 'missing' : 'valid' });
+      }
+    }
+    return out;
+  };
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (d) => { raw += d; });
+    req.on('end', () => {
+      const send = (/** @type {number} */ code, /** @type {any} */ body) => {
+        res.writeHead(code, { 'Content-Type': 'application/json' });
+        res.end(body === undefined ? '' : JSON.stringify(body));
+      };
+      const body = raw ? JSON.parse(raw) : {};
+      const parts = String(req.url || '').split('?')[0].split('/').filter(Boolean);
+      const s = parts[2] ? sessions.get(parts[2]) : null;
+      const P0 = plantFrom(layout);
+      const info = (/** @type {any} */ x) => ({ session_id: x.id, model_id: x.P.modelId, status: x.status, energyplus_version: null, timestep_minutes: x.P.step, mode: 'fake', error: null, engine: 'fake', warmup_typical_steps: 0, capabilities });
+      if (req.method === 'GET' && parts.join('/') === 'v1/health') return send(200, { ok: true, contract_version: CONTRACT, engine: 'fake', mode: 'fake', bundles: [P0.modelId], capabilities });
+      if (req.method === 'GET' && parts.join('/') === 'v1/capabilities') return send(200, { contract_version: CONTRACT, capabilities });
+      if (req.method === 'POST' && parts.join('/') === 'v1/sessions') {
+        if (body.model_id !== P0.modelId) return send(404, { detail: `unknown model_id ${body.model_id}` });
+        n += 1;
+        const x = { id: `fakew-${n}`, P: P0, over: new Map(), pending: /** @type {Record<string, number | null>} */ ({}), lagged: /** @type {any} */ (null), minute: o.startMinute ?? (201 * 1440 + 13 * 60), steps: 0, supply: 5, status: (o.warmupPolls || 0) > 0 ? 'starting' : 'running', polls: 0, rows: /** @type {any[]} */ ([]) };
+        x.rows = workerRows(x, stepPlant(x.P, new Map(), x.minute));
+        sessions.set(x.id, x);
+        return send(201, info(x));
+      }
+      if (!s) return send(404, { detail: 'session not found' });
+      if (req.method === 'GET' && parts.length === 3) {
+        s.polls += 1;
+        if (s.status === 'starting' && s.polls >= (o.warmupPolls || 0)) s.status = 'running';
+        return send(200, info(s));
+      }
+      if (req.method === 'DELETE') { sessions.delete(s.id); return send(204, undefined); }
+      if (s.status !== 'running') return send(409, { detail: `session is ${s.status}` });
+      if (req.method === 'GET' && parts[3] === 'io') {
+        const outs = [...knownEquipment(s.P)].flatMap(([eq, kind]) => WORKER_OUTPUTS[kind].map(([, name, , unit]) => ({ equipment_id: kind === 'plant' ? 'HW Loop' : eq, role_id: kind === 'plant' ? `plant.${name}` : `${eq}.${name}`, unit, writable: false })));
+        return send(200, { session_id: s.id, model_id: s.P.modelId, timestep_minutes: s.P.step, points: [...writable(s.P), ...outs] });
+      }
+      if (req.method === 'GET' && parts[3] === 'outputs') return send(200, { session_id: s.id, simulation_time: null, outputs: s.rows, values: s.rows });
+      if (req.method === 'POST' && parts[3] === 'actuators') {
+        const values = body.values || [];
+        if (o.nullRelease === false && values.some((/** @type {any} */ v) => v.value === null)) return send(422, { detail: [{ type: 'float_type', loc: ['body', 'values', 0, 'value'], msg: 'Input should be a valid number' }] });
+        const known = new Set(writable(s.P).map((c) => c.role_id));
+        const unknown = values.filter((/** @type {any} */ v) => !known.has(v.role_id));
+        if (unknown.length && !o.silentUnknown) return send(422, { detail: { message: 'one or more unknown role_ids', rejected: unknown.map((/** @type {any} */ v) => ({ role_id: v.role_id, reason: 'unknown_role_id' })) } });
+        /** @type {Record<string, number | null>} */
+        const pending = {};
+        for (const v of values) pending[v.role_id] = v.value === null ? null : Number(v.value);
+        s.pending = pending; // as the worker does: a new write replaces the queued batch
+        return send(200, { accepted: values.length, rejected: [], pending: Object.keys(pending), session_id: s.id });
+      }
+      if (req.method === 'POST' && parts[3] === 'step') {
+        const batch = s.pending;
+        s.pending = {};
+        /** @type {string[]} */
+        const resets = [];
+        const known = new Set(writable(s.P).map((c) => c.role_id));
+        for (const [rid, v] of Object.entries(batch)) {
+          if (!known.has(rid)) continue; // silentUnknown: dropped here, as the worker at 9f6c3e1 did
+          if (v === null) { if (s.over.delete(rid)) resets.push(rid); } else s.over.set(rid, v);
+        }
+        const prev = { rows: s.rows, minute: s.minute, steps: s.steps };
+        s.minute += s.P.step;
+        const rows = stepPlant(s.P, plantCmd(s), s.minute);
+        s.steps += 1;
+        const supply = rows.find((r) => r.role_id === 'supply_air_volume_flow_rate');
+        if (supply) s.supply = Number(supply.value);
+        s.rows = workerRows(s, rows);
+        const applied = Object.keys(batch).length ? batch : {};
+        const reply = o.applyLag && Object.keys(batch).length
+          ? { step_index: prev.steps, simulation_time: simTime(prev.minute), outputs: prev.rows, commands_applied: {}, applied_at_step_index: null, actuator_resets_acknowledged: [] }
+          : { step_index: s.steps, simulation_time: simTime(s.minute), outputs: s.rows, commands_applied: applied, applied_at_step_index: Object.keys(applied).length ? s.steps : null, actuator_resets_acknowledged: resets };
+        return send(200, { session_id: s.id, warmup: false, meta: { mode: 'fake' }, command_id: `obs-${s.steps}`, request_command_id: `req-${s.steps}`, completed_at_step_index: reply.step_index, ...reply });
+      }
+      return send(404, { detail: 'not found' });
+    });
+  });
+  return new Promise((ok) => server.listen(o.port || 0, '127.0.0.1', () => {
+    const addr = /** @type {import('node:net').AddressInfo} */ (server.address());
+    ok({ url: `http://127.0.0.1:${addr.port}`, sessions, close: () => new Promise((done) => server.close(() => done())) });
+  }));
+}
+
+module.exports = { startFakeCosim, startFakeWorker, plantFrom, stepPlant, FAKE_CONTROLS };
 
 if (require.main === module) {
   const i = process.argv.indexOf('--port');
-  startFakeCosim({ port: i > 0 ? Number(process.argv[i + 1]) : 8093 }).then((f) => console.log(`fake co-sim (not EnergyPlus) on ${f.url}`));
+  const port = i > 0 ? Number(process.argv[i + 1]) : 8093;
+  const start = process.argv.includes('--worker') ? startFakeWorker : startFakeCosim;
+  start({ port }).then((f) => console.log(`fake co-sim (not EnergyPlus) on ${f.url}`));
 }

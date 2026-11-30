@@ -21,6 +21,13 @@ function createState(extra = {}) {
     maxCommFailures: 3,
     maxTotalMs: 150 * 60 * 1000,
     maxTickGapMs: 60 * 1000,
+    // With a target that acknowledges applied state (a co-sim), settle and hold count from the acknowledgement, not
+    // from the NF write, and a step that is not acknowledged within applyTimeoutMs ends the run (FAILED).
+    requireApplied: false,
+    applyTimeoutMs: 5 * 60 * 1000,
+    stepAppliedAt: /** @type {number | null} */ (null),
+    /** @type {any[]} per step: entered, applied, held or timed out; the run record, not a physics verdict */
+    outcomes: /** @type {any[]} */ ([]),
     ...extra,
   };
 }
@@ -29,7 +36,18 @@ function createState(extra = {}) {
  * @param {any} state
  */
 function clone(state) {
-  return { ...state, steps: state.steps.slice() };
+  return { ...state, steps: state.steps.slice(), outcomes: (state.outcomes || []).slice() };
+}
+
+/**
+ * Close the current step's outcome row.
+ * @param {any} state cloned state
+ * @param {any} fields
+ */
+function closeOutcome(state, fields) {
+  const last = state.outcomes[state.outcomes.length - 1];
+  if (last && last.index === state.stepIndex && !last.closed) state.outcomes[state.outcomes.length - 1] = { ...last, ...fields, closed: true };
+  return state;
 }
 
 /**
@@ -41,7 +59,7 @@ function beginRelease(state, reason) {
     return { state, effects: [] };
   }
   return {
-    state: { ...clone(state), phase: 'RELEASING', reason },
+    state: { ...closeOutcome(clone(state), { result: reason === 'complete' ? 'held' : reason }), phase: 'RELEASING', reason },
     effects: [{ type: 'release' }],
   };
 }
@@ -70,12 +88,15 @@ function enter(state, now, index) {
   let phase = 'STEP';
   if (step.step_id === 'ahu.baseline') phase = 'BASELINE';
   if (step.step_id === 'recovery') phase = 'RECOVERY';
+  const base = clone(state);
+  base.outcomes.push({ step_id: step.step_id, index, entered_at: now, applied_at: null, settle_ms: step.settle_ms || 0, hold_ms: step.hold_ms || 0 });
   return {
     state: {
-      ...clone(state),
+      ...base,
       phase,
       stepIndex: index,
       stepStartedAt: now,
+      stepAppliedAt: null,
       stepWritten: !stepNeedsWrite(step),
       econChecked: false,
     },
@@ -88,7 +109,17 @@ function enter(state, now, index) {
  * @param {number} now
  */
 function advance(state, now) {
-  return enter(state, now, state.stepIndex + 1);
+  const closed = closeOutcome(clone(state), { result: 'held', ended_at: now });
+  return enter(closed, now, state.stepIndex + 1);
+}
+
+/**
+ * Does this step wait for an applied acknowledgement? Baseline has nothing to apply; recovery waits for the target's
+ * release acknowledgement.
+ * @param {any} state @param {any} step
+ */
+function awaitsApplied(state, step) {
+  return state.requireApplied === true && step.step_id !== 'ahu.baseline';
 }
 
 /**
@@ -111,7 +142,18 @@ function onTick(state, event) {
     return { state: stamped, effects: [{ type: 'econ_check', step }] };
   }
   if (!state.stepWritten && stepNeedsWrite(step)) return { state: stamped, effects: [{ type: 'write', step }] };
-  if (event.now - state.stepStartedAt >= step.hold_ms) return advance(stamped, event.now);
+  if (awaitsApplied(state, step) && state.stepAppliedAt === null) {
+    if (event.now - state.stepStartedAt >= state.applyTimeoutMs) {
+      if (state.phase === 'RECOVERY') {
+        const closed = closeOutcome(stamped, { result: 'release_unverified', ended_at: event.now });
+        return { state: { ...closed, phase: 'NEEDS_ATTENTION', needsAttention: true, reason: 'release_unverified' }, effects: [{ type: 'attention', value: 1 }, { type: 'finish' }] };
+      }
+      return beginRelease(closeOutcome(stamped, { result: 'apply_timeout', ended_at: event.now }), 'apply_timeout');
+    }
+    return { state: stamped, effects: [{ type: 'await_applied', step }, { type: 'sample' }] };
+  }
+  const holdFrom = awaitsApplied(state, step) && state.stepAppliedAt !== null ? state.stepAppliedAt + (step.settle_ms || 0) : state.stepStartedAt;
+  if (event.now - holdFrom >= step.hold_ms) return advance(stamped, event.now);
   return { state: stamped, effects: [{ type: 'sample' }] };
 }
 
@@ -175,8 +217,10 @@ function next(state, event) {
             phase: 'RECOVERY',
             stepIndex: index,
             stepStartedAt: state.lastTick,
+            stepAppliedAt: null,
             stepWritten: true,
             recovered: true,
+            outcomes: [...(state.outcomes || []), { step_id: 'recovery', index, entered_at: state.lastTick, applied_at: null, settle_ms: state.steps[index].settle_ms || 0, hold_ms: state.steps[index].hold_ms || 0 }],
           },
           effects: [{ type: 'enter_step', step: state.steps[index], index }, { type: 'sample' }],
         };
@@ -193,11 +237,18 @@ function next(state, event) {
       effects: [{ type: 'attention', value: 1 }],
     };
   }
+  if (event.type === 'STEP_APPLIED') {
+    if (state.stepAppliedAt !== null) return { state, effects: [] };
+    const applied = clone(state);
+    const last = applied.outcomes[applied.outcomes.length - 1];
+    if (last && last.index === applied.stepIndex) applied.outcomes[applied.outcomes.length - 1] = { ...last, applied_at: event.now, applied: event.detail || null };
+    return { state: { ...applied, stepAppliedAt: event.now }, effects: [{ type: 'sample' }] };
+  }
   if (event.type === 'STEP_WRITTEN') {
     return { state: { ...clone(state), stepWritten: true }, effects: [{ type: 'sample' }] };
   }
   if (event.type === 'ECON_OK') return onTick({ ...clone(state), econChecked: true }, { type: 'TICK', now: event.now });
-  if (event.type === 'ECON_SKIP') return advance({ ...clone(state), econChecked: true }, event.now);
+  if (event.type === 'ECON_SKIP') return advance(closeOutcome({ ...clone(state), econChecked: true }, { result: 'econ_window_closed', ended_at: event.now }), event.now);
   if (event.type === 'TICK') return onTick(state, event);
   return { state, effects: [] };
 }

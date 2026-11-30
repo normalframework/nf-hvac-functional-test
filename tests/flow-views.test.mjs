@@ -219,7 +219,7 @@ test('the simulator page names the plant engine from the data model and lists sy
   assert.match(label(3), /not EnergyPlus/);
   assert.match(label(2), /not reported as live EnergyPlus/);
   const m = OV.summarize(officeRecords({ ...base, 'rtu-1.sim-engine': 1 }).rows, { source: 'sim' });
-  assert.equal(m.synthetic.length, 4, m.synthetic.join());
+  assert.equal(m.synthetic.length, 5, m.synthetic.join()); // the return damper is the complement of the OA fraction, not a model output
   const g = browser();
   new Function('globalThis', 'document', fs.readFileSync('static/simulator-view.js', 'utf8'))(g, g.document);
   const host = new FakeNode('div');

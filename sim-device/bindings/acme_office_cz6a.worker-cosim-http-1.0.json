@@ -1,0 +1,198 @@
+{
+  "schema": "nf-hvac-ft-cosim-binding/1",
+  "binding_id": "acme_office_cz6a.worker-cosim-http-1.0",
+  "model_id": "acme_office_cz6a",
+  "contract": "cosim-http/1.0",
+  "description": "alfalfa-energyplus-worker live co-sim API (contract cosim-http/1.0, docs/cosim-http-contract.md in that repository) on its acme_office_cz6a bundle, addressed by its role_map.json ids. Controls marked intended count as supported only when the session's GET /v1/sessions/{id}/io lists them as writable.",
+  "engine": {
+    "energyplus_version": "26.1.0",
+    "idf_version": "24.2 bundle, converted by the worker with the official IDFVersionUpdater transitions (no header relabel)",
+    "version_note": "alfalfa-energyplus-worker db9633d refuses an expanded IDF whose version differs from the bundle and transitions older IDFs with the official binaries. The 2026-11-30 live run reported EnergyPlus 26.1.0-6f2e40d102. 26.2.0 has not been run."
+  },
+  "worker_id": "{equipment_id}.{name}",
+  "release": "null_reset",
+  "controls": [
+    {
+      "role": "outdoor_air_intake_damper_position_command",
+      "equipment": "ahu",
+      "kind": "zero_only",
+      "status": "available",
+      "note": "Outdoor Air Controller / Air Mass Flow Rate override. Only 0 % (recirculation, 0 kg/s) is supported; another percent would need a kg/s conversion from the supply mass flow, which this binding does not declare.",
+      "name": "oa_damper_command",
+      "send_value": 0,
+      "worker_unit": "kg/s"
+    },
+    {
+      "role": "return_damper_position_command",
+      "equipment": "ahu",
+      "kind": "implied",
+      "status": "available",
+      "note": "The model has no return damper actuator; with outdoor air mass flow at 0 the mixing box is all return air. Only 100 % is accepted and nothing is sent.",
+      "implied_by": "outdoor_air_intake_damper_position_command",
+      "implied_value": 100
+    },
+    {
+      "role": "cooling_valve_position_command",
+      "equipment": "ahu",
+      "kind": "disable_only",
+      "status": "intended",
+      "note": "The DX coil has no valve. 0 % turns the coil off through the worker's cooling availability schedule override, with the supply fan left available. Served from alfalfa-energyplus-worker PR #19; not in the role map at 9f6c3e1.",
+      "name": "cooling_availability_command",
+      "send_value": 0,
+      "worker_unit": "1"
+    },
+    {
+      "role": "heating_valve_position_command",
+      "equipment": "ahu",
+      "kind": "disable_only",
+      "status": "intended",
+      "note": "The fuel heating coil has no valve. 0 % turns the coil off through the worker's heating availability schedule override. Served from alfalfa-energyplus-worker PR #19; not in the role map at 9f6c3e1.",
+      "name": "heating_availability_command",
+      "send_value": 0,
+      "worker_unit": "1"
+    },
+    {
+      "role": "supply_fan_command",
+      "equipment": "ahu",
+      "kind": "unsupported",
+      "status": "available",
+      "note": "The worker exposes a supply fan actuator in kg/s without declared semantics; not used.",
+      "name": "supply_fan_command"
+    },
+    {
+      "role": "discharge_air_volume_flow_rate_setpoint",
+      "equipment": "vav",
+      "kind": "max_forcing",
+      "status": "available",
+      "note": "Schedule:Constant minimum-flow fraction of the VAV:Reheat terminal. A command at the box design maximum forces the terminal to its modeled maximum (fraction 1.0). A lower setpoint cannot be tracked and is unsupported.",
+      "name": "min_flow_fraction",
+      "send_value": 1,
+      "worker_unit": "1"
+    },
+    {
+      "role": "purge_operating_mode_command",
+      "equipment": "vav",
+      "kind": "max_forcing",
+      "status": "available",
+      "note": "Purge on forces the terminal to its modeled maximum (minimum-flow fraction 1.0).",
+      "name": "min_flow_fraction",
+      "send_value": 1,
+      "worker_unit": "1"
+    },
+    {
+      "role": "terminal_unit_heating_valve_position_command",
+      "equipment": "vav",
+      "kind": "unsupported",
+      "status": "available",
+      "note": "No reheat actuator in the worker role map.",
+      "name": "reheat"
+    },
+    {
+      "role": "hot_water_pump_command",
+      "equipment": "plant",
+      "kind": "unsupported",
+      "status": "available",
+      "note": "No pump actuator in the worker role map.",
+      "name": "pump_command"
+    },
+    {
+      "role": "hot_water_pump_speed_command",
+      "equipment": "plant",
+      "kind": "unsupported",
+      "status": "available",
+      "note": "No pump actuator in the worker role map.",
+      "name": "pump_speed"
+    },
+    {
+      "role": "boiler_enable_command",
+      "equipment": "plant",
+      "kind": "unsupported",
+      "status": "available",
+      "note": "No boiler actuator in the worker role map.",
+      "name": "boiler_enable"
+    }
+  ],
+  "outputs": [
+    {
+      "role": "outdoor_air_intake_temperature",
+      "equipment": "ahu",
+      "name": "oat",
+      "transform": "identity"
+    },
+    {
+      "role": "mixed_air_temperature",
+      "equipment": "ahu",
+      "name": "mat",
+      "transform": "identity"
+    },
+    {
+      "role": "return_air_temperature",
+      "equipment": "ahu",
+      "name": "rat",
+      "transform": "identity"
+    },
+    {
+      "role": "discharge_air_temperature",
+      "equipment": "ahu",
+      "name": "dat",
+      "transform": "identity",
+      "note": "At db9633d the worker keys this on the 'Supply Fan Outlet' node. In the 2026-11-30 live run it read 18.00 °C on every step with cooling and heating availability off and acknowledged, so the coil-off strategy or this node is not yet trustworthy for a fan-heat check."
+    },
+    {
+      "role": "supply_air_volume_flow_rate",
+      "equipment": "ahu",
+      "name": "supply_airflow",
+      "transform": "identity"
+    },
+    {
+      "role": "supply_fan_electric_power",
+      "equipment": "ahu",
+      "name": "fan_power",
+      "transform": "identity"
+    },
+    {
+      "role": "outdoor_air_flow_fraction",
+      "equipment": "ahu",
+      "name": "oa_damper_position",
+      "transform": "fraction_to_percent",
+      "note": "Air System Outdoor Air Flow Fraction times 100: modeled outdoor-air fraction, not damper blade position or leakage."
+    },
+    {
+      "role": "zone_air_temperature",
+      "equipment": "vav",
+      "name": "zone_temp",
+      "transform": "identity"
+    },
+    {
+      "role": "discharge_air_volume_flow_rate",
+      "equipment": "vav",
+      "name": "airflow",
+      "transform": "m3s_to_ls",
+      "note": "The worker role map labels this m³/s but reads System Node Mass Flow Rate with no density conversion (kg/s). In the db9633d live run min_flow_fraction 1 raised a box from about 0.030 to 0.031, far below the layout's design maximum."
+    },
+    {
+      "role": "damper_position",
+      "equipment": "vav",
+      "name": "damper_position",
+      "transform": "fraction_to_percent"
+    },
+    {
+      "role": "supply_hot_water_temperature",
+      "equipment": "plant",
+      "name": "hw_supply_temp",
+      "transform": "identity",
+      "note": "Reported invalid (no value) in the db9633d live run; checks that need it are inconclusive.",
+      "worker_equipment": "HW Loop",
+      "worker_role_id": "plant.hw_supply_temp"
+    },
+    {
+      "role": "return_hot_water_temperature",
+      "equipment": "plant",
+      "name": "hw_return_temp",
+      "transform": "identity",
+      "note": "Reported invalid (no value) in the db9633d live run; checks that need it are inconclusive.",
+      "worker_equipment": "HW Loop",
+      "worker_role_id": "plant.hw_return_temp"
+    }
+  ]
+}

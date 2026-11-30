@@ -37,10 +37,19 @@ class Runner {
       client: options.client,
       ledger: options.ledger,
     });
+    /**
+     * Optional plant target that acknowledges applied state (a co-simulation behind the NF points):
+     * applied(step) -> { applied: boolean, rejected?: boolean, reason?: string, ... }. With a target, settle and hold
+     * count from its acknowledgement; without one, the NF priority-slot verification is the acknowledgement.
+     * @type {{ applied: (step: any, context: { runId: string, phase: string }) => Promise<any> } | null}
+     */
+    this.target = options.target || null;
     this.state = createState({
       maxCommFailures: options.config.limits.max_comm_failures,
       maxTotalMs: options.config.limits.max_total_minutes * 60 * 1000,
       maxTickGapMs: options.config.limits.max_tick_gap_s * 1000,
+      requireApplied: Boolean(this.target),
+      applyTimeoutMs: options.applyTimeoutMs || 5 * 60 * 1000,
     });
     this.effects = [];
     /** @type {{ outOfBandSince: number | null, staleStrikes: number }} */
@@ -237,6 +246,7 @@ class Runner {
       return this.writeStep(effect.step);
     }
     if (effect.type === 'sample') return this.sample();
+    if (effect.type === 'await_applied') return this.awaitApplied(effect.step);
     if (effect.type === 'release') return this.release();
     if (effect.type === 'econ_check') return this.econCheck();
     if (effect.type === 'enter_step') {
@@ -249,6 +259,8 @@ class Runner {
     }
     if (effect.type === 'finish') {
       this.manifest.reason = this.state.reason;
+      // COMPLETE means the sequence ran to its end and released; whether the plant passed is the evidence verdict.
+      /** @type {any} */ (this.manifest).step_outcomes = this.state.outcomes || [];
       finishManifest(this.manifest, new Date(this.clock.now()).toISOString(), this.manifestDir);
       return null;
     }
@@ -256,6 +268,24 @@ class Runner {
       this.attention = effect.value;
       return null;
     }
+    return null;
+  }
+
+  /**
+   * Ask the plant target whether the current step's commands are applied (or, in recovery, released).
+   * @param {any} step
+   */
+  async awaitApplied(step) {
+    const now = this.clock.now();
+    if (!this.target) return { type: 'STEP_APPLIED', now, detail: { source: 'nf_priority_verify' } };
+    let reply;
+    try {
+      reply = await this.target.applied(step, { runId: this.state.runId, phase: this.state.phase });
+    } catch {
+      return { type: 'COMM_FAILURE' };
+    }
+    if (reply && reply.rejected && this.state.phase !== 'RECOVERY') return { type: 'WRITE_FAILED', reason: `target_rejected:${reply.reason || 'unsupported'}` };
+    if (reply && reply.applied) return { type: 'STEP_APPLIED', now, detail: reply };
     return null;
   }
 

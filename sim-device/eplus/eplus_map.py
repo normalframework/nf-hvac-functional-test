@@ -134,6 +134,11 @@ def actuator_specs(bundle: dict[str, Any]) -> list[dict[str, Any]]:
     return specs
 
 
+def known_roles(specs: list[dict[str, Any]]) -> set[tuple[str, str]]:
+    """(equipment_id, role) pairs the actuator specs read; any other command is refused by the server."""
+    return {(sp["equipment_id"], r) for sp in specs for r in sp["roles"]}
+
+
 def output_specs(bundle: dict[str, Any]) -> list[dict[str, Any]]:
     """Each spec: equipment_id, EnergyPlus variables to request, and read(values) -> {role: (value, unit)}."""
     T, M, V = "System Node Temperature", "System Node Mass Flow Rate", "System Node Standard Density Volume Flow Rate"

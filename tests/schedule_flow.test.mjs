@@ -294,3 +294,35 @@ test('admin trigger and preview actions write nothing to equipment', async () =>
     await r.fake.close();
   }
 });
+
+test('a long-lived tick session starts the next queued run after one completes', async () => {
+  const r = await rig();
+  try {
+    // NF keeps the tick hook process alive, so one session object sees run after run.
+    const hook = loadHook('../hooks/tick');
+    const session = createSession();
+    session.root = r.root;
+    session.factory = r.factory;
+    hook.useSession(session);
+    const tickSame = async () => {
+      await hook({ options: { enabled: true }, setGlobal() {} });
+      return session.runner ? session.runner.state.phase : 'IDLE';
+    };
+    writeState(r.root, { pending_start: { run_id: 'run-one', confirm_live: false, live: false } });
+    let phase = '';
+    for (let n = 0; n < 12 && !TERMINAL.includes(phase); n += 1) phase = await tickSame();
+    assert.equal(phase, 'COMPLETE');
+    assert.equal(r.started.length, 1);
+    writeState(r.root, { ...readState(r.root), pending_start: { run_id: 'run-two', confirm_live: false, live: false } });
+    await tickSame();
+    assert.equal(r.started.length, 2, 'the second queued start was dropped');
+    assert.equal(session.runner.state.runId, 'run-two');
+    phase = '';
+    for (let n = 0; n < 12 && !TERMINAL.includes(phase); n += 1) phase = await tickSame();
+    assert.equal(phase, 'COMPLETE');
+    assert.equal(readState(r.root).pending_start, null);
+    await noActiveCommands(r.client);
+  } finally {
+    await r.fake.close();
+  }
+});

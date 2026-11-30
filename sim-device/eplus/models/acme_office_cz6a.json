@@ -1,0 +1,373 @@
+{
+ "schema": "nfft-eplus-bundle/1",
+ "model_id": "acme_office_cz6a",
+ "title": "ACME building",
+ "energyplus_version": "24.2",
+ "timestep_minutes": 1,
+ "start_at": "13:00",
+ "idf": "acme_office_cz6a/acme_cosim.idf",
+ "epw": "acme_office_cz6a/USA_WI_Madison-Dane.County.Rgnl.AP.726410_TMY3.epw",
+ "source": "bbartling/alfalfa-energyplus-worker PR #16 (cursor/generic-office-vav-idf-b585 @ 96a2c572): models/generated/acme_office_cz6a/design_values.json and the hard-sized model it builds",
+ "ahus": [
+  {
+   "equipment_id": "rtu-1",
+   "air_loop": "rtu-1 PackagedVAV",
+   "supply_fan": "rtu-1 PackagedVAV Supply Fan",
+   "supply_fan_type": "Fan:VariableVolume",
+   "oa_controller": "rtu-1 PackagedVAV OA Controller",
+   "nodes": {
+    "return": "rtu-1 PackagedVAV Air Loop Inlet",
+    "mixed": "rtu-1 PackagedVAV Mixed Air Outlet",
+    "cooling_coil_outlet": "rtu-1 PackagedVAV Cooling Coil Outlet",
+    "heating_coil_outlet": "rtu-1 PackagedVAV Heating Coil Outlet",
+    "supply": "rtu-1 PackagedVAV Supply Fan Outlet"
+   },
+   "cooling_coil": "rtu-1 PackagedVAV Cooling Coil",
+   "cooling_rated_capacity_w": 148816.19312,
+   "heating_coil": "rtu-1 PackagedVAV Heating Coil",
+   "heating_nominal_w": 42517.20303,
+   "design_supply_m3s": 7.19348,
+   "fan_design_pressure_pa": 600.0,
+   "terminals": [
+    {
+     "equipment_id": "vav-f1-north-01",
+     "terminal": "zone-f1-north-01 VAV Reheat",
+     "zone": "zone-f1-north-01",
+     "outlet": "zone-f1-north-01 Supply Inlet",
+     "reheat_coil": "zone-f1-north-01 Reheat Coil",
+     "max_m3s": 0.15274,
+     "min_frac_schedule": "zone-f1-north-01 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f1-north-02",
+     "terminal": "zone-f1-north-02 VAV Reheat",
+     "zone": "zone-f1-north-02",
+     "outlet": "zone-f1-north-02 Supply Inlet",
+     "reheat_coil": "zone-f1-north-02 Reheat Coil",
+     "max_m3s": 0.1527,
+     "min_frac_schedule": "zone-f1-north-02 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f1-north-03",
+     "terminal": "zone-f1-north-03 VAV Reheat",
+     "zone": "zone-f1-north-03",
+     "outlet": "zone-f1-north-03 Supply Inlet",
+     "reheat_coil": "zone-f1-north-03 Reheat Coil",
+     "max_m3s": 0.15272,
+     "min_frac_schedule": "zone-f1-north-03 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f1-north-04",
+     "terminal": "zone-f1-north-04 VAV Reheat",
+     "zone": "zone-f1-north-04",
+     "outlet": "zone-f1-north-04 Supply Inlet",
+     "reheat_coil": "zone-f1-north-04 Reheat Coil",
+     "max_m3s": 0.15283,
+     "min_frac_schedule": "zone-f1-north-04 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f1-south-01",
+     "terminal": "zone-f1-south-01 VAV Reheat",
+     "zone": "zone-f1-south-01",
+     "outlet": "zone-f1-south-01 Supply Inlet",
+     "reheat_coil": "zone-f1-south-01 Reheat Coil",
+     "max_m3s": 0.15268,
+     "min_frac_schedule": "zone-f1-south-01 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f1-south-02",
+     "terminal": "zone-f1-south-02 VAV Reheat",
+     "zone": "zone-f1-south-02",
+     "outlet": "zone-f1-south-02 Supply Inlet",
+     "reheat_coil": "zone-f1-south-02 Reheat Coil",
+     "max_m3s": 0.15268,
+     "min_frac_schedule": "zone-f1-south-02 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f1-south-03",
+     "terminal": "zone-f1-south-03 VAV Reheat",
+     "zone": "zone-f1-south-03",
+     "outlet": "zone-f1-south-03 Supply Inlet",
+     "reheat_coil": "zone-f1-south-03 Reheat Coil",
+     "max_m3s": 0.1527,
+     "min_frac_schedule": "zone-f1-south-03 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f1-south-04",
+     "terminal": "zone-f1-south-04 VAV Reheat",
+     "zone": "zone-f1-south-04",
+     "outlet": "zone-f1-south-04 Supply Inlet",
+     "reheat_coil": "zone-f1-south-04 Reheat Coil",
+     "max_m3s": 0.1527,
+     "min_frac_schedule": "zone-f1-south-04 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f1-east-01",
+     "terminal": "zone-f1-east-01 VAV Reheat",
+     "zone": "zone-f1-east-01",
+     "outlet": "zone-f1-east-01 Supply Inlet",
+     "reheat_coil": "zone-f1-east-01 Reheat Coil",
+     "max_m3s": 0.15052,
+     "min_frac_schedule": "zone-f1-east-01 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f1-east-02",
+     "terminal": "zone-f1-east-02 VAV Reheat",
+     "zone": "zone-f1-east-02",
+     "outlet": "zone-f1-east-02 Supply Inlet",
+     "reheat_coil": "zone-f1-east-02 Reheat Coil",
+     "max_m3s": 0.15052,
+     "min_frac_schedule": "zone-f1-east-02 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f1-east-03",
+     "terminal": "zone-f1-east-03 VAV Reheat",
+     "zone": "zone-f1-east-03",
+     "outlet": "zone-f1-east-03 Supply Inlet",
+     "reheat_coil": "zone-f1-east-03 Reheat Coil",
+     "max_m3s": 0.15054,
+     "min_frac_schedule": "zone-f1-east-03 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f1-west-01",
+     "terminal": "zone-f1-west-01 VAV Reheat",
+     "zone": "zone-f1-west-01",
+     "outlet": "zone-f1-west-01 Supply Inlet",
+     "reheat_coil": "zone-f1-west-01 Reheat Coil",
+     "max_m3s": 0.14909,
+     "min_frac_schedule": "zone-f1-west-01 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f1-west-02",
+     "terminal": "zone-f1-west-02 VAV Reheat",
+     "zone": "zone-f1-west-02",
+     "outlet": "zone-f1-west-02 Supply Inlet",
+     "reheat_coil": "zone-f1-west-02 Reheat Coil",
+     "max_m3s": 0.14743,
+     "min_frac_schedule": "zone-f1-west-02 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f1-west-03",
+     "terminal": "zone-f1-west-03 VAV Reheat",
+     "zone": "zone-f1-west-03",
+     "outlet": "zone-f1-west-03 Supply Inlet",
+     "reheat_coil": "zone-f1-west-03 Reheat Coil",
+     "max_m3s": 0.14504,
+     "min_frac_schedule": "zone-f1-west-03 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f1-core-01",
+     "terminal": "zone-f1-core-01 VAV Reheat",
+     "zone": "zone-f1-core-01",
+     "outlet": "zone-f1-core-01 Supply Inlet",
+     "reheat_coil": "zone-f1-core-01 Reheat Coil",
+     "max_m3s": 0.37324,
+     "min_frac_schedule": "zone-f1-core-01 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f1-core-02",
+     "terminal": "zone-f1-core-02 VAV Reheat",
+     "zone": "zone-f1-core-02",
+     "outlet": "zone-f1-core-02 Supply Inlet",
+     "reheat_coil": "zone-f1-core-02 Reheat Coil",
+     "max_m3s": 0.3738,
+     "min_frac_schedule": "zone-f1-core-02 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f1-core-03",
+     "terminal": "zone-f1-core-03 VAV Reheat",
+     "zone": "zone-f1-core-03",
+     "outlet": "zone-f1-core-03 Supply Inlet",
+     "reheat_coil": "zone-f1-core-03 Reheat Coil",
+     "max_m3s": 0.37344,
+     "min_frac_schedule": "zone-f1-core-03 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f1-core-04",
+     "terminal": "zone-f1-core-04 VAV Reheat",
+     "zone": "zone-f1-core-04",
+     "outlet": "zone-f1-core-04 Supply Inlet",
+     "reheat_coil": "zone-f1-core-04 Reheat Coil",
+     "max_m3s": 0.37391,
+     "min_frac_schedule": "zone-f1-core-04 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f2-north-01",
+     "terminal": "zone-f2-north-01 VAV Reheat",
+     "zone": "zone-f2-north-01",
+     "outlet": "zone-f2-north-01 Supply Inlet",
+     "reheat_coil": "zone-f2-north-01 Reheat Coil",
+     "max_m3s": 0.15128,
+     "min_frac_schedule": "zone-f2-north-01 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f2-north-02",
+     "terminal": "zone-f2-north-02 VAV Reheat",
+     "zone": "zone-f2-north-02",
+     "outlet": "zone-f2-north-02 Supply Inlet",
+     "reheat_coil": "zone-f2-north-02 Reheat Coil",
+     "max_m3s": 0.15131,
+     "min_frac_schedule": "zone-f2-north-02 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f2-north-03",
+     "terminal": "zone-f2-north-03 VAV Reheat",
+     "zone": "zone-f2-north-03",
+     "outlet": "zone-f2-north-03 Supply Inlet",
+     "reheat_coil": "zone-f2-north-03 Reheat Coil",
+     "max_m3s": 0.15133,
+     "min_frac_schedule": "zone-f2-north-03 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f2-north-04",
+     "terminal": "zone-f2-north-04 VAV Reheat",
+     "zone": "zone-f2-north-04",
+     "outlet": "zone-f2-north-04 Supply Inlet",
+     "reheat_coil": "zone-f2-north-04 Reheat Coil",
+     "max_m3s": 0.15133,
+     "min_frac_schedule": "zone-f2-north-04 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f2-south-01",
+     "terminal": "zone-f2-south-01 VAV Reheat",
+     "zone": "zone-f2-south-01",
+     "outlet": "zone-f2-south-01 Supply Inlet",
+     "reheat_coil": "zone-f2-south-01 Reheat Coil",
+     "max_m3s": 0.15133,
+     "min_frac_schedule": "zone-f2-south-01 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f2-south-02",
+     "terminal": "zone-f2-south-02 VAV Reheat",
+     "zone": "zone-f2-south-02",
+     "outlet": "zone-f2-south-02 Supply Inlet",
+     "reheat_coil": "zone-f2-south-02 Reheat Coil",
+     "max_m3s": 0.15133,
+     "min_frac_schedule": "zone-f2-south-02 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f2-south-03",
+     "terminal": "zone-f2-south-03 VAV Reheat",
+     "zone": "zone-f2-south-03",
+     "outlet": "zone-f2-south-03 Supply Inlet",
+     "reheat_coil": "zone-f2-south-03 Reheat Coil",
+     "max_m3s": 0.15133,
+     "min_frac_schedule": "zone-f2-south-03 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f2-south-04",
+     "terminal": "zone-f2-south-04 VAV Reheat",
+     "zone": "zone-f2-south-04",
+     "outlet": "zone-f2-south-04 Supply Inlet",
+     "reheat_coil": "zone-f2-south-04 Reheat Coil",
+     "max_m3s": 0.15133,
+     "min_frac_schedule": "zone-f2-south-04 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f2-east-01",
+     "terminal": "zone-f2-east-01 VAV Reheat",
+     "zone": "zone-f2-east-01",
+     "outlet": "zone-f2-east-01 Supply Inlet",
+     "reheat_coil": "zone-f2-east-01 Reheat Coil",
+     "max_m3s": 0.14905,
+     "min_frac_schedule": "zone-f2-east-01 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f2-east-02",
+     "terminal": "zone-f2-east-02 VAV Reheat",
+     "zone": "zone-f2-east-02",
+     "outlet": "zone-f2-east-02 Supply Inlet",
+     "reheat_coil": "zone-f2-east-02 Reheat Coil",
+     "max_m3s": 0.14905,
+     "min_frac_schedule": "zone-f2-east-02 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f2-east-03",
+     "terminal": "zone-f2-east-03 VAV Reheat",
+     "zone": "zone-f2-east-03",
+     "outlet": "zone-f2-east-03 Supply Inlet",
+     "reheat_coil": "zone-f2-east-03 Reheat Coil",
+     "max_m3s": 0.14905,
+     "min_frac_schedule": "zone-f2-east-03 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f2-west-01",
+     "terminal": "zone-f2-west-01 VAV Reheat",
+     "zone": "zone-f2-west-01",
+     "outlet": "zone-f2-west-01 Supply Inlet",
+     "reheat_coil": "zone-f2-west-01 Reheat Coil",
+     "max_m3s": 0.1489,
+     "min_frac_schedule": "zone-f2-west-01 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f2-west-02",
+     "terminal": "zone-f2-west-02 VAV Reheat",
+     "zone": "zone-f2-west-02",
+     "outlet": "zone-f2-west-02 Supply Inlet",
+     "reheat_coil": "zone-f2-west-02 Reheat Coil",
+     "max_m3s": 0.14857,
+     "min_frac_schedule": "zone-f2-west-02 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f2-west-03",
+     "terminal": "zone-f2-west-03 VAV Reheat",
+     "zone": "zone-f2-west-03",
+     "outlet": "zone-f2-west-03 Supply Inlet",
+     "reheat_coil": "zone-f2-west-03 Reheat Coil",
+     "max_m3s": 0.14792,
+     "min_frac_schedule": "zone-f2-west-03 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f2-core-01",
+     "terminal": "zone-f2-core-01 VAV Reheat",
+     "zone": "zone-f2-core-01",
+     "outlet": "zone-f2-core-01 Supply Inlet",
+     "reheat_coil": "zone-f2-core-01 Reheat Coil",
+     "max_m3s": 0.37028,
+     "min_frac_schedule": "zone-f2-core-01 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f2-core-02",
+     "terminal": "zone-f2-core-02 VAV Reheat",
+     "zone": "zone-f2-core-02",
+     "outlet": "zone-f2-core-02 Supply Inlet",
+     "reheat_coil": "zone-f2-core-02 Reheat Coil",
+     "max_m3s": 0.37028,
+     "min_frac_schedule": "zone-f2-core-02 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f2-core-03",
+     "terminal": "zone-f2-core-03 VAV Reheat",
+     "zone": "zone-f2-core-03",
+     "outlet": "zone-f2-core-03 Supply Inlet",
+     "reheat_coil": "zone-f2-core-03 Reheat Coil",
+     "max_m3s": 0.37028,
+     "min_frac_schedule": "zone-f2-core-03 VAV Min Frac"
+    },
+    {
+     "equipment_id": "vav-f2-core-04",
+     "terminal": "zone-f2-core-04 VAV Reheat",
+     "zone": "zone-f2-core-04",
+     "outlet": "zone-f2-core-04 Supply Inlet",
+     "reheat_coil": "zone-f2-core-04 Reheat Coil",
+     "max_m3s": 0.37028,
+     "min_frac_schedule": "zone-f2-core-04 VAV Min Frac"
+    }
+   ]
+  }
+ ],
+ "hw_plants": [
+  {
+   "equipment_id": "hw-plant-1",
+   "plant_loop": "HW Loop Hot Water Loop",
+   "supply_inlet": "HW Loop HW Supply Inlet",
+   "supply_outlet": "HW Loop HW Supply Outlet",
+   "pump": "HW Loop HW Supply Pump",
+   "pump_design_ls": 0.8932249999999999,
+   "pump_design_head_pa": 179352.0,
+   "boiler": "Gas Boiler",
+   "boiler_outlet": "Gas Boiler HW Outlet",
+   "boiler_nominal_w": 40428.811
+  }
+ ]
+}

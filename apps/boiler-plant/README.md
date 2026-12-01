@@ -26,6 +26,7 @@ continuous optimization side, safety class Optimization (see [docs/SAFETY_CLASSE
 ## LBNL CDL
 
 No boiler plant sequence is merged in the Buildings library: `Buildings.Controls.OBC.ASHRAE.PrimarySystem.BoilerPlant`
-exists only on unmerged lbl-srg branches (last commit 2021). The generic
+exists only in the open pull request lbl-srg/modelica-buildings#2700 (branch
+`issue2180_BoilerPlant_MainController_oct_2021`, last commit 2026-10-08). The generic
 `Buildings.Controls.OBC.Utilities.SetPoints.SupplyReturnTemperatureReset` has no CXF in normalframework/obc yet.
 EnergyPlus: the hot-water plant in the `acme_office_cz6a` bundle. See [docs/CDL_COVERAGE.md](../../docs/CDL_COVERAGE.md).

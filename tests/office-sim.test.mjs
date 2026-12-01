@@ -198,3 +198,26 @@ test('priority array reads route to BACnet port 0 (NF first interface) and fail 
   current = point(-1);
   assert.equal(await client.readPriorityArray({ uuid: 'u1' }), null);
 });
+
+test('sim site config keeps optimization.optimal_start from the overlay file across rewrites', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nfft-simcfg-'));
+  const built = simConfig.build(cat, fakeListing(), { priority: 12 });
+  assert.ok(built);
+  simConfig.save(root, built.config);
+  assert.equal(simConfig.load(root).optimization.optimal_start, undefined);
+  const os1 = { schedule_uuid: 'sched-1', timezone: 'America/Chicago', outputs: [{ equipment: 'rtu_1', role: 'supply_fan_command' }], dry_run: false };
+  fs.writeFileSync(path.join(root, simConfig.OVERLAY_FILE), JSON.stringify({ optimization: { optimal_start: os1, airside: { outputs: [] } }, dry_run: true }));
+  assert.equal(simConfig.save(root, built.config), true);
+  const got = simConfig.load(root);
+  assert.deepEqual(got.optimization.optimal_start, os1);
+  // Only optimal_start is taken: the generated airside block and dry_run stay as built.
+  assert.deepEqual(got.optimization.airside, built.config.optimization.airside);
+  assert.equal(got.dry_run, false);
+  const v = validateSiteConfig(got);
+  assert.ok(v.ok, JSON.stringify(v.errors));
+  // A second rewrite with the same overlay changes nothing.
+  assert.equal(simConfig.save(root, built.config), false);
+  fs.writeFileSync(path.join(root, simConfig.OVERLAY_FILE), '{not json');
+  simConfig.save(root, built.config);
+  assert.equal(simConfig.load(root).optimization.optimal_start, undefined);
+});

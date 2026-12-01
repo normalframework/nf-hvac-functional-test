@@ -248,3 +248,22 @@ the sim device steps it. It is not a replay: nothing is read from a finished run
   MAT = RAT on the step after the command), `vav.max_cool` (boxes at ≥ 90 % of maximum on the step after the command),
   `hw.reheat_max` (HW flow and boiler firing within two steps). CI runs it on `sim-device/fake-cosim.js` (not
   EnergyPlus); with `NFFT_EPLUS_COSIM_URL` it runs on live EnergyPlus (manual `eplus-cosim` workflow).
+
+## Optimal start on the simulator
+
+The sim hook rewrites `sim-site-config.json` from the catalog on every tick, so a hand edit there does not last. To
+try optimal start on the simulator, put the block in `sim-site-overlay.json` in the same app state folder:
+
+```json
+{ "optimization": { "optimal_start": {
+  "schedule_uuid": "<a local NF schedule>", "timezone": "America/Chicago",
+  "outputs": [
+    { "equipment": "rtu_1", "role": "supply_fan_command" },
+    { "equipment": "rtu_1", "role": "outdoor_air_intake_damper_position_command" }
+  ],
+  "zone_sample_fraction": 0.3, "dry_run": false
+} } }
+```
+
+Only `optimization.optimal_start` is taken from the overlay; everything else stays as the catalog builds it. The
+next sim tick writes it into `sim-site-config.json`. Delete the overlay to take it out again.

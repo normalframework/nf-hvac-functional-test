@@ -28,5 +28,5 @@ node scripts/vendor-obc.js <obc checkout> <repository URL> <commit>
 differs from it or a required file is missing, and compares the generated blocks with the reference trim and respond
 in `hooks/lib/apps/airside-g36/reference/trim_respond.js`.
 
-Limits: `SupplyFan`'s fan speed PID has not been matched to the LBNL reference. Its conditional components
-(`have_perZonRehBox`) are translated from the modelica-json 3.x CXF and match the reference for both settings. No hook runs this code yet.
+`SupplyFan`'s static pressure setpoint and fan speed (PID) match the LBNL reference with `have_perZonRehBox` false and
+true (its conditional components are translated from the modelica-json 3.x CXF). No hook runs this code yet.

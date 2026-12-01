@@ -110,6 +110,27 @@ NF starts a new process for every hook run, so the hook stores the samples since
 
 `chaPro` (chiller staging in progress) is false: this hook does not stage chillers, and `Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.Controller` (the full plant controller) has no CXF in obc.
 
+### Closed loop on EnergyPlus
+
+`scripts/chiller-reset-cosim.mjs` drives the `ashrae901_large_office_chw` worker bundle through the hook core (no NF). Setup:
+- One day, 21 July, 1-min step.
+- Allow-list 5.56..15.56 C.
+- Requests from the three VAV air handlers.
+- Source: EnergyPlus outputs through cosim-http/1.0; kWh are summed per minute.
+
+| Run | CHWS (C) | Chiller kWh | CHW pump kWh | Plant kWh (synthetic total) | Minutes any DAT >= SP + 2 K | Minutes any DAT >= SP + 1 K | Minutes any valve > 95 % |
+|---|---|---|---|---|---|---|---|
+| Base (plant schedule) | 6.7 | 2128.9 | 81.6 | 3682.1 | 255 | 257 | 0 (max 64.6 %) |
+| Reset, requests from supply air temperature only | 5.56..13.56 | 1959.8 | 206.5 | not recorded | 557 | 918 | not bound |
+| Reset, supply air temperature and cooling valve | 5.56..12.36 | 1996.8 | 177.0 | 3720.5 | 215 | 299 | 631 |
+
+What the runs show:
+- **Without the valve signal**, requests come only when the supply air is already 2 to 3 K warm. The reset then limit-cycles at coil saturation, and comfort suffers.
+- **With the valve**, requests come at 95 % open, before the supply air drifts. Supply air stays at set point about as often as in the base run.
+- **Energy:** chiller energy falls 6.2 %, but the variable-speed chilled water pumps move more water. On this day the plant total is 1.0 % higher.
+- **Bundle limits:** this bundle resets the supply temperature only. The reset stays above 0.5, so the dp half of the sequence is not exercised. The plant has no dp setpoint actuator.
+- **Pump status:** the site config binds one point per role, so the script feeds "any primary chilled water pump running" (pump electricity rate > 0) as the pump status.
+
 ## LBNL CDL
 
 The dashboards and reference sequences above stay as they are. Of the LBNL plant sequences

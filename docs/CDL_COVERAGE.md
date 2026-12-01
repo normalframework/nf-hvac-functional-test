@@ -103,9 +103,11 @@ v11.0.0 reference results (the Buildings version of obc's CXF), stepping at 1 s:
 Left for later: the third trim and respond instance in that validation model is switched on 12 microseconds before a
 sample instant, which a fixed step cannot resolve (obc `1ef919b` fixed `Ramp`, which treated `startTime` as relative to
 when it was created: `TimeSuppressionNegativeStartTime` now matches at 101 of 101);
-and the SupplyFan fan speed (PID) and the reheat damper output still differ from the references. `SupplyFan`'s conditional
+and the reheat damper output still differs from the reference. `SupplyFan`'s conditional
 components (`if have_perZonRehBox`) are translated from a modelica-json 3.x CXF of Buildings v11.0.0 since obc
-`240dc73`; `staPreSetRes.y` matches the reference at all 101 points with `have_perZonRehBox` true as well as false.
+`240dc73`; `staPreSetRes.y` and the fan speed `ySupFan` (PID) match the reference at all 101 points with `have_perZonRehBox`
+true as well as false (obc `fd28044` tests all three instances; before `240dc73` the `have_perZonRehBox = true` fan speed
+matched 68 of 101).
 
 The three resets and the CDL blocks they use are vendored in [generated/obc](../generated/obc/README.md), built from
 that commit; `apps/catalog.json` marks them `generated`. The other rows keep their result against obc `c8230e8`.

@@ -18,7 +18,7 @@ test('browser copies: the page loads them, and the shared code itself lives only
 });
 
 test('regroup: hooks/ holds only the registered entry files and lib folders name their job', () => {
-  assert.deepEqual(fs.readdirSync('hooks').filter((f) => f.endsWith('.js')).sort(), ['admin.js', 'airside.js', 'sim.js', 'tick.js', 'trigger.js']);
+  assert.deepEqual(fs.readdirSync('hooks').filter((f) => f.endsWith('.js')).sort(), ['admin.js', 'airside.js', 'chwreset.js', 'optstart.js', 'sim.js', 'tick.js', 'trigger.js']);
   assert.deepEqual(fs.readdirSync('hooks/lib').sort(), ['apps', 'core', 'sim']);
   assert.deepEqual(fs.readdirSync('hooks/lib/apps/functional-test').sort(), ['admin.js', 'airside', 'runtime.js', 'signoff.js', 'status_page.js', 'trigger_run.js', 'trigger_store.js', 'vav', 'waterside']);
 });

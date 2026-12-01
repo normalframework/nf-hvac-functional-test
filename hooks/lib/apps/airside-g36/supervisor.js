@@ -344,4 +344,4 @@ async function releaseAll(client) {
   return { cancelled: ours.map((/** @type {any} */ c) => c.name) };
 }
 
-module.exports = { runAirside, releaseAll, policyOf, priorityGate, functionalTestActive, STATE_FILE, STATUS_FILE, OUTPUT_ROLES };
+module.exports = { runAirside, releaseAll, policyOf, priorityGate, functionalTestActive, readAll, holdCommand, releaseCommand, STATE_FILE, STATUS_FILE, OUTPUT_ROLES };

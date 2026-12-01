@@ -57,9 +57,10 @@ and fan coil units, from a Buildings snapshot older than master.
   (`SumZone` twice, `SingleZone ... Economizers.Subsequences.Limits`, `ZoneGroups.ZoneGroupSystem`), which needs real
   parameters, not a translator fix. Not in obc's CXF: `Plants.Chillers` (71 classes), `FanCoilUnits` (4),
   `ZoneGroups.GroupStatus` and `ZoneStatusDuplicator`, and four AHU set-point classes added or renamed upstream.
-- Outside G36: `Buildings.Controls.OBC.Utilities` (including `OptimalStart`), `RadiantSystems` and the
-  `Buildings.Templates.Plants.Controls` heat pump and heat recovery chiller controls have no CXF in obc and were not
-  attempted. Producing CXF for them needs `lbl-srg/modelica-json`.
+- Outside G36: `Buildings.Controls.OBC.Utilities`, `RadiantSystems` and the `Buildings.Templates.Plants.Controls`
+  heat pump and heat recovery chiller controls have no CXF in obc. `Utilities.OptimalStart` was exported with
+  `lbl-srg/modelica-json` 9c7e7d9 (CXF in the fork's `cxf-mj3/`), translated by the fork and checked against the LBNL
+  Dymola results of its three validation models; the others were not attempted.
 - Errors that do not matter: the `Types` packages and `Interfaces` connectors have no block to translate, and three
   validation models use non-CDL sources (`Modelica.Blocks.Sources.Sine`, `Buildings.Controls.SetPoints.OccupancySchedule`).
 
@@ -120,9 +121,9 @@ that commit; `apps/catalog.json` marks them `generated`. The other rows keep the
 | [g36-dual-duct-terminal-units](../apps/g36-dual-duct-terminal-units/) | placeholder | `G36.TerminalUnits.DualDuctColdDuctMin.Controller` (translated, dropped loop)<br>`G36.TerminalUnits.DualDuctMixConDischargeSensor.Controller` (translated, dropped loop)<br>`G36.TerminalUnits.DualDuctMixConInletSensor.Controller` (translated, dropped loop)<br>`G36.TerminalUnits.DualDuctSnapActing.Controller` (translated, dropped loop) | `zone` | no bundle yet |
 | [g36-fan-coil-units](../apps/g36-fan-coil-units/) | placeholder | `G36.FanCoilUnits.Controller` (no CXF in obc) | `zone` | no bundle yet |
 | [g36-zone-groups](../apps/g36-zone-groups/) | placeholder | `G36.ZoneGroups.OperationMode` (translated)<br>`G36.ZoneGroups.ZoneStatus` (translated)<br>`G36.ZoneGroups.ZoneGroupSystem` (translated)<br>`G36.ZoneGroups.GroupStatus` (no CXF in obc)<br>`G36.ThermalZones.Setpoints` (translated)<br>`G36.ThermalZones.ControlLoops` (translated) | `ahu`, `zone` | `acme_office_cz6a` |
-| [optimal-start](../apps/optimal-start/) | placeholder | `OBC.Utilities.OptimalStart` (no CXF in obc) | `ahu`, `zone` | `acme_office_cz6a` |
+| [optimal-start](../apps/optimal-start/) | implemented | `OBC.Utilities.OptimalStart` (generated) | `ahu`, `zone` | `acme_office_cz6a` |
 | [trim-and-respond](../apps/trim-and-respond/) | placeholder | `G36.Generic.TrimAndRespond` (generated) | `ahu`, `chiller_plant`, `boiler_plant` | `acme_office_cz6a`, `ashrae901_large_office_chw` |
-| [chiller-plant](../apps/chiller-plant/) | implemented | `G36.Plants.Chillers.Controller` (no CXF in obc)<br>`G36.Plants.Chillers.SetPoints.ChilledWaterPlantReset` (no CXF in obc)<br>`G36.Plants.Chillers.SetPoints.ChilledWaterSupply` (no CXF in obc) | `chiller_plant`, `chiller`, `pump` | `ashrae901_large_office_chw` |
+| [chiller-plant](../apps/chiller-plant/) | implemented | `G36.Plants.Chillers.Controller` (no CXF in obc)<br>`G36.AHUs.MultiZone.VAV.SetPoints.PlantRequests` (generated)<br>`G36.Plants.Chillers.SetPoints.ChilledWaterPlantReset` (generated)<br>`G36.Plants.Chillers.SetPoints.ChilledWaterSupply` (generated) | `chiller_plant`, `chiller`, `pump` | `ashrae901_large_office_chw` |
 | [cooling-towers](../apps/cooling-towers/) | placeholder | `G36.Plants.Chillers.Towers.Controller` (no CXF in obc) | `cooling_tower`, `pump` | `ashrae901_large_office_chw` |
 | [boiler-plant](../apps/boiler-plant/) | placeholder | `OBC.ASHRAE.PrimarySystem.BoilerPlant` (not in Buildings)<br>`OBC.Utilities.SetPoints.SupplyReturnTemperatureReset` (no CXF in obc) | `boiler_plant`, `boiler`, `pump` | `acme_office_cz6a` |
 | [heat-pump-plant](../apps/heat-pump-plant/) | placeholder | `Buildings.Templates.Plants.Controls.HeatPumps.AirToWater` (no CXF in obc)<br>`Buildings.Templates.Plants.Controls.MinimumFlow.ControllerHeatPumps` (no CXF in obc)<br>`Buildings.Templates.Plants.Controls.Pumps.Primary.VariableSpeedWithHeatPumps` (no CXF in obc) | `heat_pump`, `pump` | no bundle yet |

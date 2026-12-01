@@ -31,8 +31,11 @@ const BYTES = fs.readFileSync(path.join(ROOT, PIN.path));
 const DOC = JSON.parse(BYTES.toString('utf8'));
 const BY_ROLE = new Map(DOC.roles.map((r) => [r.role, r]));
 const NFFT = DOC.roles.filter((r) => r.consumers && r.consumers['nf-hvac-functional-test']);
-const WATER_IDS = new Set(W.WATER_ROLES.map((r) => r.role));
+const A = require('../hooks/lib/core/model/air_roles.js');
+const WATER_IDS = new Set([...W.WATER_ROLES, ...A.AIR_ROLES].map((r) => r.role));
 const WATER_GAPS = new Set(W.WATER_ROLES.filter((r) => !r.catalog).map((r) => r.role));
+// Declared nfft gap roles (waterside and airside extensions): the graphic binder has no role for them.
+const EXT_GAPS = new Set([...W.WATER_ROLES, ...A.AIR_ROLES].filter((r) => !r.catalog).map((r) => r.role));
 const records = (file) => JSON.parse(fs.readFileSync(path.join(ROOT, 'static', file), 'utf8'));
 
 /** NF point records (model layer) -> the hooks' Haystack model, the same shape runtime.js builds. */
@@ -111,7 +114,7 @@ test('a roles file edit changes the projection, so the shipped map check fails o
   assert.ok(!haystackProjection(dropped).roles.some((r) => r.role === 'return_air_temperature'));
 });
 
-test('nfft has no second role vocabulary: every role is the roles file\'s, or a declared waterside gap', () => {
+test('nfft has no second role vocabulary: every role is the roles file\'s, or a declared waterside or airside gap', () => {
   const nfftIds = new Set(NFFT.map((r) => r.role));
   for (const role of listRoles()) {
     assert.ok(nfftIds.has(role.id) || WATER_IDS.has(role.id), `${role.id} is not in the roles file`);
@@ -120,7 +123,7 @@ test('nfft has no second role vocabulary: every role is the roles file\'s, or a 
     assert.ok(nfftIds.has(entry.role) || WATER_IDS.has(entry.role), `${entry.role} in the Haystack map is not in the roles file`);
   }
   const aliases = new Set(DOC.roles.flatMap((r) => r.aliases || []));
-  for (const w of W.WATER_ROLES) {
+  for (const w of [...W.WATER_ROLES, ...A.AIR_ROLES]) {
     const entry = BY_ROLE.get(w.role);
     if (w.catalog) {
       assert.ok(entry, `${w.role} says catalog but is not in the roles file`);
@@ -234,7 +237,7 @@ test('demo site: the hooks and the graphic bind every NF point to the same Open-
     const h = hook.get(p.uuid);
     if (!h && !(g && nfftIds.has(g))) continue;
     compared += 1;
-    if (h && WATER_GAPS.has(h.role)) continue;
+    if (h && EXT_GAPS.has(h.role)) continue;
     assert.equal(h ? h.role : null, g, p.attrs.id);
   }
   assert.ok(compared >= 60, `compared ${compared}`);
@@ -256,12 +259,12 @@ test('ACME 36-VAV sim: the two binders agree except where nfft declares an exten
       continue;
     }
     // Only a declared gap role (not in the roles file) or a declared fallback tag set may differ.
-    assert.ok(h && (WATER_GAPS.has(h.role) || h.fallback), `${p.attrs.id}: hooks ${hookRole}, graphic ${g}`);
+    assert.ok(h && (EXT_GAPS.has(h.role) || h.fallback), `${p.attrs.id}: hooks ${hookRole}, graphic ${g}`);
     // The graphic may still bind a generic roles-file role nfft does not consume (the sim's boiler enable reads
     // as operating_mode_command there); it never binds a different nfft role.
     assert.equal(graphicNfft, null, `${p.attrs.id}: the graphic bound nfft role ${g}`);
     allowed.push(h.role);
   }
   assert.ok(agreed >= 200, `agreed ${agreed}`);
-  for (const role of new Set(allowed)) assert.ok(WATER_GAPS.has(role) || W.WATER_FALLBACKS.some((f) => f.role === role), role);
+  for (const role of new Set(allowed)) assert.ok(EXT_GAPS.has(role) || W.WATER_FALLBACKS.some((f) => f.role === role), role);
 });

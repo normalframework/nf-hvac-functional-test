@@ -186,6 +186,20 @@
       "transform": "fraction_to_percent"
     },
     {
+      "role": "zone_air_temperature_setpoint",
+      "equipment": "vav",
+      "name": "cooling_setpoint",
+      "transform": "identity",
+      "note": "The zone thermostat's cooling setpoint (Zone Thermostat Cooling Setpoint Temperature), the setpoint Guideline 36 zone cooling requests compare against."
+    },
+    {
+      "role": "zone_cooling_loop_output",
+      "equipment": "vav",
+      "name": "cooling_loop",
+      "transform": "identity",
+      "note": "Derived by the worker: 100 x the box damper position while the zone needs cooling (predicted load to the cooling setpoint below 0), else 0. The model has no cooling loop signal; at low demand it reads the minimum fraction, not 0."
+    },
+    {
       "role": "supply_hot_water_temperature",
       "equipment": "plant",
       "name": "hw_supply_temp",

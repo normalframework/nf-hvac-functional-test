@@ -95,6 +95,20 @@ test('sim site config binds only sim objects and plans every sequence with per-b
   assert.deepEqual(by, { airflow_setpoint: 28, flush_point: 5, unsupported: 3 });
 });
 
+test('every office box binds the zone cooling setpoint and cooling loop output that zone cooling requests need', () => {
+  const built = simConfig.build(cat, fakeListing());
+  const vavs = built.config.equipment.filter((e) => e.type === 'vav');
+  assert.equal(vavs.length, 36);
+  for (const v of vavs) {
+    assert.ok(v.points.zone_air_temperature_setpoint, v.id);
+    assert.ok(v.points.zone_cooling_loop_output, v.id);
+    assert.ok(!v.points.zone_cooling_loop_output.writable, v.id);
+  }
+  const loop = cat.points.find((x) => x.sourceId === 'vav-1-01.clg-loop');
+  assert.equal(loop.simSource, 'energyplus');
+  assert.ok(loop.simOnly);
+});
+
 test('simulation target uses only the sim config; live target only the siteConfig option', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nfft-target-'));
   const built = simConfig.build(cat, fakeListing());

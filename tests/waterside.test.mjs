@@ -30,10 +30,11 @@ test('waterside test points and the six appended boxes come after the original p
   const names = cat.points.map((p) => p.sourceId);
   const first = names.indexOf('hw-plant-1.pump-cmd');
   assert.equal(first, 302);
-  assert.equal(names.length, 366);
+  assert.equal(names.length, 402);
   assert.ok(names.slice(first, first + 8).every((n) => n.startsWith('hw-plant-1.')));
-  assert.deepEqual(names.slice(-2), ['rtu-1.sim-engine', 'rtu-1.sim-clock'], 'engine points come last');
-  const appended = names.slice(first + 8, -2);
+  assert.deepEqual(names.slice(-38, -36), ['rtu-1.sim-engine', 'rtu-1.sim-clock'], 'engine points come before the zone cooling loop outputs');
+  assert.ok(names.slice(-36).every((n) => n.endsWith('.clg-loop')), 'zone cooling loop outputs come last');
+  const appended = names.slice(first + 8, -38);
   assert.deepEqual([...new Set(appended.map((n) => n.split('.')[0]))], ['vav-1-18', 'vav-2-14', 'vav-2-15', 'vav-2-16', 'vav-2-17', 'vav-2-18']);
 });
 

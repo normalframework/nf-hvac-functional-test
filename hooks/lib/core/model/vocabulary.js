@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { waterRoleDefs, waterMapEntries } = require('./water_roles');
+const { airRoleDefs, airMapEntries } = require('./air_roles');
 
 const FILE = path.join(__dirname, '..', '..', '..', '..', 'vendor', 'roles', 'openfdd-roles.json');
 const PIN_FILE = path.join(__dirname, '..', '..', '..', '..', 'schema', 'openfdd-roles.pin.json');
@@ -103,7 +104,7 @@ function toRole(entry, direction) {
 function functionalRoles(doc = loadVocabulary()) {
   const base = functionalEntries(doc).map((entry) => toRole(entry, entry.consumers['nf-hvac-functional-test']));
   const have = new Set(base.map((r) => r.id));
-  return [...base, ...waterRoleDefs().filter((r) => !have.has(r.id))];
+  return [...base, ...[...waterRoleDefs(), ...airRoleDefs()].filter((r) => !have.has(r.id))];
 }
 
 /**
@@ -124,7 +125,7 @@ function haystackProjection(doc = loadVocabulary()) {
         tags: [...(haystack.markers || []), ...(haystack.custom_markers || [])],
         forbid: haystack.forbid || [],
       };
-    }).concat(waterMapEntries()),
+    }).concat(waterMapEntries(), airMapEntries()),
   };
 }
 

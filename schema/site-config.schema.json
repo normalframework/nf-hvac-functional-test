@@ -202,6 +202,85 @@
             "max_input_age_s": { "type": "number", "minimum": 30, "maximum": 3600 },
             "command_lease_s": { "type": "number", "minimum": 60, "maximum": 1800 }
           }
+        },
+        "optimal_start": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Optimal start (hooks/optstart.js, LBNL CDL OptimalStart): starts an air handler before occupancy through its allow-listed start output and releases it when the occupied period begins.",
+          "properties": {
+            "schedule_uuid": { "type": "string", "minLength": 1, "maxLength": 64, "description": "NF schedule (ScheduleManager) that holds the occupancy. Without it nothing is computed." },
+            "timezone": { "type": "string", "minLength": 1, "maxLength": 64, "description": "IANA timezone the schedule is read in (default UTC)." },
+            "outputs": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["equipment", "role"],
+                "properties": {
+                  "equipment": { "type": "string", "minLength": 1, "maxLength": 128 },
+                  "role": { "enum": ["supply_fan_command", "operating_mode_command"] },
+                  "on": { "type": "number", "minimum": 0, "maximum": 1, "description": "Value held while the start lasts (default 1)." }
+                }
+              }
+            },
+            "occupied_heating_setpoint_c": { "type": "number", "minimum": 10, "maximum": 30, "description": "For zones with no zone_heating_air_temperature_setpoint point." },
+            "occupied_cooling_setpoint_c": { "type": "number", "minimum": 15, "maximum": 35, "description": "For zones with no zone_cooling_air_temperature_setpoint point." },
+            "t_opt_max_s": { "type": "number", "minimum": 0, "maximum": 21600, "description": "Earliest start before occupancy (CDL tOptMax, default 10800)." },
+            "n_day": { "type": "integer", "minimum": 1, "maximum": 7, "description": "Days averaged for the learned temperature slope (CDL nDay, default 3)." },
+            "thr_opt_on_s": { "type": "number", "minimum": 0, "maximum": 3600 },
+            "u_low_k": { "type": "number", "minimum": 0, "maximum": 1 },
+            "u_high_k": { "type": "number", "minimum": 0.1, "maximum": 3 },
+            "priority": { "type": "integer", "minimum": 3, "maximum": 16 },
+            "dry_run": { "type": "boolean", "description": "Writes happen only when this and the site dry_run are both false. Default true." },
+            "shared_priority": { "type": "boolean" },
+            "max_input_age_s": { "type": "number", "minimum": 30, "maximum": 3600 },
+            "command_lease_s": { "type": "number", "minimum": 60, "maximum": 1800 }
+          }
+        },
+        "chiller_plant_reset": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Chilled water plant reset (hooks/chwreset.js, LBNL CDL Guideline 36 PlantRequests, ChilledWaterPlantReset and ChilledWaterSupply): resets the chilled water supply temperature setpoint, and the differential pressure setpoint where allow-listed, from air handler plant requests.",
+          "properties": {
+            "outputs": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["equipment", "role", "min", "max"],
+                "properties": {
+                  "equipment": { "type": "string", "minLength": 1, "maxLength": 128 },
+                  "role": { "enum": ["supply_chilled_water_temperature_setpoint", "chilled_water_pressure_delta_setpoint"] },
+                  "min": { "type": "number", "description": "degC for the temperature setpoint, Pa for the differential pressure setpoint." },
+                  "max": { "type": "number" }
+                }
+              }
+            },
+            "air_handlers": {
+              "type": "object",
+              "maxProperties": 16,
+              "description": "Plant id -> the air handlers whose plant requests it counts, in a fixed order. Kept here rather than in the plant's serves so the plant is not the air handlers' scope parent.",
+              "additionalProperties": { "type": "array", "maxItems": 64, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" } }
+            },
+            "del_tim_s": { "type": "number", "minimum": 0, "maximum": 3600, "description": "CDL delTim: hold the initial reset this long after a pump starts (default 900). The first trim comes one sample period later." },
+            "hol_tim_s": { "type": "number", "minimum": 0, "maximum": 3600, "description": "CDL holTim: minimum time between plant reset changes in opposite directions (default 900)." },
+            "sample_period_s": { "type": "number", "minimum": 60, "maximum": 1800, "description": "Trim and respond sample period (default 300)." },
+            "tri_amo": { "type": "number", "minimum": -0.2, "maximum": 0, "description": "Trim per period, plant reset fraction (default -0.02)." },
+            "res_amo": { "type": "number", "minimum": 0, "maximum": 0.2, "description": "Respond per request, plant reset fraction (default 0.03)." },
+            "max_res": { "type": "number", "minimum": 0, "maximum": 0.5, "description": "Maximum respond per period (default 0.07)." },
+            "num_ign_req": { "type": "integer", "minimum": 0, "maximum": 20, "description": "Requests ignored (default 2)." },
+            "chws_min_c": { "type": "number", "minimum": 3, "maximum": 12, "description": "Lowest chilled water supply setpoint (CDL TChiWatSupMin, default 5.56)." },
+            "chws_max_c": { "type": "number", "minimum": 6, "maximum": 20, "description": "Highest chilled water supply setpoint (CDL TChiWatSupMax, default 15.556)." },
+            "dp_min_pa": { "type": "number", "minimum": 0, "maximum": 500000, "description": "Lowest differential pressure setpoint (default 34473.8 Pa, 5 psi)." },
+            "dp_max_pa": { "type": "number", "minimum": 0, "maximum": 500000, "description": "Highest differential pressure setpoint (default 137895 Pa, 20 psi)." },
+            "priority": { "type": "integer", "minimum": 3, "maximum": 16 },
+            "dry_run": { "type": "boolean", "description": "Writes happen only when this and the site dry_run are both false. Default true." },
+            "shared_priority": { "type": "boolean" },
+            "max_input_age_s": { "type": "number", "minimum": 30, "maximum": 3600 },
+            "command_lease_s": { "type": "number", "minimum": 60, "maximum": 1800 }
+          }
         }
       }
     },

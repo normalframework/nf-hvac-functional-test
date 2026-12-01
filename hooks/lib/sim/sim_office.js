@@ -205,6 +205,9 @@ function records(layout) {
   for (const plant of L.hw_plants) points.push(...plantTestPoints(plant.id, 'HW plant 1'));
   points.push(...appended);
   for (const ahu of L.ahus) points.push(...enginePoints(ahu.id, ahu.id.toUpperCase()));
+  // Zone cooling loop outputs (Guideline 36 zone cooling requests) were added after the engine points: last, so no
+  // existing object instance moves.
+  for (const z of L.zones) points.push(pt(z.vav, 'clg-loop', `${z.vav.toUpperCase()} zone cooling loop output`, 'zone,cool,loop,sensor', '%', 0, true));
   return { note: 'ACME building simulator layout (generic names).', model, points, scenarios: [] };
 }
 

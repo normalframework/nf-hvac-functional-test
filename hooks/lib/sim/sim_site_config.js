@@ -11,6 +11,11 @@ const { loadHaystackModel } = require('../core/model');
 const { getRole, roleAllowsWrite } = require('../core/roles');
 
 const FILE = 'sim-site-config.json';
+/**
+ * Operator additions the sim hook keeps across its rewrites of FILE. Only optimization.optimal_start is taken from it
+ * (the occupancy schedule and outputs are a choice per test, not something the catalog can know).
+ */
+const OVERLAY_FILE = 'sim-site-overlay.json';
 const LAYER = 'hpl:bacnet:1';
 
 /** Site-config ids are snake case: nfft-sim-vav-1-01 -> vav_1_01. @param {string} id */
@@ -125,9 +130,25 @@ function filePath(root) {
   return path.join(root, FILE);
 }
 
+/**
+ * optimization.optimal_start from OVERLAY_FILE in the state folder, or null.
+ * @param {string} root
+ */
+function overlay(root) {
+  try {
+    const o = JSON.parse(fs.readFileSync(path.join(root, OVERLAY_FILE), 'utf8'));
+    const a = o && o.optimization && o.optimization.optimal_start;
+    return a && typeof a === 'object' && !Array.isArray(a) ? a : null;
+  } catch {
+    return null;
+  }
+}
+
 /** @param {string} root @param {any} config */
 function save(root, config) {
   fs.mkdirSync(root, { recursive: true });
+  const extra = overlay(root);
+  if (extra) config = { ...config, optimization: { ...(config.optimization || {}), optimal_start: extra } };
   const target = filePath(root);
   const text = `${JSON.stringify(config, null, 1)}\n`;
   if (fs.existsSync(target) && fs.readFileSync(target, 'utf8') === text) return false;
@@ -145,4 +166,4 @@ function load(root) {
   }
 }
 
-module.exports = { configId, build, save, load, filePath, FILE, LAYER };
+module.exports = { configId, build, save, load, filePath, overlay, FILE, OVERLAY_FILE, LAYER };

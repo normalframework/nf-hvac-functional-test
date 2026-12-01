@@ -343,7 +343,13 @@
           action = 'startup';
           return this.output();
         }
-        if (!(s.lastMainLogicRunMs === 0 || secs(now - s.lastMainLogicRunMs) >= TSec)) { action = 'wait'; return this.output(); }
+        if (!(s.lastMainLogicRunMs === 0 || secs(now - s.lastMainLogicRunMs) >= TSec)) {
+          // Between trim-and-respond samples T-max holds, but the setpoint keeps following the outdoor air reset
+          // (G36 5.16.2.3; the CDL Supply block interpolates continuously).
+          out.value = interpolate(oat, minOAT, s.tMaxState, maxOAT, minSAT, minSAT, maxSAT);
+          action = 'wait';
+          return this.output();
+        }
         if (!isOk(i.totalRequests)) { softReboot(sp0, minSAT, maxSAT, 'totalRequests not Ok'); return this.output(); }
         const R = num(i.totalRequests);
         if (R <= Ignore) { action = 'trim'; s.tMaxState = clamp(s.tMaxState + trimVal, minSAT, maxSAT); } else {

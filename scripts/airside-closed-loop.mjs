@@ -50,6 +50,9 @@ const config = {
 };
 const ids = config.equipment.map((/** @type {any} */ e) => e.id);
 const scope = Scope.setFlags(Scope.emptyScope(), ids.map((/** @type {string} */ id) => ({ id, cls: 'optimization', on: true })), Scope.treeFromConfig(config), new Date().toISOString());
+// Site config items carry `ref` (their data-model id) and the hooks read only the flags stored under it (Scope.withRefs),
+// so mirror every flag to the ref as the page would.
+for (const e of config.equipment) if (e.ref && scope.items[e.id]) scope.items[e.ref] = scope.items[e.id];
 
 /** @type {Record<string, any>} */
 let values = sim.initialValues(cat);

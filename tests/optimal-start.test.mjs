@@ -13,7 +13,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const GEN = path.join(ROOT, 'generated', 'obc');
 const Engine = require('../hooks/lib/apps/optimal-start/engine.js');
 const { occupancy } = require('../hooks/lib/apps/optimal-start/occupancy.js');
-const { runOptimalStart, policyOf, releaseAll } = require('../hooks/lib/apps/optimal-start/supervisor.js');
+const { runOptimalStart, policyOf, releaseAll, sampleZones, OA_ROLE } = require('../hooks/lib/apps/optimal-start/supervisor.js');
 const Scope = require('../hooks/lib/core/scope.js');
 const Timetable = require('../static/timetable.js');
 const { writeState } = require('../hooks/lib/core/persist.js');
@@ -145,7 +145,7 @@ function siteConfig(os = {}, extra = {}) {
     optimization: {
       optimal_start: {
         schedule_uuid: 'sched-1', timezone: 'UTC', occupied_heating_setpoint_c: 21, occupied_cooling_setpoint_c: 24,
-        outputs: [{ equipment: 'ahu-1', role: 'supply_fan_command' }], priority: 13, dry_run: false, ...os,
+        outputs: [{ equipment: 'ahu-1', role: 'supply_fan_command' }], priority: 13, dry_run: false, zone_sample_fraction: 1, ...os,
       },
     },
     equipment: [
@@ -308,4 +308,53 @@ test('optimal start: a warm building inside its setpoints is not started early',
   const runs = await drive(nf, tmp(), config, scopeOn(config), MON_0500 - 3 * H, MON_0500 + 2 * H - 60000, () => ({}));
   assert.ok(runs.every((r) => r.ahus[0].action !== 'write'), runs.map((r) => r.ahus[0].reason).filter((x, i, a) => a.indexOf(x) === i).join(','));
   assert.equal(nf.writes.length, 0);
+});
+
+test('optimal start: critical zones from a random 30 % of the zones, the same all day, drawn again the next day', async () => {
+  const ids = Array.from({ length: 10 }, (_, i) => `vav-${i + 1}`);
+  const a = sampleZones(ids, 0.3, 'ahu-1|2026-07-06');
+  assert.equal(a.length, 3);
+  assert.ok(a.every((z) => ids.includes(z)));
+  assert.deepEqual(sampleZones([...ids].reverse(), 0.3, 'ahu-1|2026-07-06'), a, 'same seed, same zones whatever the order');
+  const days = new Set(Array.from({ length: 10 }, (_, d) => sampleZones(ids, 0.3, `ahu-1|2026-07-${10 + d}`).join(',')));
+  assert.ok(days.size > 1, 'a different draw on other days');
+  assert.equal(sampleZones(['vav-1', 'vav-2'], 0.3, 'x').length, 1, 'at least one zone');
+  assert.equal(sampleZones(ids, 1, 'x').length, 10);
+  // In the hook: the default (no zone_sample_fraction) reads 1 of the 2 zones, and the status names it.
+  const config = siteConfig({ zone_sample_fraction: undefined });
+  assert.equal(policyOf(config).zoneSample, 0.3);
+  const nf = fakeNf(cold);
+  const st = await runOptimalStart({ client: nf.client, root: tmp(), config, scope: scopeOn(config), nowMs: MON_0500, ftActive: false, servicePriority: 13 });
+  assert.equal(st.ahus[0].zones.in_scope, 2);
+  assert.equal(st.ahus[0].zones.sampled.length, 1);
+  assert.equal(st.ahus[0].zones.sample_day, '2026-07-06');
+  const zoneOf = { 'vav-1': ['z1'], 'vav-2': ['c2', 'h2', 'z2'] };
+  assert.deepEqual(nf.reads[0].sort(), zoneOf[st.ahus[0].zones.sampled[0]], 'only the sampled zone is read');
+});
+
+test('optimal start: outdoor air damper held at 0 % while unoccupied (start included), released at occupancy', async () => {
+  const outputs = [{ equipment: 'ahu-1', role: 'supply_fan_command' }, { equipment: 'ahu-1', role: OA_ROLE, on: 0.7 }];
+  const config = siteConfig({ outputs });
+  config.equipment[0].points[OA_ROLE] = P('oa-cmd');
+  const nf = fakeNf(cold);
+  const runs = await drive(nf, tmp(), config, scopeOn(config), MON_0500 - 5 * H, MON_0500 + 2 * H + 60000, () => ({}));
+  const first = runs[0].ahus[0];
+  assert.equal(first.mode, 'unoccupied_recirculation', 'beyond tOptMax: recirculation only, no start');
+  assert.deepEqual(nf.writes[0].writes.map((w) => [w.point.uuid, w.value.real]), [['oa-cmd', 0]], 'damper 0 %, the configured on value ignored');
+  const startAt = runs.findIndex((r) => r.ahus[0].mode === 'start');
+  assert.ok(startAt > 0, 'the start comes later');
+  assert.equal(runs[startAt].ahus[0].optOn, true);
+  assert.deepEqual(nf.writes[1].writes.map((w) => [w.point.uuid, w.value.real]), [['fan-cmd', 1]], 'the fan joins the same command; the damper is not rewritten');
+  assert.equal(nf.writes[1].command_id, nf.writes[0].command_id);
+  assert.equal(nf.writes.length, 2);
+  assert.ok(runs.slice(0, startAt).every((r) => r.ahus[0].writes.every((w) => w.role === OA_ROLE)), 'no fan before the start');
+  const occ = runs[runs.length - 1].ahus[0];
+  assert.equal(occ.reason, 'occupied');
+  assert.equal(nf.commands.length, 0, 'damper and fan released together at occupancy');
+  // Not allow-listed: the damper is never touched.
+  const nf2 = fakeNf(cold);
+  const plain = siteConfig();
+  plain.equipment[0].points[OA_ROLE] = P('oa-cmd');
+  await drive(nf2, tmp(), plain, scopeOn(plain), MON_0500 - 5 * H, MON_0500 - 30 * 60000, () => ({}));
+  assert.ok(nf2.writes.every((w) => w.writes.every((x) => x.point.uuid !== 'oa-cmd')));
 });

@@ -28,6 +28,9 @@ const [OCC_ON, OCC_OFF] = arg('occ', '07:00-18:00').split('-');
 const SETBACK = { heat: Number(arg('setback-heat', '15.6')), cool: Number(arg('setup-cool', '26.7')) };
 const OCCUPIED = { heat: Number(arg('heat', '21.1')), cool: Number(arg('cool', '24')) };
 const OUT = arg('out', '');
+// Ben's spec: critical zones from a random 30 % of the zones; outdoor air damper 0 % (recirculation) while unoccupied.
+const ZONE_SAMPLE = Number(arg('zone-sample', '0.3'));
+const OA = arg('oa', 'on') === 'on';
 
 const call = async (p, method = 'GET', body) => {
   const r = await fetch(URL_ + p, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(300000) });
@@ -63,6 +66,9 @@ const SCHEDULE = Timetable.normalizeSchedule({ uuid: 'cosim-occupancy', name: 'o
     const zones = byRole('zone_air_temperature');
     const fanPower = pts.find((p) => p.equipment_id === ahuId && /fan.*(power|electric)/.test(String(p.openfdd_role)));
     const oatPt = byRole('outside_air_temperature')[0] || byRole('outdoor_air_intake_temperature')[0];
+    const oaCmd = OA ? byRole('outdoor_air_intake_damper_position_command').find((p) => p.writable && p.equipment_id === ahuId) : null;
+    if (OA && !oaCmd) throw new Error('--oa on but the model has no writable outdoor_air_intake_damper_position_command');
+    const oaFrac = pts.find((p) => p.equipment_id === ahuId && p.openfdd_role === 'outdoor_air_intake_damper_position');
     const config = {
       version: 1,
       dry_run: false,
@@ -70,11 +76,12 @@ const SCHEDULE = Timetable.normalizeSchedule({ uuid: 'cosim-occupancy', name: 'o
       optimization: {
         optimal_start: {
           schedule_uuid: SCHEDULE.uuid, timezone: 'UTC', occupied_heating_setpoint_c: OCCUPIED.heat, occupied_cooling_setpoint_c: OCCUPIED.cool,
-          outputs: [{ equipment: ahuId, role: 'operating_mode_command' }], priority: 13, dry_run: false,
+          outputs: [{ equipment: ahuId, role: 'operating_mode_command' }, ...(oaCmd ? [{ equipment: ahuId, role: 'outdoor_air_intake_damper_position_command' }] : [])],
+          priority: 13, dry_run: false, zone_sample_fraction: ZONE_SAMPLE,
         },
       },
       equipment: [
-        { id: ahuId, type: 'ahu', serves: zones.map((z) => z.equipment_id), points: { operating_mode_command: { uuid: avail.role_id, layer: 'cosim' } } },
+        { id: ahuId, type: 'ahu', serves: zones.map((z) => z.equipment_id), points: { operating_mode_command: { uuid: avail.role_id, layer: 'cosim' }, ...(oaCmd ? { outdoor_air_intake_damper_position_command: { uuid: oaCmd.role_id, layer: 'cosim' } } : {}) } },
         ...zones.map((z) => ({ id: z.equipment_id, type: 'vav', points: { zone_air_temperature: { uuid: z.role_id, layer: 'cosim' } } })),
       ],
     };
@@ -96,6 +103,17 @@ const SCHEDULE = Timetable.normalizeSchedule({ uuid: 'cosim-occupancy', name: 'o
       async writeInCommand(spec) { const c = commands.find((x) => String(x.id) === String(spec.command_id)); for (const w of spec.writes) { c.active.add(w.point.uuid); c.values[w.point.uuid] = w.value.real; } return { errors: [] }; },
     };
     const held = () => commands.some((c) => c.values[avail.role_id] === 1);
+    // The hook's outdoor air hold goes to the model as its own actuator (0 = no outdoor air), null once released.
+    let oaSent;
+    const oaHeld = () => (oaCmd ? commands.find((c) => c.active.has(oaCmd.role_id)) : null);
+    const pushOa = async () => {
+      if (!oaCmd) return;
+      const c = oaHeld();
+      const v = c ? c.values[oaCmd.role_id] : null;
+      if (v === oaSent) return;
+      oaSent = v;
+      await call(`/v1/sessions/${id}/actuators`, 'PUT', { actuators: [{ role_id: oaCmd.role_id, equipment_id: ahuId, value: v }] });
+    };
 
     let sent = '';
     const bas = async (occupiedMode) => {
@@ -133,11 +151,13 @@ const SCHEDULE = Timetable.normalizeSchedule({ uuid: 'cosim-occupancy', name: 'o
         os = st.ahus[0];
       }
       await bas(occ || held());
+      await pushOa();
       const z = zones.map((p) => value(p.role_id)).filter((x) => x !== null);
       rows.push({
         t: new Date(nowMs).toISOString().slice(0, 16), occ, mode: sent, zmax: Math.max(...z), zmin: Math.min(...z), zmean: z.reduce((a, b) => a + b, 0) / z.length,
         fanW: fanPower ? value(fanPower.role_id) : null, oat: oatPt ? value(oatPt.role_id) : null,
-        ...(os ? { optOn: os.optOn, tOpt: os.tOpt, tNexOcc: os.tNexOcc, action: os.action, reason: os.reason } : {}),
+        oa_frac_energyplus: oaFrac ? value(oaFrac.role_id) : null, oa_cmd_held: oaCmd ? oaSent ?? null : undefined,
+        ...(os ? { optOn: os.optOn, tOpt: os.tOpt, tNexOcc: os.tNexOcc, action: os.action, reason: os.reason, hook_mode: os.mode || null, sampled: (os.zones && os.zones.sampled) || null } : {}),
       });
     }
     // Per morning: when the system started, zone temperatures at occupancy, minutes until every zone was within
@@ -157,9 +177,13 @@ const SCHEDULE = Timetable.normalizeSchedule({ uuid: 'cosim-occupancy', name: 'o
         fan_kwh_before_occupancy: +(pre.reduce((a, x) => a + (x.fanW || 0), 0) / 60 / 1000).toFixed(2),
         oat_at_occupancy: r.oat === null ? null : +r.oat.toFixed(1),
         ...(MODE === 'optstart' ? { tOpt_at_start: start ? start.tOpt : null } : {}),
+        // Outdoor air fraction (EnergyPlus) while the fan ran before occupancy, and the zones the hook sampled.
+        oa_frac_before_occupancy_fan_on: (() => { const f = pre.filter((x) => x.mode === 'occupied' && x.oa_frac_energyplus !== null); return f.length ? { minutes: f.length, max: +Math.max(...f.map((x) => x.oa_frac_energyplus)).toFixed(3) } : null; })(),
+        oa_frac_first_hour_occupied_mean: (() => { const f = after.slice(0, 60).filter((x) => x.oa_frac_energyplus !== null); return f.length ? +(f.reduce((a, x) => a + x.oa_frac_energyplus, 0) / f.length).toFixed(3) : null; })(),
+        sampled_zones: start && start.sampled ? start.sampled : (pre.find((x) => x.sampled) || {}).sampled || null,
       });
     }
-    const summary = { model: MODEL, mode: MODE, occupancy: `${OCC_ON}-${OCC_OFF} weekdays`, setback: SETBACK, occupied: OCCUPIED, zones: zones.length, ahu: ahuId, mornings };
+    const summary = { model: MODEL, mode: MODE, oa_hold: !!oaCmd, zone_sample_fraction: ZONE_SAMPLE, occupancy: `${OCC_ON}-${OCC_OFF} weekdays`, setback: SETBACK, occupied: OCCUPIED, zones: zones.length, ahu: ahuId, mornings };
     console.log(JSON.stringify(summary, null, 1));
     if (OUT) fs.writeFileSync(OUT, JSON.stringify({ summary, rows }, null, 1));
   } finally {

@@ -17,6 +17,12 @@
  *   to 0..1 (both output roles are on/off commands).
  * - Priority: the same gate as the airside hook (optimization priority, numerically above the functional test).
  * - Each command has a lease (command_lease_s), renewed every run, so a stopped hook lets NF release the start.
+ *
+ * Site spec (Ben):
+ * - Zone sample: the critical zones come from a random zone_sample_fraction (default 30 %) of the in-scope zones,
+ *   drawn again each local day (seeded by air handler and date, so every run of a day reads the same zones).
+ * - Recirculation only while unoccupied: when `outdoor_air_intake_damper_position_command` is allow-listed, the hook
+ *   holds it at 0 % for the whole unoccupied period, the pre-occupancy start included, and releases it at occupancy.
  */
 
 const path = require('node:path');
@@ -31,6 +37,9 @@ const { occupancy } = require('./occupancy');
 const STATE_FILE = 'optstart-state.json';
 const STATUS_FILE = 'optstart-status.json';
 const OUTPUT_ROLES = Object.freeze(['supply_fan_command', 'operating_mode_command']);
+/** Held at 0 % while unoccupied (recirculation only), when allow-listed. */
+const OA_ROLE = 'outdoor_air_intake_damper_position_command';
+const DEFAULT_ZONE_SAMPLE = 0.3;
 const ZONE_ROLES = Object.freeze({
   temp: ['zone_air_temperature'],
   heaSp: ['zone_heating_air_temperature_setpoint'],
@@ -59,6 +68,7 @@ function policyOf(config) {
   const outputs = new Map();
   for (const o of Array.isArray(a.outputs) ? a.outputs : []) {
     if (o && typeof o.equipment === 'string' && OUTPUT_ROLES.includes(o.role)) outputs.set(`${o.equipment}|${o.role}`, { on: Number.isFinite(o.on) ? o.on : 1 });
+    if (o && typeof o.equipment === 'string' && o.role === OA_ROLE) outputs.set(`${o.equipment}|${o.role}`, { on: 0 });
   }
   const B = Engine.BOUNDS;
   const D = Engine.DEFAULTS;
@@ -66,6 +76,7 @@ function policyOf(config) {
     outputs,
     scheduleUuid: typeof a.schedule_uuid === 'string' && a.schedule_uuid ? a.schedule_uuid : null,
     timezone: typeof a.timezone === 'string' && a.timezone ? a.timezone : 'UTC',
+    zoneSample: typeof a.zone_sample_fraction === 'number' && a.zone_sample_fraction > 0 && a.zone_sample_fraction <= 1 ? a.zone_sample_fraction : DEFAULT_ZONE_SAMPLE,
     heatingSp: Number.isFinite(a.occupied_heating_setpoint_c) ? a.occupied_heating_setpoint_c : null,
     coolingSp: Number.isFinite(a.occupied_cooling_setpoint_c) ? a.occupied_cooling_setpoint_c : null,
     params: {
@@ -82,6 +93,36 @@ function policyOf(config) {
     leaseS: Number.isFinite(a.command_lease_s) ? a.command_lease_s : 180,
     dryRun: !(config && config.dry_run === false) || a.dry_run !== false,
   };
+}
+
+/** 32-bit FNV-1a. @param {string} str */
+function hash32(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h >>> 0;
+}
+
+/**
+ * A random fraction of the zones (at least one), the same for every call with the same seed: a seeded
+ * Fisher-Yates shuffle (mulberry32) of the ids in sorted order, then the first ceil(fraction x n).
+ * @param {string[]} ids @param {number} fraction @param {string} seed
+ */
+function sampleZones(ids, fraction, seed) {
+  const pool = [...ids].sort();
+  let a = hash32(seed);
+  const rnd = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  for (let i = pool.length - 1; i > 0; i -= 1) { const j = Math.floor(rnd() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  const n = Math.min(pool.length, Math.max(1, Math.ceil(fraction * pool.length - 1e-9)));
+  return pool.slice(0, n).sort();
+}
+
+/** Local calendar date (YYYY-MM-DD) in an IANA timezone. @param {number} ms @param {string} tz */
+function localDate(ms, tz) {
+  try {
+    return new Date(ms).toLocaleDateString('en-CA', { timeZone: tz });
+  } catch {
+    return new Date(ms).toISOString().slice(0, 10);
+  }
 }
 
 /**
@@ -158,11 +199,18 @@ async function runOptimalStart(o) {
     if (!occ) { await release(scheduleError); finish(); continue; }
 
     // Zone temperatures and occupied setpoints of the in-scope zones this air handler serves.
-    const zones = (ahu.serves || []).filter((/** @type {string} */ z) => kept.has(z)).map((/** @type {string} */ z) => {
+    const allZones = (ahu.serves || []).filter((/** @type {string} */ z) => kept.has(z)).map((/** @type {string} */ z) => {
       const item = byId.get(z);
       return { id: z, temp: pickRole(item, ZONE_ROLES.temp), heaSp: pickRole(item, ZONE_ROLES.heaSp), cooSp: pickRole(item, ZONE_ROLES.cooSp) };
     }).filter((/** @type {any} */ z) => z.temp);
-    row.zones.in_scope = zones.length;
+    row.zones.in_scope = allZones.length;
+    // A random zone_sample_fraction of them, drawn again each local day.
+    const day = localDate(o.nowMs, policy.timezone);
+    const picked = new Set(sampleZones(allZones.map((/** @type {any} */ z) => z.id), policy.zoneSample, `${ahu.id}|${day}`));
+    const zones = allZones.filter((/** @type {any} */ z) => picked.has(z.id));
+    row.zones.sampled = zones.map((/** @type {any} */ z) => z.id);
+    row.zones.sample_fraction = policy.zoneSample;
+    row.zones.sample_day = day;
     const refs = zones.flatMap((/** @type {any} */ z) => [z.temp, z.heaSp, z.cooSp]).filter(Boolean);
     let readings;
     try {
@@ -206,12 +254,17 @@ async function runOptimalStart(o) {
     row.cooling = out.cooling;
 
     if (occ.occupied) { await release('occupied'); finish(); continue; }
-    if (!out.optOn) { await release('not_yet'); finish(); continue; }
-    if (occ.tNexOcc > policy.params.tOptMax) { await release('beyond_t_opt_max'); finish(); continue; }
+    const starting = out.optOn && occ.tNexOcc <= policy.params.tOptMax;
 
     /** @type {{ role: string, uuid: string, layer: string, value: number }[]} */
     const writes = [];
-    for (const role of OUTPUT_ROLES) {
+    // Recirculation only while unoccupied (start included): outdoor air damper 0 %.
+    const oaAllowed = policy.outputs.get(`${ahu.id}|${OA_ROLE}`);
+    const oaRef = pickRole(ahu, [OA_ROLE]);
+    if (oaAllowed && oaRef) writes.push({ role: OA_ROLE, uuid: oaRef.uuid, layer: oaRef.layer, value: 0 });
+    if (!starting && !writes.length) { await release(out.optOn ? 'beyond_t_opt_max' : 'not_yet'); finish(); continue; }
+    row.mode = starting ? 'start' : 'unoccupied_recirculation';
+    for (const role of starting ? OUTPUT_ROLES : []) {
       const allowed = policy.outputs.get(`${ahu.id}|${role}`);
       const ref = pickRole(ahu, [role]);
       if (!allowed || !ref) continue;
@@ -275,4 +328,4 @@ async function releaseAll(client) {
   return { cancelled: ours.map((/** @type {any} */ c) => c.name) };
 }
 
-module.exports = { runOptimalStart, releaseAll, policyOf, criticalZones, STATE_FILE, STATUS_FILE, OUTPUT_ROLES, COMMAND_PREFIX };
+module.exports = { runOptimalStart, releaseAll, policyOf, criticalZones, sampleZones, OA_ROLE, STATE_FILE, STATUS_FILE, OUTPUT_ROLES, COMMAND_PREFIX };

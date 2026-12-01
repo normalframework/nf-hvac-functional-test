@@ -113,6 +113,16 @@ test('airside engines: js and cdl hold the initial set point for the delay plus 
   assert.equal(js[12], 108);
 });
 
+test('airside engines: between trim samples the js SAT keeps following the outdoor air reset, as the CDL does', () => {
+  // OAT ramps 16 -> 21 C over 40 min inside the reset band: the setpoint must move every minute, not only on samples.
+  const hist = Array.from({ length: 41 }, (_, i) => ({ t: 1000 + i * 60, fan: true, oat: 16 + i * 0.125, reqP: 0, reqC: 0 }));
+  const seq = (/** @type {'js'|'cdl'} */ engine) => hist.map((_, n) => Engines.replay(engine, hist.slice(0, n + 1)).satSp);
+  const js = seq('js');
+  const cdl = seq('cdl');
+  for (let n = 0; n < js.length; n += 1) assert.ok(Math.abs(/** @type {number} */ (js[n]) - /** @type {number} */ (cdl[n])) < 0.01, `minute ${n}: js ${js[n]} cdl ${cdl[n]}`);
+  for (let n = 14; n < js.length; n += 1) assert.notEqual(js[n], js[n - 1], `minute ${n}: SAT held between samples`);
+});
+
 test('airside engines: the replayed history starts at the last fan start and is capped', () => {
   const h = [{ t: 0, fan: true }, { t: 60, fan: false }, { t: 120, fan: true }, { t: 180, fan: true }];
   assert.deepEqual(Engines.trimHistory(/** @type {any} */ (h)).map((x) => x.t), [120, 180]);

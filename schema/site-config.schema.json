@@ -210,6 +210,7 @@
           "properties": {
             "schedule_uuid": { "type": "string", "minLength": 1, "maxLength": 64, "description": "NF schedule (ScheduleManager) that holds the occupancy. Without it nothing is computed." },
             "timezone": { "type": "string", "minLength": 1, "maxLength": 64, "description": "IANA timezone the schedule is read in (default UTC)." },
+            "zone_sample_fraction": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "Fraction of the in-scope zones the critical zones are picked from, drawn at random again each local day (default 0.3)." },
             "outputs": {
               "type": "array",
               "maxItems": 64,
@@ -219,8 +220,8 @@
                 "required": ["equipment", "role"],
                 "properties": {
                   "equipment": { "type": "string", "minLength": 1, "maxLength": 128 },
-                  "role": { "enum": ["supply_fan_command", "operating_mode_command"] },
-                  "on": { "type": "number", "minimum": 0, "maximum": 1, "description": "Value held while the start lasts (default 1)." }
+                  "role": { "enum": ["supply_fan_command", "operating_mode_command", "outdoor_air_intake_damper_position_command"], "description": "outdoor_air_intake_damper_position_command is held at 0 % for the whole unoccupied period (recirculation only), the start included." },
+                  "on": { "type": "number", "minimum": 0, "maximum": 1, "description": "Value held while the start lasts (default 1). Ignored for the outdoor air damper (always 0)." }
                 }
               }
             },

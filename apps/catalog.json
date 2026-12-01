@@ -4,7 +4,7 @@
   "references": {
     "buildings": "lbl-srg/modelica-buildings master bdc6ba4 (Buildings 15.0.0 development, 2026-11-27)",
     "obc": "normalframework/obc c8230e8",
-    "obc_fix": "bbartling/obc 3c93463ad0e1505691afe2b3d1e049b04b53314b (feedback-loop fix, modelica-json 3.x CXF, conditional components, CDL constants, vectors of component instances and vector-element connections; proposed upstream; generated/obc/ is built from it)",
+    "obc_fix": "bbartling/obc 240dc7398d17189f56680299044202a4a2be054e (feedback-loop fix, modelica-json 3.x CXF, conditional components (SupplyFan have_perZonRehBox too), CDL constants, vectors of component instances and vector-element connections; proposed upstream; generated/obc/ is built from it)",
     "gl36_demo": "normalframework/gl36-demo ee441c6"
   },
   "apps": [

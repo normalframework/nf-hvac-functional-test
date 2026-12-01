@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "https://github.com/bbartling/obc",
-    "commit": "3c93463ad0e1505691afe2b3d1e049b04b53314b",
+    "commit": "240dc7398d17189f56680299044202a4a2be054e",
     "command": "npx tsx src/index translate -i ./cxf -o out && npx tsx src/index translate -i ./cxf-mj3 -o out"
   },
   "roots": [
@@ -15,7 +15,7 @@
   ],
   "files": {
     "Buildings/Controls/OBC/ASHRAE/G36/AHUs/MultiZone/VAV/SetPoints/PlantRequests.js": "1786fdbaa7675e45789fe00f6dd637dde92092b6e2f43b6b1172fcf2d7726331",
-    "Buildings/Controls/OBC/ASHRAE/G36/AHUs/MultiZone/VAV/SetPoints/SupplyFan.js": "5ec35921d685e6a1a2f5ce4b6b644ea77adecef00e53f4063c8180d3dca150d6",
+    "Buildings/Controls/OBC/ASHRAE/G36/AHUs/MultiZone/VAV/SetPoints/SupplyFan.js": "955482ca8ea37f4e3f008c7ac4cc7b80379fff44361e1344f791a5525133ead9",
     "Buildings/Controls/OBC/ASHRAE/G36/AHUs/MultiZone/VAV/SetPoints/SupplyTemperature.js": "58f0a954b5d72a7fee3d6a88de214addf5fb6930f79a0eea08163dffa19c520b",
     "Buildings/Controls/OBC/ASHRAE/G36/Generic/TrimAndRespond.js": "9cf55ecfaec7bbf523e297efff5c3b8462ed6478342fc89b11d7e8a46e7c221c",
     "Buildings/Controls/OBC/ASHRAE/G36/Plants/Chillers/SetPoints/ChilledWaterPlantReset.js": "7b0e4fe3adb457014b7ba2d67fdd586d5bc58ae87049dc362551bdaf930afb29",

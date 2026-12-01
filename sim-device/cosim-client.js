@@ -36,6 +36,11 @@ function defaultBindingFile(modelId) {
   return process.env.NFFT_COSIM_BINDING || path.join(BINDINGS, `${modelId}.plugin-cosim-v1.json`);
 }
 
+/** A session the service reports as over (EnergyPlus run ended, failed or stopped): it will never step again. */
+function sessionOver(/** @type {any} */ info) {
+  return !!info && (info.ended === true || ['failed', 'error', 'ended'].includes(String(info.status)));
+}
+
 class CosimClient {
   /**
    * @param {{ baseUrl: string, timeoutMs?: number, createTimeoutMs?: number, warmupTimeoutMs?: number, pollMs?: number,
@@ -80,6 +85,8 @@ class CosimClient {
     this.timings = [];
     /** @type {Record<string, number | null>} cosim-http/1.0: rows queued since the last step, by service role id */
     this.batch = {};
+    /** The session start() replaced because the service reported it over, and why. @type {{ session_id: string | null, reason: string } | null} */
+    this.replaced = null;
     /** @type {any[]} cosim-http/1.0: outputs carried by the last step reply */
     this.lastOutputs = [];
   }
@@ -132,13 +139,13 @@ class CosimClient {
     if (this.sessionId) {
       try {
         this.info = await this.call(`/v1/sessions/${this.sessionId}`);
-        if (!this.info.ended) return this.awaitReady(t0);
+        if (!sessionOver(this.info)) return this.awaitReady(t0);
+        this.replaced = { session_id: this.sessionId, reason: String(this.info.error || this.info.status) };
       } catch (err) {
         if (/** @type {any} */ (err).status !== 404) throw err;
+        this.replaced = { session_id: this.sessionId, reason: 'session not found' };
       }
-      this.sessionId = null;
-      this.adapter.owned.clear();
-      this.last = { steps: null, simulation_time: null };
+      this.forget();
     }
     this.info = await this.call('/v1/sessions', 'POST', { model_id: this.modelId, timestep_minutes: this.timestepMinutes }, this.createTimeoutMs);
     this.sessionId = String(this.info.session_id);
@@ -197,6 +204,15 @@ class CosimClient {
     }
     this.timings.push({ wall_ms: Date.now() - t0, phase: 'start' });
     return this.info;
+  }
+
+  /** Drop the current session (it ended or is gone): the next start() opens a new one. Nothing it held carries over. */
+  forget() {
+    this.sessionId = null;
+    this.adapter.owned.clear();
+    this.batch = {};
+    this.last = { steps: null, simulation_time: null };
+    this.save();
   }
 
   save() {
@@ -282,9 +298,23 @@ class CosimClient {
     const before = this.last.steps;
     const t0 = Date.now();
     if (this.contract === 'cosim-http/1.0' && k !== 1) throw new CosimError('step_unsupported', 'cosim-http/1.0 releases one timestep per request');
-    const st = this.contract === 'cosim-http/1.0'
-      ? await this.call(`/v1/sessions/${this.sessionId}/step`, 'POST', undefined, Math.max(this.timeoutMs, 15 * 60000))
-      : await this.call(`/v1/sessions/${this.sessionId}/step`, 'POST', { minutes: k * this.timestepMinutes });
+    /** @type {any} */
+    let st;
+    try {
+      st = this.contract === 'cosim-http/1.0'
+        ? await this.call(`/v1/sessions/${this.sessionId}/step`, 'POST', undefined, Math.max(this.timeoutMs, 15 * 60000))
+        : await this.call(`/v1/sessions/${this.sessionId}/step`, 'POST', { minutes: k * this.timestepMinutes });
+    } catch (err) {
+      const e = /** @type {any} */ (err);
+      // cosim-http/1.0 answers 409 once the session's EnergyPlus run has ended (404 once it is gone): it will never
+      // step again. Forget it so the next start() opens a new session, instead of failing every step from here on.
+      if (this.contract === 'cosim-http/1.0' && (e.status === 409 || e.status === 404)) {
+        const old = this.sessionId;
+        this.forget();
+        throw new CosimError('session_ended', `session ${old} ended (${e.status}): ${e.message}; the next step opens a new session`, { session_id: old, status: e.status, body: e.body });
+      }
+      throw err;
+    }
     const wall = Date.now() - t0;
     /** @type {any} */
     let correlation;

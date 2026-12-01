@@ -14,6 +14,7 @@ const eplus = require('../hooks/lib/sim/sim_eplus.js');
 const E = require('../hooks/lib/core/evidence.js');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const { startFakeCosim, startFakeWorker } = require('../sim-device/fake-cosim.js');
 const { CosimClient, engineCode, clockMinutes, BINDINGS } = require('../sim-device/cosim-client.js');
 const { CosimAdapter, validateBinding } = require('../hooks/lib/sim/cosim_adapter.js');
@@ -153,6 +154,36 @@ test('cosim-http/1.0 client: a new session is stepped through EnergyPlus warmup 
   try {
     await assert.rejects(new CosimClient({ baseUrl: stuck.url, bindingFile: W1, pollMs: 0, maxFastForwardSteps: 20 }).start(), (e) => e.code === 'warmup_not_done');
   } finally { await stuck.close(); }
+});
+
+test('cosim-http/1.0 client: a session whose run ended (409) is forgotten and the next start opens a new one', async () => {
+  const f = await startFakeWorker({});
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cosim-state-'));
+  const stateFile = path.join(dir, 'session.json');
+  try {
+    const c = new CosimClient({ baseUrl: f.url, bindingFile: W1, pollMs: 0, stateFile, fastForward: false });
+    await c.start();
+    const first = c.sessionId;
+    await c.command([{ equipment_id: 'rtu-1', role_id: 'outdoor_air_intake_damper_position_command', value: 0 }]);
+    await c.step(1);
+    f.sessions.get(first).status = 'failed'; // what the worker reports after a fatal EnergyPlus error
+    await assert.rejects(c.step(1), (e) => e.code === 'session_ended' && e.detail.status === 409);
+    assert.equal(c.sessionId, null);
+    assert.equal(c.adapter.owned.size, 0, 'nothing held in the dead session carries over');
+    assert.equal(JSON.parse(fs.readFileSync(stateFile, 'utf8')).session_id, null, 'state file forgets it too');
+    // The sim device runs step.js as a new process each step: it resumes from the state file and gets a new session.
+    const next = new CosimClient({ baseUrl: f.url, bindingFile: W1, pollMs: 0, stateFile, fastForward: false });
+    await next.start();
+    assert.ok(next.sessionId && next.sessionId !== first);
+    const st = await next.step(1);
+    assert.ok(Number(st.step_index) >= 1);
+    // A saved session the service already reports as failed is replaced at start, not resumed.
+    f.sessions.get(next.sessionId).status = 'failed';
+    const again = new CosimClient({ baseUrl: f.url, bindingFile: W1, pollMs: 0, stateFile, fastForward: false });
+    await again.start();
+    assert.notEqual(again.sessionId, next.sessionId);
+    assert.equal(again.replaced.session_id, next.sessionId);
+  } finally { await f.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('cosim-http/1.0 client: 422 for an unknown role, refused release, stale step and warmup are errors, not passes', async () => {

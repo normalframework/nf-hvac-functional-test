@@ -101,7 +101,8 @@ v11.0.0 reference results (the Buildings version of obc's CXF), stepping at 1 s:
 | `CDL.Discrete.Validation.UnitDelay` | `unitDelay1.y` (1 ms step) | fails | matches |
 
 Left for later: the third trim and respond instance in that validation model is switched on 12 microseconds before a
-sample instant, which a fixed step cannot resolve; obc's `Ramp` treats `startTime` as relative to when it was created;
+sample instant, which a fixed step cannot resolve (obc `1ef919b` fixed `Ramp`, which treated `startTime` as relative to
+when it was created: `TimeSuppressionNegativeStartTime` now matches at 101 of 101);
 and the SupplyFan fan speed (PID) and the reheat damper output still differ from the references. `SupplyFan`'s conditional
 components (`if have_perZonRehBox`) are translated from a modelica-json 3.x CXF of Buildings v11.0.0 since obc
 `240dc73`; `staPreSetRes.y` matches the reference at all 101 points with `have_perZonRehBox` true as well as false.

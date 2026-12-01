@@ -31,6 +31,17 @@ behind the `js` engine trimmed at the end of the delay, two minutes earlier, so 
 start-up delay. `tests/airside-supervisor.test.mjs` checks that both engines give the same set point every minute for
 the first 20 minutes.
 
+### Supply air temperature between samples
+
+The field program behind `createSatTR` updates its output only on trim-and-respond samples. Guideline 36 5.16.2.3
+and the CDL `SupplyTemperature` block hold T-max between samples but keep resetting the setpoint from the outdoor air
+temperature every step. The port is left as the field program wrote it; the `js` engine (`engines.js`) applies the
+outdoor air reset on the minutes in between, so both engines give the same SAT setpoint every minute.
+`tests/airside-supervisor.test.mjs` checks this on an outdoor air ramp. In a 120-minute closed-loop EnergyPlus run
+(`scripts/airside-closed-loop.mjs`, 07-21 from 06:02) the SAT setpoints differed in 54 minutes before and in none after.
+The static pressure setpoints in that run still part once requests exceed the ignore count (07:46, 8 requests: +32 Pa
+per sample in `js`, +20 Pa in `cdl`). That is the respond difference in apps/airside-g36/README.md, kept on purpose.
+
 ### Scope history
 
 Switching an air handler's scope off and back on keeps the stored history, so trim and respond carries on where it

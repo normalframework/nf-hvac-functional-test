@@ -77,6 +77,19 @@ function jsConfig(p) {
   };
 }
 
+/**
+ * Supply air temperature setpoint from T-max and the outdoor air temperature (G36 5.16.2.3): T-max at or below oatMin,
+ * satMin at or above oatMax, linear in between (the port's interpolate()).
+ * @param {number} oat @param {number} tMax @param {Record<string, number>} p
+ */
+function oatReset(oat, tMax, p) {
+  if (oat <= p.oatMin) return tMax;
+  if (oat >= p.oatMax) return p.satMin;
+  if (Math.abs(p.oatMin - p.oatMax) < 0.001) return tMax;
+  const v = tMax + ((p.satMin - tMax) / (p.oatMax - p.oatMin)) * (oat - p.oatMin);
+  return Math.min(Math.max(v, p.satMin), p.satMax);
+}
+
 /** @param {Sample[]} history @param {Record<string, number>} p */
 function replayJs(history, p) {
   const cfg = jsConfig(p);
@@ -90,6 +103,13 @@ function replayJs(history, p) {
     const nowMs = h.t * 1000;
     d = dsp.step({ nowMs, fanRunCmd: TR.pt(h.fan), totalRequests: TR.pt(h.reqP), config: cfg.dsp });
     s = sat.step({ nowMs, fanRunCmd: TR.pt(h.fan), outsideAirTemp: h.oat === null ? null : TR.pt(h.oat), totalRequests: TR.pt(h.reqC), config: cfg.sat });
+  }
+  // The field program holds its SAT output between trim-and-respond samples; Guideline 36 5.16.2.3 and the CDL
+  // SupplyTemperature block keep resetting it from the outdoor air temperature every step with T-max held. The port
+  // stays as the field program wrote it; the js engine applies the outdoor air reset on the samples in between.
+  const last = history.length ? history[history.length - 1] : null;
+  if (s && s.action === 'wait' && last && last.oat !== null && Number.isFinite(s.tMax)) {
+    s = { ...s, value: oatReset(last.oat, /** @type {number} */ (s.tMax), p) };
   }
   return {
     dspSp: d && Number.isFinite(d.value) ? /** @type {number} */ (d.value) : null,

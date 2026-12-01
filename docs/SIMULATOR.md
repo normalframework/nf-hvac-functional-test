@@ -184,6 +184,12 @@ names (`nfft-sim.*`), and steps a plant every 60 s through `sim-device/step.js`:
   array and the physics reads the effective value. Relinquishing restores the default.
 - Sensors are plain analog / binary values the physics updates each step.
 - It never sends Who-Is or any broadcast, and only answers on its own address.
+- Speed: `NFFT_SIM_SPEED` (or `--speed`) is `1` (default, real time), `10` or `20`; anything else stops the device
+  at start. A step then runs every `NFFT_SIM_STEP_S / speed` s of wall clock (60, 6 or 3 s), still one plant step
+  (one simulated minute with the co-sim), timed from a fixed start so the step's own run time is not added; a step
+  that overruns its slot (the first co-sim step fast-forwards warmup) moves the schedule on without a catch-up burst.
+  The log prints the achieved speed and overruns. NF hooks keep the wall clock, so at 10x or 20x a hook sees 10 or
+  20 plant minutes per run: use the faster speeds to watch the plant and trends, and judge control timing at 1x.
 
 Run it on the Docker network the NF container uses, with its own device instance and a fixed address:
 

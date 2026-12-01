@@ -9,6 +9,11 @@ sim hook uses, not EnergyPlus) or `cosim` (a co-sim service at NFFT_COSIM_URL, e
 running live EnergyPlus one timestep per step). Only this device's own objects are ever changed; it never writes
 another BACnet device. It answers Who-Is but never sends one.
 
+NFFT_SIM_SPEED (1x default, 10x or 20x; also --speed) runs a step every NFFT_SIM_STEP_S / speed seconds of wall clock,
+each still one plant step (one simulated minute with the co-sim), see sim_speed.py. NF hooks keep running on the wall
+clock, so at 10x or 20x a hook sees 10 or 20 plant minutes between runs: use it to watch the plant and trends, and
+judge control timing (trim-and-respond delays, optimal start) at 1x.
+
     python device.py --name nfft-sim-device --instance 3990001 --address <free-address>/<prefix>
 """
 
@@ -16,12 +21,15 @@ import asyncio
 import json
 import os
 import subprocess
+import time
 
 from bacpypes3.argparse import SimpleArgumentParser
 from bacpypes3.app import Application
 from bacpypes3.local.analog import AnalogValueObject, AnalogValueObjectCmd
 from bacpypes3.local.binary import BinaryValueObject, BinaryValueObjectCmd
 from bacpypes3.basetypes import EngineeringUnits
+
+from sim_speed import Pacer, parse_speed
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STEP_S = float(os.environ.get("NFFT_SIM_STEP_S", "60"))
@@ -100,7 +108,10 @@ def write_sensor(obj, value):
 
 
 async def main():
-    args = SimpleArgumentParser().parse_args()
+    parser = SimpleArgumentParser()
+    parser.add_argument("--speed", default=os.environ.get("NFFT_SIM_SPEED", "1"), help="1x, 10x or 20x (NFFT_SIM_SPEED)")
+    args = parser.parse_args()
+    speed = parse_speed(args.speed)
     app = Application.from_args(args)
     catalog = node(["catalog"])
     objs = {}
@@ -108,9 +119,10 @@ async def main():
         obj = make(p)
         app.add_object(obj)
         objs[p["sourceId"]] = (p, obj)
-    print(f"nfft-sim-device: {len(objs)} objects, step {STEP_S:.0f} s, engine {ENGINE}", flush=True)
+    pacer = Pacer(STEP_S, speed, time.monotonic())
+    print(f"nfft-sim-device: {len(objs)} objects, step {STEP_S:.0f} s, speed {speed}x (a step every {pacer.period:g} s), engine {ENGINE}", flush=True)
     while True:
-        await asyncio.sleep(STEP_S)
+        await asyncio.sleep(pacer.wait_s(time.monotonic()))
         try:
             values = {sid: read(o) for sid, (p, o) in objs.items()}
             cmd = [sid for sid, (p, o) in objs.items() if p["writable"] and commanded(o)]
@@ -124,8 +136,11 @@ async def main():
                 if abs(float(v) - values[sid]) >= 0.01:
                     write_sensor(o, v)
                     changed += 1
-            print(f"step: {changed} sensors updated, {len(cmd)} commanded", flush=True)
+            pacer.done(time.monotonic())
+            rate = pacer.achieved(time.monotonic(), STEP_S)
+            print(f"step: {changed} sensors updated, {len(cmd)} commanded, {rate:.1f}x achieved, {pacer.overruns} overruns" if rate else f"step: {changed} sensors updated, {len(cmd)} commanded", flush=True)
         except Exception as err:  # keep serving BACnet even if one step fails
+            pacer.done(time.monotonic())
             print(f"step failed: {err}", flush=True)
 
 

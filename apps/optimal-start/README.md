@@ -30,6 +30,12 @@ in `tests/optimal-start.test.mjs`.
 - Occupancy: the NF schedule named by `optimization.optimal_start.schedule_uuid`, read in `timezone`.
 - Output: the air handler's `supply_fan_command` or `operating_mode_command`, held at 1 (or `on`) through one NF
   command (`optstart-<ahu>`) from the start the block computes until the occupied period begins, then cancelled.
+- Zone sample: the critical zones are picked from a random `zone_sample_fraction` of the in-scope zones (default
+  0.3, at least one), drawn again each local day and the same for every run of that day (seeded by air handler and
+  date). The status lists the sampled zones (`zones.sampled`, `zones.sample_day`). Set it to 1 to use every zone.
+- Recirculation while unoccupied: when `outdoor_air_intake_damper_position_command` is in `outputs`, the same command
+  holds it at 0 for the whole unoccupied period, the pre-occupancy start included (`mode: unoccupied_recirculation`
+  before the start, `mode: start` during it), and releases it with the fan at occupancy.
 
 ```json
 "optimization": {
@@ -38,7 +44,11 @@ in `tests/optimal-start.test.mjs`.
     "timezone": "America/Chicago",
     "occupied_heating_setpoint_c": 21.1,
     "occupied_cooling_setpoint_c": 24,
-    "outputs": [{ "equipment": "<ahu id>", "role": "supply_fan_command" }],
+    "zone_sample_fraction": 0.3,
+    "outputs": [
+      { "equipment": "<ahu id>", "role": "supply_fan_command" },
+      { "equipment": "<ahu id>", "role": "outdoor_air_intake_damper_position_command" }
+    ],
     "dry_run": false
   }
 }
@@ -62,3 +72,22 @@ in `tests/optimal-start.test.mjs`.
 
 `Buildings.Controls.OBC.Utilities.OptimalStart` (Modelica Buildings, lbl-srg/modelica-buildings `bdc6ba4`).
 EnergyPlus: the `acme_office_cz6a` bundle; see `scripts/optimal-start-cosim.mjs`.
+
+## Closed-loop EnergyPlus results
+
+`acme_office_cz6a` (36 zones, one packaged VAV), 2010-01-12 to 01-14, occupancy 07:00 to 18:00, setback 15.6 / 26.7 °C,
+occupied 21.1 / 24 °C. `node scripts/optimal-start-cosim.mjs --mode optstart --begin 01-12 --days 3 ...`. Zone
+temperatures and the outdoor air fraction are EnergyPlus outputs; every zone is measured, sampled or not.
+
+| | `--oa on --zone-sample 0.3` | `--oa off --zone-sample 1` |
+|---|---|---|
+| System start (all three mornings) | 04:02 (tOptMax cap) | 04:02 (tOptMax cap) |
+| Zones the hook read | 11 of 36, a new set each day | 36 |
+| Outdoor air fraction, fan on before occupancy (max) | 0.000 | 0.191 |
+| Outdoor air fraction, first occupied hour (mean) | 0.187 | 0.191 |
+| Coldest zone at 07:00, °C | 21.10 / 20.39 / 19.61 | 21.04 / 19.60 / 18.81 |
+| Minutes until every zone is in band | 0 / 5 / 103 | 0 / 15 / 127 |
+| Fan kWh before occupancy | 2.14 / 1.59 / 3.03 | 2.14 / 1.59 / 3.18 |
+
+The start hit the tOptMax cap each morning of this cold week, so the zone sample did not move it and the only
+difference left between the runs is the outdoor air hold.

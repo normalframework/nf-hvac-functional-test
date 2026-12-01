@@ -4,7 +4,7 @@
   "references": {
     "buildings": "lbl-srg/modelica-buildings master bdc6ba4 (Buildings 15.0.0 development, 2026-11-27)",
     "obc": "normalframework/obc c8230e8",
-    "obc_fix": "bbartling/obc f40116556dbd9f36c948537a843c39b0cf0bcf3c (feedback-loop fix, proposed upstream; generated/obc/ is built from it)",
+    "obc_fix": "bbartling/obc 3c93463ad0e1505691afe2b3d1e049b04b53314b (feedback-loop fix, modelica-json 3.x CXF, conditional components, CDL constants, vectors of component instances and vector-element connections; proposed upstream; generated/obc/ is built from it)",
     "gl36_demo": "normalframework/gl36-demo ee441c6"
   },
   "apps": [
@@ -200,11 +200,11 @@
     },
     {
       "id": "optimal-start",
-      "title": "Optimal start",
-      "status": "placeholder",
+      "title": "Optimal start (LBNL CDL OptimalStart, obc-generated)",
+      "status": "implemented",
       "safety_class": "optimization",
       "cdl": [
-        { "class": "Buildings.Controls.OBC.Utilities.OptimalStart", "obc": "not_in_obc_cxf" }
+        { "class": "Buildings.Controls.OBC.Utilities.OptimalStart", "obc": "generated" }
       ],
       "scope": {
         "kinds": ["ahu", "zone"],
@@ -212,12 +212,12 @@
         "default": false
       },
       "roles": {
-        "required": ["zone_air_temperature", "zone_cooling_air_temperature_setpoint", "zone_heating_air_temperature_setpoint", "occupancy_status", "weather_service_air_temperature"],
-        "gaps": ["time to next occupied period"]
+        "required": ["zone_air_temperature", "supply_fan_command"],
+        "gaps": ["zones without zone_heating_air_temperature_setpoint / zone_cooling_air_temperature_setpoint points use the occupied setpoints in the site config"]
       },
       "eplus": {
         "bundles": ["acme_office_cz6a"],
-        "note": "Zones and schedules exist; warm-up not mapped yet."
+        "note": "Hook closed loop on the co-sim (scripts/optimal-start-cosim.mjs): morning start before the bundle's own 06:00 fan schedule."
       }
     },
     {
@@ -249,8 +249,9 @@
       "safety_class": "optimization",
       "cdl": [
         { "class": "Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.Controller", "obc": "not_in_obc_cxf" },
-        { "class": "Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.SetPoints.ChilledWaterPlantReset", "obc": "not_in_obc_cxf" },
-        { "class": "Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.SetPoints.ChilledWaterSupply", "obc": "not_in_obc_cxf" }
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.SetPoints.PlantRequests", "obc": "generated" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.SetPoints.ChilledWaterPlantReset", "obc": "generated" },
+        { "class": "Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.SetPoints.ChilledWaterSupply", "obc": "generated" }
       ],
       "scope": {
         "kinds": ["chiller_plant", "chiller", "pump"],
@@ -263,7 +264,7 @@
       },
       "eplus": {
         "bundles": ["ashrae901_large_office_chw"],
-        "note": "Dashboards run on the JS teaching plant; the plant bundle takes CHW setpoint writes over the co-sim, no hook drives it yet."
+        "note": "Dashboards run on the JS teaching plant. The chwreset hook (hooks/chwreset.js) drives the CHW supply setpoint from the obc-generated plant reset chain; closed loop on the plant bundle: scripts/chiller-reset-cosim.mjs."
       }
     },
     {

@@ -31,7 +31,8 @@ const BYTES = fs.readFileSync(path.join(ROOT, PIN.path));
 const DOC = JSON.parse(BYTES.toString('utf8'));
 const BY_ROLE = new Map(DOC.roles.map((r) => [r.role, r]));
 const NFFT = DOC.roles.filter((r) => r.consumers && r.consumers['nf-hvac-functional-test']);
-const WATER_IDS = new Set(W.WATER_ROLES.map((r) => r.role));
+const A = require('../hooks/lib/core/model/air_roles.js');
+const WATER_IDS = new Set([...W.WATER_ROLES, ...A.AIR_ROLES].map((r) => r.role));
 const WATER_GAPS = new Set(W.WATER_ROLES.filter((r) => !r.catalog).map((r) => r.role));
 const records = (file) => JSON.parse(fs.readFileSync(path.join(ROOT, 'static', file), 'utf8'));
 
@@ -111,7 +112,7 @@ test('a roles file edit changes the projection, so the shipped map check fails o
   assert.ok(!haystackProjection(dropped).roles.some((r) => r.role === 'return_air_temperature'));
 });
 
-test('nfft has no second role vocabulary: every role is the roles file\'s, or a declared waterside gap', () => {
+test('nfft has no second role vocabulary: every role is the roles file\'s, or a declared waterside or airside gap', () => {
   const nfftIds = new Set(NFFT.map((r) => r.role));
   for (const role of listRoles()) {
     assert.ok(nfftIds.has(role.id) || WATER_IDS.has(role.id), `${role.id} is not in the roles file`);
@@ -120,7 +121,7 @@ test('nfft has no second role vocabulary: every role is the roles file\'s, or a 
     assert.ok(nfftIds.has(entry.role) || WATER_IDS.has(entry.role), `${entry.role} in the Haystack map is not in the roles file`);
   }
   const aliases = new Set(DOC.roles.flatMap((r) => r.aliases || []));
-  for (const w of W.WATER_ROLES) {
+  for (const w of [...W.WATER_ROLES, ...A.AIR_ROLES]) {
     const entry = BY_ROLE.get(w.role);
     if (w.catalog) {
       assert.ok(entry, `${w.role} says catalog but is not in the roles file`);

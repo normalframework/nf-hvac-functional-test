@@ -496,6 +496,16 @@
       "forbid": [],
       "equip_type": "vav",
       "fallback": true
+    },
+    {
+      "role": "zone_cooling_loop_output",
+      "tags": [
+        "zone",
+        "cool",
+        "loop",
+        "sensor"
+      ],
+      "forbid": []
     }
   ]
 }

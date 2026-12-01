@@ -16,7 +16,7 @@ function must(id) {
 
 test('registry covers the design role tables', () => {
   const roles = listRoles();
-  assert.equal(roles.length, 29 + 14); // Open-FDD functional roles plus the waterside roles (model/water_roles.js)
+  assert.equal(roles.length, 29 + 14 + 1); // Open-FDD functional roles plus the waterside (model/water_roles.js) and airside (model/air_roles.js) extensions
   const ids = new Set(roles.map((role) => role.id));
   assert.equal(ids.size, roles.length);
   for (const role of roles) {

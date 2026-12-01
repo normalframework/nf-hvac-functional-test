@@ -1,0 +1,15 @@
+{
+  "hook": {
+    "name": "chwreset",
+    "entryPoint": "hooks/chwreset.js",
+    "mode": "MODE_SCHEDULED",
+    "schedule": {
+      "rrule": "DTSTART:20260101T000045Z\nRRULE:FREQ=MINUTELY;INTERVAL=1"
+    },
+    "invokeTimeout": "20s",
+    "runtimeConfig": {
+      "memoryLimit": 96,
+      "maxInstances": 1
+    }
+  }
+}

@@ -1,7 +1,9 @@
 # Chiller plant
 
-Status: read-only dashboards on the simulator, plus the plant supervisory sequences running in simulation on
-in-scope equipment. Nothing in this app writes to equipment. Formerly a separate repository, now `apps/chiller-plant`.
+Status: read-only dashboards on the simulator, the plant supervisory sequences running in simulation on in-scope
+equipment, and one optimization hook (`hooks/chwreset.js`, chilled water plant reset) that writes only a plant
+setpoint the site config allow-lists, and is off and in dry run by default. Formerly a separate repository, now
+`apps/chiller-plant`.
 
 ## What it shows
 
@@ -76,12 +78,44 @@ run the launch checks, enable scope item by item, and keep the tuned hook in a p
 ref-only membership, the teaching plant with nothing, everything and partial scope, dashboard shapers, demo stamping,
 and the co-sim binding.
 
+## Chilled water plant reset hook (LBNL CDL, obc-generated)
+
+`hooks/chwreset.js` runs once a minute (`hooks-update/chwreset.json`). It chains three LBNL CDL blocks. Each one is
+compiled by obc (bbartling/obc fix/feedback-loops-held-output) into `generated/obc/` and checked against the LBNL
+Dymola reference results:
+
+| Block | Use | Check |
+|---|---|---|
+| `Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.SetPoints.PlantRequests` | Chilled water reset requests per air handler, from its supply air temperature, setpoint and cooling valve | `tests/chiller-reset.test.mjs`: 101/101 reference points on all four outputs |
+| `Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.SetPoints.ChilledWaterPlantReset` | Plant reset 0..1 by trim and respond on the summed requests; reset to 0 with every pump off | obc `test/chilled-water-plant-reset.test.cjs`: 101/101 (plaRes, devRes) |
+| `Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.SetPoints.ChilledWaterSupply` | Reset to the differential pressure setpoint (0..0.5) and the supply temperature setpoint (0.5..1) | obc: 101/101 (dpChiWatSet[1], TChiWatSupSet) |
+
+It uses the same safety model as the airside and optimal start hooks:
+- **Off by default.** A plant is only touched when the per-site scope enables it for optimization and `optimization.chiller_plant_reset.outputs` allow-lists the setpoint with a min and max.
+- **Chilled water plants only.** A plant counts only when it binds `supply_chilled_water_temperature_setpoint`; a hot water plant is ignored.
+- **Requesting air handlers.** They come from `optimization.chiller_plant_reset.air_handlers.<plant>`, not from the plant's `serves`, because that would make the plant the air handlers' scope parent. Only in-scope air handlers send requests. An air handler without a cooling valve point counts the valve as 0. A plant-level `chilled_water_reset_request_count` replaces the air handler requests when it is bound.
+- **Dry run** unless the site config and the block both say `dry_run: false`.
+- **Functional tests pre-empt** the hook.
+- **Watchdogs.** A missing or stale pump status releases the plant, and so do all pumps off.
+- **Clamps.** Values are clamped to the allow-list and to the role limits.
+- **Priority** uses the same gate as the airside hook.
+- **One NF command per plant** (`chwreset-<plant>`) with a lease. Later updates are written with `cancel_on_conflict` false.
+
+Timing follows the CDL:
+- After a pump starts, the reset holds at 1 (the lowest supply temperature) for `delTim` plus one `samplePeriod` (default 900 + 300 s).
+- It then trims 0.02 every 300 s and responds 0.03 per request above 2 (at most 0.07).
+- `holTim` (900 s) stops it changing direction more often than that.
+
+NF starts a new process for every hook run, so the hook stores the samples since the last pump start (at most 1440) and replays them. After 24 h of continuous pump run, the replay therefore starts from the reset's initial value at the window start (a known limit).
+
+`chaPro` (chiller staging in progress) is false: this hook does not stage chillers, and `Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.Controller` (the full plant controller) has no CXF in obc.
+
 ## LBNL CDL
 
-The dashboards and reference sequences above stay as they are. The LBNL plant sequences
-(`Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers`, 71 classes, among them
-`Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.Controller`,
-`Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.SetPoints.ChilledWaterPlantReset` and
-`Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.SetPoints.ChilledWaterSupply`) have no CXF in normalframework/obc yet; cooling
-tower sequences are tracked in [cooling-towers](../cooling-towers/). EnergyPlus: the `ashrae901_large_office_chw`
-bundle in alfalfa-energyplus-worker. See [docs/CDL_COVERAGE.md](../../docs/CDL_COVERAGE.md).
+The dashboards and reference sequences above stay as they are. Of the LBNL plant sequences
+(`Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers`, 71 classes):
+- `Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.SetPoints.ChilledWaterPlantReset` and `Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.SetPoints.ChilledWaterSupply` are generated (above).
+- `Buildings.Controls.OBC.ASHRAE.G36.Plants.Chillers.Controller` has no CXF in normalframework/obc yet.
+- Cooling tower sequences are tracked in [cooling-towers](../cooling-towers/).
+
+EnergyPlus: the `ashrae901_large_office_chw` bundle in alfalfa-energyplus-worker. See [docs/CDL_COVERAGE.md](../../docs/CDL_COVERAGE.md).

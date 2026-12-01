@@ -21,6 +21,22 @@ are replayed from the stored input history each run, because NF starts a new pro
 | `js` (default) | Hand-ported reference blocks, `hooks/lib/apps/airside-g36/reference/trim_respond.js` |
 | `cdl` | LBNL CDL compiled by obc, `generated/obc/` (`G36.Generic.TrimAndRespond` for static pressure, `G36.AHUs.MultiZone.VAV.SetPoints.SupplyTemperature`), never edited by hand |
 
+### Start-up delay
+
+Both engines hold the initial set point for the delay plus one time step (`delaySec + periodSec`, 12 minutes with the
+defaults) after the supply fan starts, then trim on the same samples. That is how the CDL `TrimAndRespond` behaves: its
+sampler also fires at the end of the delay, but it reads the enable signal from just before that instant, so the
+first trim lands one time step later (checked against the LBNL reference in normalframework/obc). The field program
+behind the `js` engine trimmed at the end of the delay, two minutes earlier, so the `js` engine is given the longer
+start-up delay. `tests/airside-supervisor.test.mjs` checks that both engines give the same set point every minute for
+the first 20 minutes.
+
+### Scope history
+
+Switching an air handler's scope off and back on keeps the stored history, so trim and respond carries on where it
+was rather than restarting at the initial set point. Only a supply fan start (or switching engines) starts a new
+history. This is intended; it is noted here so a test that expects a restart toggles the fan, not the scope.
+
 ## Safety
 
 - Functional tests pre-empt: while a run is in `PRECHECK`, `BASELINE`, `STEP`, `RECOVERY`, `RELEASING` or
@@ -35,6 +51,10 @@ are replayed from the stored input history each run, because NF starts a new pro
   need that priority to equal `optimization.airside.priority` (default 13) and to be numerically above the functional
   test priority. When both share one command service priority, writes need `optimization.airside.shared_priority: true`
   and then rely on the pre-emption above.
+  On the NF build tested here every command, whatever priority the caller asks for, lands in BACnet priority slot 12
+  (read back from the priority array). That is how NF works and is fine: set `optimization.airside.priority` to the
+  command service priority (12) and keep functional tests at a higher-priority (lower-numbered) slot. The hook has no
+  workaround for it.
 
 The admin hook's `airside` action shows the last status and can release every airside command.
 
@@ -49,9 +69,12 @@ output, or the supervisor's own command where noted.
 | Mean supply air temperature command (supervisor) | 12.478 degC | 12.474 degC |
 | Mean discharge air temperature (EnergyPlus) | 12.478 degC | 12.475 degC |
 | Mean static pressure command (supervisor) | 27.2 Pa | 27.5 Pa |
-| First static pressure trim | 06:12 | 06:14 |
+| First static pressure trim | 06:12 | 06:14 (\*) |
 | Static pressure at minimum (25 Pa) | 06:26 | 06:28 |
 | Supply fan energy (EnergyPlus) | 61.64 kWh | 61.64 kWh |
+
+(\*) Measured before the start-up delays were lined up (see Start-up delay); both engines now trim first at the
+same minute.
 
 Largest difference at any minute: 12 Pa static pressure (16 of 720 minutes, while the CDL block trims one step later),
 0.06 K supply air temperature command, 0.07 K discharge air temperature.

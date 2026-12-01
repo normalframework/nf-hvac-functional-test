@@ -136,6 +136,7 @@ const VAV = {
   'rh-cmd': { role: 'terminal_unit_heating_valve_position_command', dir: 'actuator', src: 'command', actuated: true },
   'flow-max': { role: 'discharge_air_volume_flow_rate_maximum', dir: 'sensor', src: 'design' },
   dmp: { role: 'damper_position', dir: 'sensor', src: 'energyplus' },
+  'clg-loop': { role: 'zone_cooling_loop_output', dir: 'sensor', src: 'energyplus' },
   'purge-cmd': { role: 'purge_operating_mode_command', dir: 'actuator', src: 'command', actuated: true },
 };
 

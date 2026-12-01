@@ -102,6 +102,17 @@ test('airside engines: js and cdl both start at the initial set point, respond t
   }
 });
 
+test('airside engines: js and cdl hold the initial set point for the delay plus one period, then trim on the same samples', () => {
+  // One sample a minute, fan on from the first sample, no requests, defaults delTim 600 s and samplePeriod 120 s.
+  const hist = Array.from({ length: 21 }, (_, i) => ({ t: 1000 + i * 60, fan: true, oat: 25, reqP: 0, reqC: 0 }));
+  const seq = (/** @type {'js'|'cdl'} */ engine) => hist.map((_, n) => Engines.replay(engine, hist.slice(0, n + 1)).dspSp);
+  const js = seq('js');
+  const cdl = seq('cdl');
+  assert.deepEqual(js, cdl);
+  assert.equal(js.findIndex((v) => v !== 120), 12);
+  assert.equal(js[12], 108);
+});
+
 test('airside engines: the replayed history starts at the last fan start and is capped', () => {
   const h = [{ t: 0, fan: true }, { t: 60, fan: false }, { t: 120, fan: true }, { t: 180, fan: true }];
   assert.deepEqual(Engines.trimHistory(/** @type {any} */ (h)).map((x) => x.t), [120, 180]);

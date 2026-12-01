@@ -54,17 +54,24 @@ function trimHistory(history, maxSamples = 1440) {
   return kept.length > maxSamples ? kept.slice(kept.length - maxSamples) : kept;
 }
 
-/** @param {Record<string, number>} p */
+/**
+ * The JS engine's settings for the same parameters. The CDL TrimAndRespond holds iniSet for delTim plus one
+ * samplePeriod: its sampler fires at delTim too, but reads the enable signal from just before that instant (pre()),
+ * so the first trim lands one period later (LBNL reference, test/reference in obc). The field program trims at
+ * delTim, so it is given delTim + samplePeriod as its start-up delay; both engines then trim at the same samples.
+ * @param {Record<string, number>} p
+ */
 function jsConfig(p) {
   const pt = (/** @type {number} */ v) => TR.pt(v);
+  const startUpMinutes = (p.delaySec + p.periodSec) / 60;
   return {
     dsp: {
-      SP0: pt(p.dspIniSet), SPmin: pt(p.dspMinSet), SPmax: pt(p.dspMaxSet), StartUpDelayMinutes: pt(p.delaySec / 60), UpdateMinutes: pt(p.periodSec / 60),
+      SP0: pt(p.dspIniSet), SPmin: pt(p.dspMinSet), SPmax: pt(p.dspMaxSet), StartUpDelayMinutes: pt(startUpMinutes), UpdateMinutes: pt(p.periodSec / 60),
       Ignore: pt(p.dspIgnore), SPtrim: pt(p.dspTrim), SPres: pt(p.dspRes), SPResMax: pt(p.dspMaxRes),
     },
     sat: {
       SP0: pt(p.satMax), SPmin: pt(p.satMin), SPmax: pt(p.satMax), OatMin: pt(p.oatMin), OatMax: pt(p.oatMax),
-      StartUpDelayMinutes: pt(p.delaySec / 60), UpdateMinutes: pt(p.periodSec / 60), Ignore: pt(p.satIgnore),
+      StartUpDelayMinutes: pt(startUpMinutes), UpdateMinutes: pt(p.periodSec / 60), Ignore: pt(p.satIgnore),
       SPtrim: pt(p.satTrim), SPres: pt(p.satRes), SPResMax: pt(p.satMaxRes),
     },
   };

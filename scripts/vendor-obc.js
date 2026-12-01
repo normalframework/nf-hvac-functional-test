@@ -2,7 +2,7 @@
 
 // Copy the obc-generated Guideline 36 resets and the CDL blocks they require into generated/obc/, and record the
 // source commit and a sha256 per file in generated/obc/MANIFEST.json. The files under generated/ are never edited by
-// hand; regenerate them in obc (npx tsx src/index translate -i ./cxf -o out) and run this script again.
+// hand; regenerate them in obc (translate ./cxf, then ./cxf-mj3, into out) and run this script again.
 //
 //   node scripts/vendor-obc.js <obc checkout> <repository URL> <commit>
 
@@ -16,6 +16,10 @@ const ROOTS = [
   'Buildings/Controls/OBC/ASHRAE/G36/Generic/TrimAndRespond.js',
   'Buildings/Controls/OBC/ASHRAE/G36/AHUs/MultiZone/VAV/SetPoints/SupplyTemperature.js',
   'Buildings/Controls/OBC/ASHRAE/G36/AHUs/MultiZone/VAV/SetPoints/SupplyFan.js',
+  'Buildings/Controls/OBC/Utilities/OptimalStart.js',
+  'Buildings/Controls/OBC/ASHRAE/G36/AHUs/MultiZone/VAV/SetPoints/PlantRequests.js',
+  'Buildings/Controls/OBC/ASHRAE/G36/Plants/Chillers/SetPoints/ChilledWaterPlantReset.js',
+  'Buildings/Controls/OBC/ASHRAE/G36/Plants/Chillers/SetPoints/ChilledWaterSupply.js',
 ];
 
 /** sha256 of a file with line endings normalized, so a CRLF checkout hashes the same. @param {string} file */
@@ -59,7 +63,7 @@ function main() {
     fs.copyFileSync(path.join(out, file), target);
     hashes[file] = sha256(target);
   }
-  const manifest = { source: { repository, commit, command: 'npx tsx src/index translate -i ./cxf -o out' }, roots: ROOTS, files: hashes };
+  const manifest = { source: { repository, commit, command: 'npx tsx src/index translate -i ./cxf -o out && npx tsx src/index translate -i ./cxf-mj3 -o out' }, roots: ROOTS, files: hashes };
   fs.writeFileSync(path.join(DEST, 'MANIFEST.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   console.log(`vendored ${files.length} files from ${repository} ${commit}`);
 }

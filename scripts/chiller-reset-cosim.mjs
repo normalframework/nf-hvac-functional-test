@@ -9,7 +9,7 @@
 // every equipment with both discharge_air_temperature and discharge_air_temperature_setpoint.
 //
 //   node scripts/chiller-reset-cosim.mjs --mode base|reset [--url http://localhost:8081]
-//     [--model ashrae901_large_office_chw] [--begin 07-21] [--days 1] [--min 5.56] [--max 15.56] [--out file.json]
+//     [--model ashrae901_large_office_chw] [--begin 07-21] [--days 1] [--min 5.56] [--max 15.56] [--valve on|off] [--out file.json]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -54,10 +54,12 @@ const call = async (p, method = 'GET', body) => {
     const plantId = sp.equipment_id;
     const chws = pts.find((p) => p.equipment_id === plantId && p.openfdd_role === 'chilled_water_loop_supply_temperature');
     const chillers = [...new Set(pts.filter((p) => /chiller\d+$/.test(p.equipment_id)).map((p) => p.equipment_id))];
-    const pumps = pts.filter((p) => p.role_id.endsWith('.part_load_ratio') && chillers.some((c) => p.equipment_id === `${c}-pump`));
+    // Pump Part Load Ratio is a report-only variable in this bundle; the live pump electricity rate tells running.
+    const pumps = pts.filter((p) => p.role_id.endsWith('.electric_power') && chillers.some((c) => p.equipment_id === `${c}-pump`));
     const chillerKw = pts.filter((p) => chillers.includes(p.equipment_id) && p.role_id.endsWith('.electric_power'));
     const pumpKw = pts.filter((p) => /pump/.test(p.equipment_id) && /^coolsys/.test(p.equipment_id) && p.role_id.endsWith('.electric_power'));
-    const plantKw = pts.find((p) => p.role_id === `${plantId}.total_kw`);
+    const plantKw = pts.find((p) => p.role_id.endsWith('.total_kw'));
+    const valveOf = (a) => pts.find((p) => p.equipment_id === a && p.openfdd_role === 'cooling_valve_position');
     const ahuIds = [...new Set(pts.filter((p) => p.openfdd_role === 'discharge_air_temperature_setpoint').map((p) => p.equipment_id))]
       .filter((e) => pts.some((p) => p.equipment_id === e && p.openfdd_role === 'discharge_air_temperature'));
     const PUMP_ANY = 'cosim:any-primary-chw-pump';
@@ -75,13 +77,14 @@ const call = async (p, method = 'GET', body) => {
       },
       equipment: [
         // The site config has one binding per role: the pump status is "any primary chilled water pump running"
-        // (part load ratio > 0), computed by this stand-in.
+        // (pump electricity rate > 0), computed by this stand-in.
         { id: 'chw', type: 'plant', points: { supply_chilled_water_temperature_setpoint: { uuid: sp.role_id, layer: 'cosim' }, chilled_water_pump_operating_status: { uuid: PUMP_ANY, layer: 'cosim' } } },
         ...ahuIds.map((a) => ({
           id: a.replace(/[^a-z0-9_]/g, '_'), type: 'ahu',
           points: {
             discharge_air_temperature: { uuid: pts.find((p) => p.equipment_id === a && p.openfdd_role === 'discharge_air_temperature').role_id, layer: 'cosim' },
             discharge_air_temperature_setpoint: { uuid: pts.find((p) => p.equipment_id === a && p.openfdd_role === 'discharge_air_temperature_setpoint').role_id, layer: 'cosim' },
+            ...(valveOf(a) && arg('valve', 'on') !== 'off' ? { cooling_valve_position: { uuid: valveOf(a).role_id, layer: 'cosim' } } : {}),
           },
         })),
       ],
@@ -139,8 +142,8 @@ const call = async (p, method = 'GET', body) => {
         return d === null || s2 === null ? null : d - s2;
       });
       rows.push({
-        t: new Date(nowMs).toISOString().slice(0, 16), pump_on: value(PUMP_ANY), chws: chws ? raw(chws.role_id) : null, chws_sp: raw(sp.role_id),
-        chiller_kw: sum(chillerKw) / 1000, pump_kw: sum(pumpKw) / 1000, plant_kw: plantKw ? raw(plantKw.role_id) : null, dat_minus_sp: dats,
+        t: new Date(nowMs).toISOString().slice(0, 16), pump_on: value(PUMP_ANY), chws: chws ? raw(chws.role_id) : null, chws_sp: sent.has(sp.role_id) && sent.get(sp.role_id) !== null ? sent.get(sp.role_id) : null,
+        chiller_kw: sum(chillerKw) / 1000, pump_kw: sum(pumpKw) / 1000, plant_kw: plantKw ? raw(plantKw.role_id) : null, dat_minus_sp: dats, valves: ahuIds.map((a) => (valveOf(a) ? raw(valveOf(a).role_id) : null)),
         ...(st ? { action: st.action, reason: st.reason, requests: st.requests, reset: st.setpoints.reset, hook_chws_sp: st.setpoints.chwsSpC } : {}),
       });
     }
@@ -150,9 +153,13 @@ const call = async (p, method = 'GET', body) => {
     const summary = {
       model: MODEL, mode: MODE, begin: BEGIN, days: DAYS, plant: plantId, air_handlers: ahuIds, chillers, pumps: pumps.map((p) => p.equipment_id), minutes: rows.length,
       pump_on_minutes: on.length,
-      chws_sp_c: on.length ? { min: +Math.min(...on.map((r) => r.chws_sp)).toFixed(2), mean: +(on.reduce((a, r) => a + r.chws_sp, 0) / on.length).toFixed(2), max: +Math.max(...on.map((r) => r.chws_sp)).toFixed(2) } : null,
+      // The setpoint actuator has no readback: chws_sp is the value this script wrote (null = the plant's own schedule).
+      chws_sp_written_c: on.some((r) => r.chws_sp !== null) ? { min: +Math.min(...on.filter((r) => r.chws_sp !== null).map((r) => r.chws_sp)).toFixed(2), max: +Math.max(...on.filter((r) => r.chws_sp !== null).map((r) => r.chws_sp)).toFixed(2) } : null,
+      chws_c: on.length ? { min: +Math.min(...on.map((r) => r.chws ?? Infinity)).toFixed(2), max: +Math.max(...on.map((r) => r.chws ?? -Infinity)).toFixed(2) } : null,
       chws_c_mean: on.length ? +(on.reduce((a, r) => a + (r.chws || 0), 0) / on.length).toFixed(2) : null,
-      chiller_kwh: kwh('chiller_kw'), chw_pump_kwh: kwh('pump_kw'),
+      chiller_kwh: kwh('chiller_kw'), chw_pump_kwh: kwh('pump_kw'), plant_kwh: kwh('plant_kw'),
+      valve_pct_max: Math.max(0, ...on.flatMap((r) => r.valves.filter((v) => v !== null))), minutes_any_valve_over_95: on.filter((r) => r.valves.some((v) => v > 95)).length,
+      valve_bound: ahuIds.map((a) => Boolean(valveOf(a))),
       minutes_any_dat_over_sp_by_2k: maxDev.filter((d) => d >= 2).length, minutes_any_dat_over_sp_by_1k: maxDev.filter((d) => d >= 1).length,
       ...(MODE === 'reset' ? { write_minutes: rows.filter((r) => r.action === 'write').length, max_requests: Math.max(0, ...rows.map((r) => r.requests || 0)), actions: [...new Set(rows.map((r) => `${r.action}:${r.reason}`))] } : {}),
     };

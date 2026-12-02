@@ -1,0 +1,26 @@
+{
+  "schema": "nf-boptest-office-map/1",
+  "model_file": "models/boptest_multizone_office_simple_air.json",
+  "note": "Maps BOPTEST multizone_office_simple_air equipment onto the office nfft-sim catalog (one RTU + first five floor-1 boxes). Unmapped office points keep their previous present values.",
+  "equipment": {
+    "ahu_1": "rtu-1",
+    "vav_cor": "vav-1-01",
+    "vav_eas": "vav-1-02",
+    "vav_nor": "vav-1-03",
+    "vav_sou": "vav-1-04",
+    "vav_wes": "vav-1-05"
+  },
+  "role_suffix": {
+    "outdoor_air_intake_temperature": "oat",
+    "supply_fan_operating_status": "sf-status",
+    "discharge_air_temperature": "dat",
+    "discharge_air_static_pressure": "dsp",
+    "discharge_air_static_pressure_setpoint": "dsp-sp",
+    "discharge_air_temperature_setpoint": "dat-sp",
+    "zone_air_temperature": "zat",
+    "zone_cooling_air_temperature_setpoint": "zat-sp",
+    "discharge_air_volume_flow_rate": "flow",
+    "damper_position": "dmp"
+  },
+  "writable_suffixes": ["dsp-sp", "dat-sp"]
+}

@@ -5,9 +5,10 @@ Writable points (commands, setpoints the functional test overrides) are commanda
 so NF's command service writes them exactly as it would on a real controller. Every step (NFFT_SIM_STEP_S, 60 s) the
 present values and the list of points with an active priority slot go to sim-device/step.js, and the sensor objects
 are updated from its answer. The plant behind step.js is NFFT_SIM_ENGINE: `js` (default, the JS teaching plant the
-sim hook uses, not EnergyPlus) or `cosim` (a co-sim service at NFFT_COSIM_URL, e.g. sim-device/eplus/cosim_server.py
-running live EnergyPlus one timestep per step). Only this device's own objects are ever changed; it never writes
-another BACnet device. It answers Who-Is but never sends one.
+sim hook uses, not EnergyPlus), `cosim` (a co-sim service at NFFT_COSIM_URL, e.g. sim-device/eplus/cosim_server.py
+running live EnergyPlus one timestep per step), or `boptest` (BOPTEST REST at NFFT_BOPTEST_URL; engine code 4).
+Only this device's own objects are ever changed; it never writes another BACnet device. It answers Who-Is but never
+sends one.
 
 NFFT_SIM_SPEED (1x default, 10x or 20x; also --speed) runs a step every NFFT_SIM_STEP_S / speed seconds of wall clock,
 each still one plant step (one simulated minute with the co-sim), see sim_speed.py. NF hooks keep running on the wall
@@ -30,13 +31,17 @@ from bacpypes3.local.binary import BinaryValueObject, BinaryValueObjectCmd
 from bacpypes3.basetypes import EngineeringUnits
 
 from sim_speed import Pacer, parse_speed
+from sensor_quality import fault_sensors, update_sensors
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STEP_S = float(os.environ.get("NFFT_SIM_STEP_S", "60"))
 ENGINE = os.environ.get("NFFT_SIM_ENGINE", "js")
 # The first co-sim step starts EnergyPlus and steps it through warmup to the operational start (about 16 000 one-minute
 # steps on alfalfa-energyplus-worker, roughly 10 to 15 minutes), so it gets a long timeout.
-STEP_TIMEOUT_S = float(os.environ.get("NFFT_SIM_STEP_TIMEOUT_S", "1800" if ENGINE == "cosim" else "30"))
+STEP_TIMEOUT_S = float(os.environ.get(
+    "NFFT_SIM_STEP_TIMEOUT_S",
+    "1800" if ENGINE in ("cosim", "boptest") else "30",
+))
 
 UNITS = {
     "°C": EngineeringUnits.degreesCelsius,
@@ -119,6 +124,8 @@ async def main():
         obj = make(p)
         app.add_object(obj)
         objs[p["sourceId"]] = (p, obj)
+    if ENGINE in ('cosim', 'boptest'):
+        fault_sensors(objs)
     pacer = Pacer(STEP_S, speed, time.monotonic())
     print(f"nfft-sim-device: {len(objs)} objects, step {STEP_S:.0f} s, speed {speed}x (a step every {pacer.period:g} s), engine {ENGINE}", flush=True)
     while True:
@@ -128,18 +135,12 @@ async def main():
             cmd = [sid for sid, (p, o) in objs.items() if p["writable"] and commanded(o)]
             # In a worker thread: the first co-sim step runs for minutes and BACnet must keep answering NF meanwhile.
             nxt = await asyncio.to_thread(node, ["step"], {"values": values, "commanded": cmd})
-            changed = 0
-            for sid, (p, o) in objs.items():
-                if p["writable"] or sid not in nxt or nxt[sid] is None:
-                    continue
-                v = nxt[sid]
-                if abs(float(v) - values[sid]) >= 0.01:
-                    write_sensor(o, v)
-                    changed += 1
+            changed = update_sensors(objs, nxt, values, write_sensor)
             pacer.done(time.monotonic())
             rate = pacer.achieved(time.monotonic(), STEP_S)
             print(f"step: {changed} sensors updated, {len(cmd)} commanded, {rate:.1f}x achieved, {pacer.overruns} overruns" if rate else f"step: {changed} sensors updated, {len(cmd)} commanded", flush=True)
         except Exception as err:  # keep serving BACnet even if one step fails
+            fault_sensors(objs)
             pacer.done(time.monotonic())
             print(f"step failed: {err}", flush=True)
 

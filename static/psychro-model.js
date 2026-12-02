@@ -34,6 +34,7 @@
     derived: { rank: 1, label: 'Derived from other values' },
     eplus_live: { rank: 2, label: 'EnergyPlus live' },
     eplus_fill: { rank: 3, label: 'EnergyPlus gap fill' },
+    boptest: { rank: 3, label: 'BOPTEST model state' },
     sim: { rank: 4, label: 'Simulator (teaching plant or co-sim double)' },
     design: { rank: 5, label: 'Design or catalog value' },
     illustrative: { rank: 6, label: 'Illustrative example, not live' },
@@ -57,6 +58,16 @@
     if (ctx.engine === 1 && src === 'energyplus') return { q: 'eplus_live', note: 'EnergyPlus output (as tagged by the sim device)' };
     if (ctx.engine === 1 && src === 'derived') return { q: 'sim', note: 'sim device value derived from EnergyPlus outputs' };
     if (ctx.engine === 1) return { q: 'sim', note: `sim device ${src || 'value'}, not an EnergyPlus output` };
+    if (ctx.engine === 4 && (src === 'model_state' || src === 'energyplus' || src === '')) {
+      return { q: 'boptest', note: 'BOPTEST modelled measurement (controls benchmark)' };
+    }
+    if (ctx.engine === 4 && src === 'model_input_echo') {
+      return { q: 'derived', note: 'BOPTEST input echo (command applied by the plant)' };
+    }
+    if (ctx.engine === 4 && src === 'derived') {
+      return { q: 'derived', note: 'derived from BOPTEST outputs (for example fan status from power)' };
+    }
+    if (ctx.engine === 4) return { q: 'boptest', note: `BOPTEST ${src || 'value'}` };
     if (ctx.engine === 3) return { q: 'sim', note: 'fake co-sim (test double)' };
     if (ctx.engine === 2) return { q: 'sim', note: 'external co-sim, not reported as live EnergyPlus' };
     return { q: 'sim', note: 'JS teaching plant' };

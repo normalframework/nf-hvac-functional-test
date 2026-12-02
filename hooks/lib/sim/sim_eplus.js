@@ -25,13 +25,14 @@ const E = office.LAYOUT.eplus || null;
 const MODEL_ID = E ? String(E.model_id) : '';
 
 /** Engine codes written to nfft-sim.<ahu>.sim-engine so the page can tell the plant apart. A co-sim service counts as
- * EnergyPlus only when its session says engine "energyplus" and mode "live" (never a replay). */
-const ENGINE = Object.freeze({ js: 0, energyplus: 1, external: 2, fake: 3 });
+ * EnergyPlus only when its session says engine "energyplus" and mode "live" (never a replay). BOPTEST is a separate
+ * controls-benchmark plant (modelled duct static and terminal dampers), never labelled as EnergyPlus. */
+const ENGINE = Object.freeze({ js: 0, energyplus: 1, external: 2, fake: 3, boptest: 4 });
 
 /**
  * Label for an engine code, naming the model and EnergyPlus version from the layout's data model.
  * @param {number} code
- * @param {{ model_id?: string, energyplus_version?: string, timestep_minutes?: number } | null} [model] defaults to the layout's `eplus` block
+ * @param {{ model_id?: string, energyplus_version?: string, timestep_minutes?: number, testcase?: string } | null} [model] defaults to the layout's `eplus` block
  */
 function engineLabel(code, model) {
   const m = model || E || {};
@@ -39,6 +40,10 @@ function engineLabel(code, model) {
   if (code === ENGINE.energyplus) return `EnergyPlus ${m.energyplus_version || ''} live ${step} co-sim, model ${m.model_id || 'unknown'}`.replace(/\s+/g, ' ');
   if (code === ENGINE.external) return `External co-sim service, model ${m.model_id || 'unknown'} (the service did not report a live EnergyPlus engine)`;
   if (code === ENGINE.fake) return 'Fake co-sim (contract test double, not EnergyPlus)';
+  if (code === ENGINE.boptest) {
+    const caseId = /** @type {{ testcase?: string }} */ (m).testcase || m.model_id || 'testcase';
+    return `BOPTEST ${step} · ${caseId} (controls benchmark, not EnergyPlus)`;
+  }
   return 'JS teaching plant (not EnergyPlus)';
 }
 

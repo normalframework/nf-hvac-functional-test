@@ -2,6 +2,18 @@
 
 Read this before changing code or docs in this repository. It is the current context for coding agents.
 
+For the current unified graph-based simulation and future digital-twin implementation, execute
+[docs/ai/UNIFIED_SIM_TWIN_IMPLEMENTATION.md](docs/ai/UNIFIED_SIM_TWIN_IMPLEMENTATION.md) first.
+Its current architecture decision and reproduced acceptance defects supersede conflicting older handoffs.
+Stages 6 and 7 include the user's latest authorization for scoped push/PR/merge delivery, release pinning,
+stale migration PR cleanup and gated standalone alfalfa retirement/archive; retain their acceptance gates.
+Read [docs/ai/UNIFIED_SIM_TWIN_REVIEW.md](docs/ai/UNIFIED_SIM_TWIN_REVIEW.md) for the review evidence.
+For the current CDL-to-JavaScript, physics simulation and future digital-twin work, also read
+[docs/ai/AI_CONTEXT.md](docs/ai/AI_CONTEXT.md) and execute
+[docs/ai/NEXT_AGENT_TASK.md](docs/ai/NEXT_AGENT_TASK.md). These contain the latest tested compiler status,
+unresolved conformance defects and staged acceptance criteria. Older simulator notes are historical where
+explicitly superseded there. A working compiler or benchmark is not a qualified site twin.
+
 ## What this is
 
 A Normal Framework (NF) app that runs AHU functional tests, an optional VAV max-cooling-airflow step and a
@@ -101,6 +113,7 @@ The plant behind the simulator points is chosen by `NFFT_SIM_ENGINE` on the BACn
 |---|---|---|
 | `js` (default) | JS teaching plant in `hooks/lib/sim/` (closed-form fan, duct, coils, zones) | "JS teaching plant (not EnergyPlus)" |
 | `cosim` | Co-sim service at `NFFT_COSIM_URL`; `sim-device/eplus/cosim_server.py` runs EnergyPlus live | "EnergyPlus <version> live 1-min co-sim, model acme_office_cz6a" (the version is the bundle's `energyplus_version`, which is the IDF version, not necessarily the engine that ran) |
+| `boptest` | BOPTEST 0.9 REST plant via `sim-device/boptest/` (controls benchmark) | "BOPTEST 1-min · <testcase> (controls benchmark, not EnergyPlus)" |
 
 The plant writes its engine to the point `nfft-sim.rtu-1.sim-engine`:
 
@@ -110,6 +123,7 @@ The plant writes its engine to the point `nfft-sim.rtu-1.sim-engine`:
 | 1 | Live EnergyPlus (the session reported `engine: "energyplus"` and `mode: "live"`) |
 | 2 | External co-sim service that did not report live EnergyPlus |
 | 3 | Fake co-sim (`sim-device/fake-cosim.js`, the contract test double CI uses) |
+| 4 | BOPTEST controls-benchmark plant (modelled duct static / dampers; never label as EnergyPlus) |
 
 The page must name the engine that is actually running. A replay of a finished run or a batch simulation is not a
 live co-sim and must not be labelled as one.

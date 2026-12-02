@@ -1,0 +1,39 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const { observationToSim, ENGINE_BOPTEST } = require('../hooks/lib/sim/boptest_bridge.js');
+const { engineInfo } = require('../static/overview-model.js');
+const Psychro = require('../static/psychro-model.js');
+
+test('boptest bridge tags engine 4 and preserves model_state quality keys', () => {
+  const model = JSON.parse(fs.readFileSync(path.join(ROOT, 'sim-device/boptest/models/boptest_multizone_office_simple_air.json'), 'utf8'));
+  const values = new Map([
+    ['bop:ahu_1.discharge_air_temperature', { value: 14.2, source: 'model_state' }],
+    ['bop:ahu_1.discharge_air_static_pressure_setpoint', { value: 120, source: 'model_input_echo' }],
+  ]);
+  const obs = observationToSim(model, values, 123456);
+  assert.equal(obs.engine, ENGINE_BOPTEST);
+  assert.equal(obs.engine, 4);
+  assert.match(obs.label, /BOPTEST/);
+  assert.equal(obs.values['ahu_1.sim-engine'], 4);
+  assert.equal(obs.quality['ahu_1.discharge_air_temperature'].source, 'model_state');
+  assert.equal(obs.quality['ahu_1.discharge_air_temperature'].source_time_ms, 123456);
+  assert.match(obs.label, /1-min/);
+  assert.equal(obs.quality['ahu_1.supply_fan_operating_status'].status, 'missing');
+});
+
+test('overview and psychro label BOPTEST distinctly from EnergyPlus and teaching plant', () => {
+  const info = engineInfo({ value: 4, model: 'multizone_office_complex_air', version: '', timestep: 1 });
+  assert.equal(info.kind, 'boptest');
+  assert.match(info.label, /not EnergyPlus/);
+  const q = Psychro.qualityOf({ value: 20, point: 'oat', simSource: 'model_state' }, { sim: true, engine: 4 });
+  assert.equal(q.q, 'boptest');
+  const echo = Psychro.qualityOf({ value: 120, point: 'dsp', simSource: 'model_input_echo' }, { sim: true, engine: 4 });
+  assert.equal(echo.q, 'derived');
+});

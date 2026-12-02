@@ -31,6 +31,9 @@ const Engines = require('./engines');
 
 const STATE_FILE = 'airside-state.json';
 const STATUS_FILE = 'airside-status.json';
+// Seven days at one-minute sampling. Until the generated blocks expose qualified checkpoints,
+// release at this budget rather than silently replaying a different initial condition.
+const MAX_REPLAY_SAMPLES = 10080;
 const OUTPUT_ROLES = Object.freeze({ dspSp: 'discharge_air_static_pressure_setpoint', satSp: 'discharge_air_temperature_setpoint' });
 const ROLE_LIMITS = Object.freeze({
   discharge_air_static_pressure_setpoint: { min: 0, max: 1500 },
@@ -182,6 +185,12 @@ async function runAirside(o) {
     row.inputs = { fan: at(fan) ? at(fan).value : null, oat: at(oat) ? at(oat).value : null };
     if (!dog.fresh) { await release(`watchdog:${dog.stale.join(',')}`); finish(); continue; }
     const fanOn = at(fan).value === true || Number(at(fan).value) >= 0.5;
+    if (prev.replayCapacityReached) {
+      if (fanOn) { await release('history_capacity'); finish(); continue; }
+      prev.history = [];
+      prev.zones = {};
+      prev.replayCapacityReached = false;
+    }
 
     // Zone requests: replay each box's recent samples through the reference request generator.
     const zoneHist = prev.zones || {};
@@ -213,6 +222,11 @@ async function runAirside(o) {
     // Engine replay over the stored history (one sample per run since the fan started).
     const nowS = Math.round(o.nowMs / 1000);
     const history = Engines.trimHistory([...(prev.history || []).filter((/** @type {any} */ h) => h.t < nowS), { t: nowS, fan: fanOn, oat: Number(at(oat).value), reqP, reqC }]);
+    if (history.length > MAX_REPLAY_SAMPLES) {
+      prev.replayCapacityReached = true;
+      prev.history = history.slice(0, MAX_REPLAY_SAMPLES);
+      await release('history_capacity'); finish(); continue;
+    }
     if (prev.engine && prev.engine !== o.engine) history.splice(0, history.length - 1);
     prev.engine = o.engine;
     prev.history = history;
@@ -344,4 +358,4 @@ async function releaseAll(client) {
   return { cancelled: ours.map((/** @type {any} */ c) => c.name) };
 }
 
-module.exports = { runAirside, releaseAll, policyOf, priorityGate, functionalTestActive, readAll, holdCommand, releaseCommand, STATE_FILE, STATUS_FILE, OUTPUT_ROLES };
+module.exports = { runAirside, releaseAll, policyOf, priorityGate, functionalTestActive, readAll, holdCommand, releaseCommand, STATE_FILE, STATUS_FILE, OUTPUT_ROLES, MAX_REPLAY_SAMPLES };

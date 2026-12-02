@@ -21,6 +21,7 @@
     measured: { symbol: 'circle', hollow: false, color: '#16a34a' },
     derived: { symbol: 'diamond', hollow: false, color: '#2563eb' },
     eplus_live: { symbol: 'rect', hollow: false, color: '#7c3aed' },
+    boptest: { symbol: 'rect', hollow: false, color: '#0f766e' },
     eplus_fill: { symbol: 'rect', hollow: true, color: '#7c3aed' },
     sim: { symbol: 'triangle', hollow: false, color: '#d97706' },
     design: { symbol: 'emptyCircle', hollow: true, color: '#64748b' },

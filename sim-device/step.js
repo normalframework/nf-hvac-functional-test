@@ -8,6 +8,8 @@
 //   cosim         a co-sim service at NFFT_COSIM_URL (sim-device/eplus/cosim_server.py runs live EnergyPlus): the
 //                 commands go out as actuators, the service steps one timestep, its outputs come back. The session
 //                 id is kept in NFFT_COSIM_STATE between steps. The engine point says what the service reported.
+//   boptest       BOPTEST REST plant at NFFT_BOPTEST_URL (sim-device/boptest/). Session id in NFFT_BOPTEST_STATE.
+//                 Engine code 4. Office map NFFT_BOPTEST_MAP (default office_map_simple_air.json).
 const sim = require('../hooks/lib/sim/sim.js');
 
 const opts = JSON.parse(process.env.NFFT_SIM_OPTIONS || '{}');
@@ -26,7 +28,19 @@ async function stepOnce(/** @type {any} */ input) {
     await client.start();
     return stepCosim(client, cat, values, (input && input.commanded) || []);
   }
-  if (engine !== 'js') throw new Error(`unknown NFFT_SIM_ENGINE ${engine} (js or cosim)`);
+  if (engine === 'boptest') {
+    const { stepBoptest } = require('./boptest/step_boptest.js');
+    const url = process.env.NFFT_BOPTEST_URL;
+    if (!url) throw new Error('NFFT_SIM_ENGINE=boptest needs NFFT_BOPTEST_URL');
+    return stepBoptest({
+      cat,
+      values,
+      commanded: (input && input.commanded) || [],
+      baseUrl: url,
+      stateFile: process.env.NFFT_BOPTEST_STATE || '/tmp/nfft-boptest-session.json',
+    });
+  }
+  if (engine !== 'js') throw new Error(`unknown NFFT_SIM_ENGINE ${engine} (js, cosim, or boptest)`);
   const next = sim.stepPhysics(values, cat);
   for (const p of cat.points) if (/(^|,)nfftSimEngine(,|$)/.test(p.markers)) next[p.sourceId] = 0;
   return next;

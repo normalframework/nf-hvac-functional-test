@@ -12,21 +12,20 @@ from the LBNL Modelica Buildings Library CDL. Never edited by hand.
 The rest are the CDL elementary blocks they require (hand-written in obc's `standard/` folder), `TimeManager.js` (the
 shared clock the blocks read; the caller advances it), `Initial.js` and `Trigger.js`.
 
-Built from [bbartling/obc](https://github.com/bbartling/obc) commit `f40116556dbd9f36c948537a843c39b0cf0bcf3c`
-(branch `fix/feedback-loops-held-output`): obc `c8230e8` plus the feedback-loop fix proposed to normalframework/obc.
-Without that fix trim and respond loses its setpoint feedback; see
-[docs/CDL_COVERAGE.md](../../docs/CDL_COVERAGE.md). To regenerate:
+Built from [bbartling/obc](https://github.com/bbartling/obc) commit `2b5f660e2be845cf59ba1e88e3873001b991a9ac`
+(`feat/oce-parity`) plus a UnitDelay sample-latch fix in `standard/.../CDL/Discrete/UnitDelay.js`: `u_internal`
+updates only inside `sampleTrigger`, matching Buildings `when sampleTrigger then u_internal=u; y=pre(u_internal);`.
+That closes the OpenModelica/OCE TrimAndRespond 83-point off/on reseed counterexample (formerly 62/83). See
+`tests/fixtures/cdl/trim_and_respond_omc_compare.csv` and `tests/cdl-conformance-harness.test.mjs`.
+
+`MANIFEST.json` records the source commit and a sha256 of each file; `tests/obc-generated.test.mjs` fails if a file
+differs from it or a required file is missing. To regenerate:
 
 ```bash
-# in the obc checkout
+# in the obc checkout (after UnitDelay fix in standard/)
 npx tsx src/index translate -i ./cxf -o out
+npx tsx src/index translate -i ./cxf-mj3 -o out
+# copy standard UnitDelay into out if translate does not
 # here
 node scripts/vendor-obc.js <obc checkout> <repository URL> <commit>
 ```
-
-`MANIFEST.json` records the source commit and a sha256 of each file; `tests/obc-generated.test.mjs` fails if a file
-differs from it or a required file is missing, and compares the generated blocks with the reference trim and respond
-in `hooks/lib/apps/airside-g36/reference/trim_respond.js`.
-
-`SupplyFan`'s static pressure setpoint and fan speed (PID) match the LBNL reference with `have_perZonRehBox` false and
-true (its conditional components are translated from the modelica-json 3.x CXF). No hook runs this code yet.

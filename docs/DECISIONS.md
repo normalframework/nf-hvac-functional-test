@@ -178,3 +178,56 @@ The D30 loop could score values the plant never reported (a stale previous outpu
   coverage. `COMPLETE` is not a physics pass. A refused or unacknowledged release leaves the run `NEEDS_ATTENTION`.
 - The D30 live evidence predates these rules and is not counted until rerun.
 
+## D32. BOPTEST as the closed-loop backend for airside hook tests (2026-12-01, pilot)
+
+The airside hook (engine `cdl`) was run unmodified in a one-minute closed loop against two backends: the EnergyPlus
+co-simulation (`cosim-http/1.0`) and BOPTEST v0.9.0 (`multizone_office_complex_air`, `multizone_office_simple_air`).
+The initial pilot reported matching duct static pressure setpoints against selected independent CDL reference
+segments. The checker selects the last continuous fan-on segment; these matches do not establish full off/on-event
+conformance or SAT correctness. A separate 62/83 event-semantics counterexample remains unresolved. Most reported
+loop steps were under 0.4 s. Evidence, scope and follow-up: `docs/SIM_BACKENDS.md` and `docs/ai/AI_CONTEXT.md`.
+
+- BOPTEST is the preferred backend for airside hook tests: modelled duct static pressure, damper positions and box
+  airflow, and a per-step echo of each override. EnergyPlus stays for the site's own energy model.
+- `sim-device/boptest/boptest_backend.js` talks to a local BOPTEST REST service only; a model configuration
+  (`schema/sim-backend-model.schema.json`) maps NF roles to the test case. Every request has a timeout; a failed or
+  mistimed advance faults the session and is never retried.
+- Output limits use an explicit benchmark range intersection. The API can return clamp warnings in successful
+  response messages; clients must preserve them. Unsupported required site ranges must fail site qualification.
+- The old 1440-sample replay truncation is removed; a seven-day release/latch budget is an interim limitation.
+  Real 1x NF/bridge/dashboard acceptance, an independent SAT reference and qualified long-lived checkpoints remain open.
+
+## D33. Controller conformance and physics/dashboard acceptance are separate gates (2026-12-01)
+
+The objective is Modelica CDL -> OBC-generated JS -> actual NF hook -> physics backend -> simulator dashboard,
+with future reviewed site-twin use. The hand-ported `js` controller and JS teaching plant are separate components;
+neither substitutes for independently validating generated CDL JavaScript or physical behavior.
+
+- A pinned build-only JModelica container now compiles new first-order and upstream BOPTEST SimpleRC FMUs.
+  Both ran in the current worker runtime at one-minute intervals; the RC heat-response difference and release
+  were checked independently. This closes basic compiler availability, not Buildings/Spawn/site-model compatibility.
+- Validate controller implementations on identical time/input traces, including all event cycles, separately
+  from fresh matched closed-loop plant runs. Do not repair mismatches by sample shifts or discarded cycles.
+- Proceed with generic benchmark actual NF/dashboard acceptance after dedicated simulation isolation is verified;
+  do not wait for the full custom site model. Report custom-site acceptance separately and retain the native worker.
+- Keep equipment/roles, capabilities, source quality and configuration shared across adapters and dashboards.
+  Future estimates remain separate from measured telemetry, with calibration provenance and uncertainty.
+- Canonical continuation context and executable handoff: `docs/ai/AI_CONTEXT.md` and `docs/ai/NEXT_AGENT_TASK.md`.
+  No field writes, production deployment, worker retirement or generated-code hand edits are authorized.
+
+## D34. UnitDelay sample-latch fix closes TrimAndRespond 62/83 (2026-12-01)
+
+OBC `standard/.../CDL/Discrete/UnitDelay.js` now latches `u_internal` only inside `sampleTrigger`, matching
+Buildings `when sampleTrigger then u_internal = u; y = pre(u_internal)`. Inter-sample changes to `u` (TrueDelay
+enabling trim between 120 s samples) no longer rewrite the delay memory. Generated TrimAndRespond matches the
+pinned OpenModelica/OCE 83-point reseed fixture exactly (`tests/fixtures/cdl/trim_and_respond_omc_compare.csv`).
+Vendored via `scripts/vendor-obc.js` from obc `2b5f660` plus that UnitDelay fix. Dymola v11 standalone UnitDelay /
+Generic TrimAndRespond reference files in the OBC checkout still need regeneration; do not treat those stale refs
+as a reason to revert the OMC-aligned latch. Phase 1 scorecard: `docs/ai/PHASE1_COMPARISON_REPORT.md`.
+
+## D35. BOPTEST engine code 4 and NF 1x isolation gate (2026-12-01)
+
+Simulator engine code **4** means BOPTEST (never EnergyPlus). Dashboard `engineInfo` and psychro `QUALITY.boptest`
+label model_state vs input_echo vs derived. Matched accelerated closed-loop BOPTEST runs are accepted as the
+controls benchmark path. Actual NF station writes remain **BLOCKED** until `scripts/nf-isolation-probe.mjs` (or
+successor) proves a disposable sim-only inventory with no routes to real equipment. Localhost SPA HTML is not proof.

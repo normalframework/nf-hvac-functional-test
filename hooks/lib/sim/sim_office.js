@@ -158,7 +158,7 @@ function vavPoints(zone, i) {
  */
 function enginePoints(id, label) {
   return [
-    pt(id, 'sim-engine', `${label} simulator engine (0 JS teaching plant, 1 EnergyPlus, 2 external co-sim, 3 fake co-sim)`, 'nfftSimEngine', '', 0, true),
+    pt(id, 'sim-engine', `${label} simulator engine (0 JS teaching plant, 1 EnergyPlus, 2 external co-sim, 3 fake co-sim, 4 BOPTEST)`, 'nfftSimEngine', '', 0, true),
     pt(id, 'sim-clock', `${label} simulator clock (simulated minute of the year)`, 'nfftSimClock', 'min', 0, true),
   ];
 }

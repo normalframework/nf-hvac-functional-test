@@ -281,13 +281,14 @@
   /**
    * Which plant produced the simulator's values, from the sim-engine point (value) and its model attributes (the
    * layout data model): live EnergyPlus only when the co-sim reported a live EnergyPlus session.
-   * @param {{ value: number|null, model: string, version: string, timestep: number }} e
+   * @param {{ value: number|null, model: string, version: string, timestep: number, testcase?: string }} e
    */
   function engineInfo(e) {
     const step = `${e.timestep || 1}-min`;
     if (e.value === 1) return { kind: 'energyplus', label: `EnergyPlus ${e.version} live ${step} co-sim · model ${e.model || 'unknown'}`.replace(/\s+/g, ' ') };
     if (e.value === 2) return { kind: 'external', label: `External co-sim · model ${e.model || 'unknown'} (not reported as live EnergyPlus)` };
     if (e.value === 3) return { kind: 'fake', label: 'Fake co-sim (test double, not EnergyPlus)' };
+    if (e.value === 4) return { kind: 'boptest', label: `BOPTEST ${step} · ${e.model || e.testcase || 'testcase'} (controls benchmark, not EnergyPlus)` };
     if (e.value === 0) return { kind: 'js', label: 'JS teaching plant (not EnergyPlus)' };
     return { kind: 'unknown', label: 'Simulator engine not reported yet' };
   }

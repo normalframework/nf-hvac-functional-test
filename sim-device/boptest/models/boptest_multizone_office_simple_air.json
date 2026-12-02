@@ -1,0 +1,207 @@
+{
+ "schema": "nf-sim-backend-model/1",
+ "model_id": "boptest_multizone_office_simple_air",
+ "backend": "boptest",
+ "testcase": "multizone_office_simple_air",
+ "backend_version": "0.9.0",
+ "description": "BOPTEST multizone_office_simple_air: 1 air handler, 5 VAV zones. No damper position or airflow setpoint measurements.",
+ "step_seconds": 60,
+ "start_time_s": 16848000,
+ "warmup_period_s": 86400,
+ "numerics": {
+  "note": "start at model second 16848000 (July 15 00:00), one day warmup on the model own control"
+ },
+ "equipment": [
+  {
+   "id": "ahu_1",
+   "type": "ahu",
+   "serves": [
+    "vav_cor",
+    "vav_eas",
+    "vav_nor",
+    "vav_sou",
+    "vav_wes"
+   ],
+   "points": {
+    "outdoor_air_intake_temperature": {
+     "read": "weaSta_reaWeaTDryBul_y",
+     "convert": "K>degC",
+     "note": "model weather, not an intake sensor",
+     "model_unit": "K"
+    },
+    "supply_fan_operating_status": {
+     "derive": {
+      "kind": "threshold",
+      "from": "hvac_reaAhu_PFanSup_y",
+      "above": 10.0,
+      "note": "on when modeled supply fan power exceeds 10 W; derived"
+     },
+     "model_unit": "W"
+    },
+    "discharge_air_temperature": {
+     "read": "hvac_reaAhu_TSup_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "discharge_air_static_pressure": {
+     "read": "hvac_reaAhu_dp_sup_y",
+     "model_unit": "Pa"
+    },
+    "discharge_air_static_pressure_setpoint": {
+     "read": "hvac_oveAhu_dpSet_u",
+     "write": "hvac_oveAhu_dpSet_u",
+     "range": [
+      25,
+      400
+     ],
+     "model_unit": "Pa"
+    },
+    "discharge_air_temperature_setpoint": {
+     "read": "hvac_oveAhu_TSupSet_u",
+     "write": "hvac_oveAhu_TSupSet_u",
+     "convert": "K>degC",
+     "range": [
+      12,
+      18
+     ],
+     "model_unit": "K"
+    }
+   }
+  },
+  {
+   "id": "vav_cor",
+   "type": "vav",
+   "points": {
+    "zone_air_temperature": {
+     "read": "hvac_reaZonCor_TZon_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "zone_cooling_air_temperature_setpoint": {
+     "read": "hvac_oveZonSupCor_TZonCooSet_u",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "discharge_air_volume_flow_rate": {
+     "read": "hvac_reaZonCor_V_flow_y",
+     "convert": "m3/s>L/s",
+     "model_unit": "m3/s"
+    },
+    "damper_position": {
+     "read": "hvac_oveZonActCor_yDam_u",
+     "convert": "1>%",
+     "note": "input echo: this test case has no damper measurement, so this is the commanded position, not a modeled state",
+     "model_unit": "1"
+    }
+   }
+  },
+  {
+   "id": "vav_eas",
+   "type": "vav",
+   "points": {
+    "zone_air_temperature": {
+     "read": "hvac_reaZonEas_TZon_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "zone_cooling_air_temperature_setpoint": {
+     "read": "hvac_oveZonSupEas_TZonCooSet_u",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "discharge_air_volume_flow_rate": {
+     "read": "hvac_reaZonEas_V_flow_y",
+     "convert": "m3/s>L/s",
+     "model_unit": "m3/s"
+    },
+    "damper_position": {
+     "read": "hvac_oveZonActEas_yDam_u",
+     "convert": "1>%",
+     "note": "input echo: this test case has no damper measurement, so this is the commanded position, not a modeled state",
+     "model_unit": "1"
+    }
+   }
+  },
+  {
+   "id": "vav_nor",
+   "type": "vav",
+   "points": {
+    "zone_air_temperature": {
+     "read": "hvac_reaZonNor_TZon_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "zone_cooling_air_temperature_setpoint": {
+     "read": "hvac_oveZonSupNor_TZonCooSet_u",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "discharge_air_volume_flow_rate": {
+     "read": "hvac_reaZonNor_V_flow_y",
+     "convert": "m3/s>L/s",
+     "model_unit": "m3/s"
+    },
+    "damper_position": {
+     "read": "hvac_oveZonActNor_yDam_u",
+     "convert": "1>%",
+     "note": "input echo: this test case has no damper measurement, so this is the commanded position, not a modeled state",
+     "model_unit": "1"
+    }
+   }
+  },
+  {
+   "id": "vav_sou",
+   "type": "vav",
+   "points": {
+    "zone_air_temperature": {
+     "read": "hvac_reaZonSou_TZon_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "zone_cooling_air_temperature_setpoint": {
+     "read": "hvac_oveZonSupSou_TZonCooSet_u",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "discharge_air_volume_flow_rate": {
+     "read": "hvac_reaZonSou_V_flow_y",
+     "convert": "m3/s>L/s",
+     "model_unit": "m3/s"
+    },
+    "damper_position": {
+     "read": "hvac_oveZonActSou_yDam_u",
+     "convert": "1>%",
+     "note": "input echo: this test case has no damper measurement, so this is the commanded position, not a modeled state",
+     "model_unit": "1"
+    }
+   }
+  },
+  {
+   "id": "vav_wes",
+   "type": "vav",
+   "points": {
+    "zone_air_temperature": {
+     "read": "hvac_reaZonWes_TZon_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "zone_cooling_air_temperature_setpoint": {
+     "read": "hvac_oveZonSupWes_TZonCooSet_u",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "discharge_air_volume_flow_rate": {
+     "read": "hvac_reaZonWes_V_flow_y",
+     "convert": "m3/s>L/s",
+     "model_unit": "m3/s"
+    },
+    "damper_position": {
+     "read": "hvac_oveZonActWes_yDam_u",
+     "convert": "1>%",
+     "note": "input echo: this test case has no damper measurement, so this is the commanded position, not a modeled state",
+     "model_unit": "1"
+    }
+   }
+  }
+ ]
+}

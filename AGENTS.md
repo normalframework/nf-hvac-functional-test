@@ -14,6 +14,35 @@ For the current CDL-to-JavaScript, physics simulation and future digital-twin wo
 unresolved conformance defects and staged acceptance criteria. Older simulator notes are historical where
 explicitly superseded there. A working compiler or benchmark is not a qualified site twin.
 
+## Simulator product and UI direction
+
+User decision, December 2, 2026: this repository is the main simulator application. Extend its existing
+graph-driven dashboards, hooks and semantic bindings. The uploaded equipment-training HTML archive is a
+visual reference only; do not import its site-specific data or JavaScript plant equations as the physics backend.
+
+- Use NF hooks/dashboards -> thin `nf-boptest-sdk` adapter -> upstream BOPTEST service -> the selected model.
+  Keep upstream session selection, initialization, stepping, results and stop. Do not build another session server.
+- For the complete simulator, retain NF's reusable equipment graphs, engineering views and model-driven controls.
+  Topology, point roles, units, limits, capabilities and source quality belong in validated project configuration,
+  not hard-coded building names or frontend assumptions. Preserve existing NF UI conventions rather than replacing
+  the application with the reference archive's many lessons, popups or checkboxes.
+- The minimal independent example is a bare thermostat for one simple room/box: EnergyPlus envelope through Spawn,
+  Modelica thermostat/HVAC, and upstream BOPTEST. Show room temperature, temperature setpoint, modeled heating/cooling
+  status, Start, Step 1 minute and Stop. No warning modal, acknowledgment checkbox, tabs or NF dependency. Use a
+  compact navy/teal card with a readable LCD-style temperature. An ideal HVAC model must not be called a detailed
+  RTU or heat-pump model; equipment curves and component physics require an actual model that supplies them.
+- Browser JavaScript renders returned results and sends bounded commands; it does not invent the plant response.
+  Display model time separately from wall time, verify each requested step advances 60 simulated seconds, permit
+  one advance in flight, and never blindly retry an ambiguous advance. Stop must clean up the owned session.
+- Distinguish requested commands, accepted echoes and physical observations. Missing/stale/fault values stay visibly
+  unavailable, never plausible zeroes. Show actual connection errors inline; keep detailed qualification notes in docs.
+- Validate the actual NF JS hooks, including OBC-generated CDL algorithms, against the chosen physics backend.
+  A successful HTTP exchange, teaching-plant test, or attractive dashboard is not physical-response/conformance proof.
+  Record actual initialization, bounded override, physical response, release and stop evidence at one-minute intervals.
+- Keep configuration/graph identities stable for a future field shadow twin. Office simulation does not qualify
+  calibration or live building control. Preserve existing scope, ownership, safety and isolation gates. Standalone
+  alfalfa retirement remains conditional on the existing replacement acceptance gates.
+
 ## What this is
 
 A Normal Framework (NF) app that runs AHU functional tests, an optional VAV max-cooling-airflow step and a
@@ -113,7 +142,7 @@ The plant behind the simulator points is chosen by `NFFT_SIM_ENGINE` on the BACn
 |---|---|---|
 | `js` (default) | JS teaching plant in `hooks/lib/sim/` (closed-form fan, duct, coils, zones) | "JS teaching plant (not EnergyPlus)" |
 | `cosim` | Co-sim service at `NFFT_COSIM_URL`; `sim-device/eplus/cosim_server.py` runs EnergyPlus live | "EnergyPlus <version> live 1-min co-sim, model acme_office_cz6a" (the version is the bundle's `energyplus_version`, which is the IDF version, not necessarily the engine that ran) |
-| `boptest` | BOPTEST 0.9 REST plant via `sim-device/boptest/` (controls benchmark) | "BOPTEST 1-min · <testcase> (controls benchmark, not EnergyPlus)" |
+| `boptest` | BOPTEST 0.9 REST plant via `sim-device/boptest/` (controls benchmark); the selected case may declare a Modelica HVAC model and a Spawn-coupled EnergyPlus envelope | "BOPTEST <cadence> · <testcase> (declared physics stack; FMU identity unverified)" |
 
 The plant writes its engine to the point `nfft-sim.rtu-1.sim-engine`:
 
@@ -123,7 +152,7 @@ The plant writes its engine to the point `nfft-sim.rtu-1.sim-engine`:
 | 1 | Live EnergyPlus (the session reported `engine: "energyplus"` and `mode: "live"`) |
 | 2 | External co-sim service that did not report live EnergyPlus |
 | 3 | Fake co-sim (`sim-device/fake-cosim.js`, the contract test double CI uses) |
-| 4 | BOPTEST controls-benchmark plant (modelled duct static / dampers; never label as EnergyPlus) |
+| 4 | BOPTEST controls-benchmark runtime; report only the model-declared or independently verified physics stack, and do not infer native EnergyPlus execution from this code |
 
 The page must name the engine that is actually running. A replay of a finished run or a batch simulation is not a
 live co-sim and must not be labelled as one.

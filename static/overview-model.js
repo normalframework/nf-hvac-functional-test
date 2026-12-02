@@ -218,7 +218,7 @@
     let site = '';
     /** @type {number|null} Site elevation in m from the Haystack geoElevation tag, for the psychrometric pressure. */
     let elevationM = null;
-    /** @type {{ value: number|null, model: string, version: string, timestep: number, backendVersion?: string, timestepSeconds?: number, physicsStack?: any } | null} */
+    /** @type {{ value: number|null, model: string, version: string, timestep: number, backendVersion?: string, timestepSeconds?: number, physicsStack?: any, identityStatus?: string } | null} */
     let engine = null;
     for (const r of records || []) {
       const a = r.attrs || {};
@@ -226,7 +226,7 @@
       if (r.pointType === 'SITE') { site = site || a.dis || r.name || ''; if (elevationM === null) elevationM = elevation(a.geoElevation); continue; }
       if (r.pointType === 'EQUIPMENT' || (m.includes('equip') && !a.equipRef)) {
         const id = a.id || r.name;
-        equips.set(id, { id, label: a.dis || r.name || id, markers: m, kind: kindOf(m), airRef: a.airRef || a.isFedBy || '', plantRef: a.chilledWaterPlantRef || a.hotWaterPlantRef || a.condenserWaterPlantRef || a.plantRef || '', floor: a.floor || '', zoneGroup: a.zoneGroup || '', site: a.siteRef || '', sim: String(id).startsWith('nfft-sim-'), design: nameplate(a) });
+        equips.set(id, { id, label: a.dis || r.name || id, markers: m, kind: kindOf(m), airRef: a.airRef || a.isFedBy || '', plantRef: a.chilledWaterPlantRef || a.hotWaterPlantRef || a.condenserWaterPlantRef || a.plantRef || '', floor: a.floor || '', zoneGroup: a.zoneGroup || '', site: a.siteRef || '', sim: isSimulatorId(id, r.name), design: nameplate(a) });
         continue;
       }
       if (!a.equipRef || m.includes('fdd') || m.includes('fault') || a.application_id === 'open-fdd' || a.type === 'fdd-result') continue;
@@ -238,7 +238,7 @@
         engine = {
           value: scalar(r.latestValue), model: a.nfftSimModel || '', version: a.nfftSimEngineVersion || '',
           backendVersion: a.nfftSimBackendVersion || '', timestep: Number(a.nfftSimTimestepMin || 1),
-          timestepSeconds: Number(a.nfftSimTimestepSeconds || 0), physicsStack,
+          timestepSeconds: Number(a.nfftSimTimestepSeconds || 0), physicsStack, identityStatus: a.nfftSimIdentityStatus || '',
         };
       }
       pointsBy.set(a.equipRef, list);
@@ -287,8 +287,51 @@
   }
 
   /**
+   * When a selected BOPTEST project is explicitly identified, retain only simulator records carrying that exact
+   * configured model+map fingerprint. Without an explicit selection, a single candidate can be scoped; multiple
+   * candidates are ambiguous. Records outside that binding remain untouched in NF and omitted from this view.
+   * This is a configuration scope, not a claim that the fingerprint verifies the FMU.
+   * @param {any[]} records NF model rows
+   * @param {string|null} [selectedBindingId] optional binding explicitly supplied by validated app configuration
+   * @returns {{ records: any[], status: 'not_boptest'|'scoped'|'unscoped'|'ambiguous', bindingId: string|null, excluded: number }}
+   */
+  function scopeBoptestRecords(records, selectedBindingId) {
+    const rows = records || [];
+    const engines = rows.filter((r) => markersOf((r.attrs || {}).markers).includes('nfftSimEngine'));
+    const reportsBoptest = engines.some((r) => scalar(r.latestValue) === 4 || (r.attrs || {}).nfftSimIdentityStatus === 'configured_unverified');
+    if (!reportsBoptest) return { records: rows, status: 'not_boptest', bindingId: null, excluded: 0 };
+
+    const candidates = engines.filter((r) => scalar(r.latestValue) === 4 && typeof (r.attrs || {}).nfftSimBindingId === 'string' && (r.attrs || {}).nfftSimBindingId);
+    const ids = [...new Set(candidates.map((r) => r.attrs.nfftSimBindingId))];
+    if (!ids.length) return excludeUnscopedSim(rows);
+    const bindingId = selectedBindingId || (ids.length === 1 ? ids[0] : null);
+    if (!bindingId || !ids.includes(bindingId)) {
+      const safe = rows.filter((r) => !isSimulatorRecord(r));
+      return { records: safe, status: 'ambiguous', bindingId: null, excluded: rows.length - safe.length };
+    }
+
+    const scoped = rows.filter((r) => !isSimulatorRecord(r) || (r.attrs || {}).nfftSimBindingId === bindingId);
+    return { records: scoped, status: 'scoped', bindingId, excluded: rows.length - scoped.length };
+  }
+
+  /** @param {any[]} rows @returns {{ records: any[], status: 'unscoped', bindingId: null, excluded: number }} */
+  function excludeUnscopedSim(rows) {
+    const safe = rows.filter((r) => !isSimulatorRecord(r));
+    return { records: safe, status: 'unscoped', bindingId: null, excluded: rows.length - safe.length };
+  }
+
+  function isSimulatorRecord(row) {
+    const attrs = row.attrs || {};
+    const id = String(attrs.id || row.name || '');
+    return Boolean(attrs.nfftSimBindingId || isSimulatorId(id, row.name) || markersOf(attrs.markers).includes('nfftSimEngine'));
+  }
+
+  // These are the plugin's two explicit identifier forms: model-layer IDs use a dash, device point names a dot.
+  function isSimulatorId(id, name) { return String(id || '').startsWith('nfft-sim-') || String(name || '').startsWith('nfft-sim.'); }
+
+  /**
    * Which plant produced the simulator's values, from the sim-engine point and its model attributes.
-   * @param {{ value: number|null, model: string, version: string, timestep: number, testcase?: string, backendVersion?: string, timestepSeconds?: number, physicsStack?: any }} e
+   * @param {{ value: number|null, model: string, version: string, timestep: number, testcase?: string, backendVersion?: string, timestepSeconds?: number, physicsStack?: any, identityStatus?: string }} e
    */
   function engineInfo(e) {
     const step = `${e.timestep || 1}-min`;
@@ -299,7 +342,8 @@
       const cadence = e.timestepSeconds > 0 ? `${e.timestepSeconds}-s` : step;
       const s = e.physicsStack || {};
       const stack = [s.hvac, s.envelope, s.energyplus_version ? `EnergyPlus ${s.energyplus_version}` : null].filter(Boolean).join('; ');
-      return { kind: 'boptest', label: `BOPTEST ${cadence} controls benchmark · ${e.model || e.testcase || 'testcase'} (declared stack: ${stack || 'unspecified'})` };
+      const identity = e.identityStatus === 'configured_unverified' ? '; configured model binding, FMU identity unverified' : '';
+      return { kind: 'boptest', label: `BOPTEST ${cadence} controls benchmark · ${e.model || e.testcase || 'testcase'} (declared stack: ${stack || 'unspecified'}${identity})` };
     }
     if (e.value === 0) return { kind: 'js', label: 'JS teaching plant (not EnergyPlus)' };
     return { kind: 'unknown', label: 'Simulator engine not reported yet' };
@@ -348,5 +392,5 @@
   /** Readings of a card by key. @param {any} card */
   const byKey = (card) => Object.fromEntries((card.readings || []).map((/** @type {any} */ x) => [x.key, x]));
 
-  return { READINGS, summarize, elevation, engineInfo, readiness, format, toSI, scalar, zoneState, byKey, markersOf, nameplate, terminalGroups, groupLabel, GROUP_AT };
+  return { READINGS, summarize, scopeBoptestRecords, elevation, engineInfo, readiness, format, toSI, scalar, zoneState, byKey, markersOf, nameplate, terminalGroups, groupLabel, GROUP_AT };
 });

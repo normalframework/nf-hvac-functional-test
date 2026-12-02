@@ -31,9 +31,10 @@ test('boptest bridge tags engine 4 and preserves model_state quality keys', () =
 });
 
 test('overview and psychro label the declared BOPTEST stack without guessing from its testcase name', () => {
-  const info = engineInfo({ value: 4, model: 'multizone_office_complex_air', version: '', timestep: 1 });
+  const info = engineInfo({ value: 4, model: 'multizone_office_complex_air', version: '', timestep: 1, identityStatus: 'configured_unverified' });
   assert.equal(info.kind, 'boptest');
   assert.match(info.label, /declared stack: unspecified/);
+  assert.match(info.label, /FMU identity unverified/);
   const complex = JSON.parse(fs.readFileSync(path.join(ROOT, 'sim-device/boptest/models/boptest_multizone_office_complex_air.json'), 'utf8'));
   const complexInfo = engineInfo({ value: 4, model: complex.model_id, timestepSeconds: complex.step_seconds, physicsStack: complex.physics_stack });
   assert.match(complexInfo.label, /Modelica; Spawn-coupled EnergyPlus; EnergyPlus 9\.6/);

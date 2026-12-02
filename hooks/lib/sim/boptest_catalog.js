@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const office = require('./sim_office.js');
 const sim = require('./sim.js');
 const { validateModel } = require('./boptest_model.js');
@@ -100,6 +101,8 @@ function boptestCatalog(options) {
     engine: 'boptest', model_id: model.model_id, testcase: model.testcase,
     backend_version: model.backend_version, step_seconds: model.step_seconds,
     physics_stack: model.physics_stack || { hvac: 'not declared in model binding', envelope: 'not declared in model binding' },
+    // Fingerprint of this configured model + equipment map, not a verified FMU/model identity.
+    binding_id: `sha256:${crypto.createHash('sha256').update(canonicalJson({ model, map })).digest('hex')}`,
     identity_status: 'configured_unverified',
   };
   return catalog;
@@ -176,5 +179,13 @@ function addWritable(markers) {
 }
 
 function removeWritable(markers) { return String(markers || '').split(',').filter((tag) => tag && tag !== 'writable').join(','); }
+
+function canonicalJson(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
 
 module.exports = { boptestCatalog, validateBoptestProject };

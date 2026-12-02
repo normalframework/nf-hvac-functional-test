@@ -954,16 +954,22 @@ async function tagBatchSize(http, expectedRecords) {
 function tagPayload(cat, listing, planned, createdThisTick) {
   /** @type {any[]} */
   const out = [];
+  const simMetadata = cat.simMetadata && cat.simMetadata.engine === 'boptest' ? cat.simMetadata : null;
+  /** @type {Record<string, string>} */
+  const projectAttrs = simMetadata ? {
+    nfftSimBindingId: String(simMetadata.binding_id || ''),
+    nfftSimIdentityStatus: String(simMetadata.identity_status || 'configured_unverified'),
+  } : {};
   out.push({
     uuid: stableUuid(`site:${cat.site.id}`),
     name: cat.site.dis,
     layer: 'model',
     pointType: 'SITE',
-    attrs: { id: cat.site.id, dis: cat.site.dis, markers: cat.site.markers },
+    attrs: { id: cat.site.id, dis: cat.site.dis, markers: cat.site.markers, ...projectAttrs },
   });
   for (const e of cat.equipment) {
     /** @type {Record<string, string>} */
-    const attrs = { id: e.id, dis: e.dis, markers: e.markers, siteRef: e.siteRef };
+    const attrs = { id: e.id, dis: e.dis, markers: e.markers, siteRef: e.siteRef, ...projectAttrs };
     if (e.airRef) attrs.airRef = e.airRef;
     if (e.feeds) attrs.feeds = e.feeds;
     if (e.isFedBy) attrs.isFedBy = e.isFedBy;
@@ -982,12 +988,14 @@ function tagPayload(cat, listing, planned, createdThisTick) {
   const ours = new Set([...(planned.patch || []).map((/** @type {any} */ p) => p.name), ...createdNames]);
   for (const p of cat.points) {
     if (!ours.has(p.name) && planned.create.some((/** @type {any} */ c) => c.name === p.name)) continue;
+    /** @type {Record<string, string>} */
     const attrs = {
       id: p.sourceId.startsWith(ID_PREFIX) ? p.sourceId : ID_PREFIX + p.sourceId,
       dis: p.dis,
       markers: p.markers,
       siteRef: p.siteRef,
       equipRef: p.equipRef,
+      ...projectAttrs,
     };
     if (p.kind) attrs.kind = p.kind;
     if (p.unit) attrs.unit = p.unit;
@@ -1002,6 +1010,7 @@ function tagPayload(cat, listing, planned, createdThisTick) {
         /** @type {any} */ (attrs).nfftSimTimestepSeconds = String(simMetadata.step_seconds || '');
         /** @type {any} */ (attrs).nfftSimPhysicsStack = JSON.stringify(simMetadata.physics_stack || {});
         /** @type {any} */ (attrs).nfftSimIdentityStatus = String(simMetadata.identity_status || 'not_provided');
+        /** @type {any} */ (attrs).nfftSimBindingId = String(simMetadata.binding_id || '');
       } else {
         // The native EnergyPlus metadata belongs only to the office co-sim catalog.
         /** @type {any} */ (attrs).nfftSimModel = String(office.LAYOUT.eplus.model_id);

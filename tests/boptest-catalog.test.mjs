@@ -117,6 +117,9 @@ test('device tagging uses only an explicitly selected BOPTEST project catalog an
   const equipmentTags = tags.filter((row) => row.pointType === 'EQUIPMENT');
   assert.equal(equipmentTags.length, 6);
   assert.ok(!equipmentTags.some((row) => /^vav-1-(0[6-9]|1[0-9])$/.test(row.attrs.id)));
+  const bindingId = cat.simMetadata.binding_id;
+  assert.match(bindingId, /^sha256:[0-9a-f]{64}$/);
+  assert.ok(tags.filter((row) => row.pointType === 'SITE' || row.pointType === 'EQUIPMENT' || row.name).every((row) => row.attrs.nfftSimBindingId === bindingId));
   const engine = tags.find((row) => row.attrs.id === 'nfft-sim-rtu-1.sim-engine');
   assert.equal(engine.attrs.nfftSimModel, model.model_id);
   assert.equal(engine.attrs.nfftSimIdentityStatus, 'configured_unverified');

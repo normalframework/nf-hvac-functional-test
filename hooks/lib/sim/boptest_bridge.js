@@ -44,7 +44,8 @@ function observationToSim(model, values, sourceTimeMs = null) {
     label: engineLabel(ENGINE.boptest, {
       model_id: model.model_id,
       testcase: model.testcase,
-      timestep_minutes: (model.step_seconds || 60) / 60,
+      step_seconds: model.step_seconds || 60,
+      physics_stack: model.physics_stack,
     }),
   };
 }

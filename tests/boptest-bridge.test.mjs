@@ -24,14 +24,20 @@ test('boptest bridge tags engine 4 and preserves model_state quality keys', () =
   assert.equal(obs.values['ahu_1.sim-engine'], 4);
   assert.equal(obs.quality['ahu_1.discharge_air_temperature'].source, 'model_state');
   assert.equal(obs.quality['ahu_1.discharge_air_temperature'].source_time_ms, 123456);
-  assert.match(obs.label, /1-min/);
+  assert.match(obs.label, /60-s/);
+  assert.match(obs.label, /declared stack: Modelica Buildings VAVReheat; Modelica Buildings thermal-zone model/);
+  assert.doesNotMatch(obs.label, /not EnergyPlus/);
   assert.equal(obs.quality['ahu_1.supply_fan_operating_status'].status, 'missing');
 });
 
-test('overview and psychro label BOPTEST distinctly from EnergyPlus and teaching plant', () => {
+test('overview and psychro label the declared BOPTEST stack without guessing from its testcase name', () => {
   const info = engineInfo({ value: 4, model: 'multizone_office_complex_air', version: '', timestep: 1 });
   assert.equal(info.kind, 'boptest');
-  assert.match(info.label, /not EnergyPlus/);
+  assert.match(info.label, /declared stack: unspecified/);
+  const complex = JSON.parse(fs.readFileSync(path.join(ROOT, 'sim-device/boptest/models/boptest_multizone_office_complex_air.json'), 'utf8'));
+  const complexInfo = engineInfo({ value: 4, model: complex.model_id, timestepSeconds: complex.step_seconds, physicsStack: complex.physics_stack });
+  assert.match(complexInfo.label, /Modelica; Spawn-coupled EnergyPlus; EnergyPlus 9\.6/);
+  assert.doesNotMatch(complexInfo.label, /native API/);
   const q = Psychro.qualityOf({ value: 20, point: 'oat', simSource: 'model_state' }, { sim: true, engine: 4 });
   assert.equal(q.q, 'boptest');
   const echo = Psychro.qualityOf({ value: 120, point: 'dsp', simSource: 'model_input_echo' }, { sim: true, engine: 4 });

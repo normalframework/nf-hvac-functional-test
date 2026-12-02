@@ -6,7 +6,7 @@
 //
 //   node scripts/boptest-closed-loop.mjs --url http://127.0.0.1:18080 \
 //     --model sim-device/boptest/models/boptest_multizone_office_complex_air.json --engine cdl --minutes 480 --out run.json
-// Unified mode is explicit: add --unified-url, --model-hash and --controller-hash from the reviewed artifact manifest.
+// Add --release-probe 1 to run one bounded probe advance before the separate deactivation/release advance.
 //
 // Every recorded number says where it came from: model_state (a BOPTEST measurement), model_input_echo (the input
 // value the model reports it used), derived (declared in the model configuration) or supervisor (computed by the hook).
@@ -19,7 +19,7 @@ const require = createRequire(import.meta.url);
 const Scope = require('../hooks/lib/core/scope.js');
 const { runAirside, STATE_FILE } = require('../hooks/lib/apps/airside-g36/supervisor.js');
 const { BoptestBackend, uuidOf } = require('../sim-device/boptest/boptest_backend.js');
-const { UnifiedBoptestBackend } = require('../sim-device/boptest/unified_backend.js');
+import { planReleaseProbe } from './lib/boptest-release-probe.mjs';
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith('--') ? [...acc, [a.slice(2), all[i + 1]]] : acc), /** @type {[string, string][]} */ ([])));
 const url = args.url || 'http://127.0.0.1:18080';
@@ -56,17 +56,16 @@ const scope = Scope.setFlags(Scope.emptyScope(), ids.map((/** @type {string} */ 
 for (const e of equipment) if (e.ref && scope.items[e.id]) scope.items[e.ref] = scope.items[e.id];
 
 const timeoutMs = Number(args['timeout-ms'] || 60000);
-const backend = args['unified-url']
-  ? new UnifiedBoptestBackend({
-    unifiedUrl: args['unified-url'], model,
-    modelHash: args['model-hash'],
-    controllerId: args['controller-id'] || `controller:airside-g36:${engine}`,
-    controllerHash: args['controller-hash'],
-    projectId: args['project-id'] || `nf:${model.model_id}`,
-    revision: args.revision || model.model_id,
-    timeoutMs,
-  })
-  : new BoptestBackend({ baseUrl: url, model, timeoutMs });
+const rangePolicy = args['range-policy'] || process.env.NFFT_BOPTEST_RANGE_POLICY || 'strict';
+if (!['strict', 'intersect_declared_limits'].includes(rangePolicy)) throw new Error('--range-policy must be strict or intersect_declared_limits');
+for (const key of ['model-hash', 'controller-hash']) {
+  if (args[key] && !/^[0-9a-f]{64}$/.test(args[key])) throw new Error(`--${key} must be a lowercase SHA-256 digest from the external artifact manifest`);
+}
+const backend = new BoptestBackend({
+  baseUrl: url, model, timeoutMs,
+  initTimeoutMs: Number(args['initialize-timeout-ms'] || 900000),
+  rangePolicy,
+});
 const simMs = () => YEAR0 + Number(backend.simTime) * 1000;
 const commands = /** @type {{ id: string, name: string }[]} */ ([]);
 let nextId = 1;
@@ -106,14 +105,18 @@ for (const o of config.optimization.airside.outputs) {
   const p = a.points[o.role];
   const meta = backend.inputs && backend.inputs[p.write];
   const conv = (/** @type {any} */ x) => (x === null || x === undefined ? null : p.convert === 'K>degC' ? Number(x) - 273.15 : Number(x));
-  const mMin = meta ? conv(meta.Minimum) : null;
-  const mMax = meta ? conv(meta.Maximum) : null;
+  const effective = backend.effectiveInputRanges.get(p.write);
+  const mMin = effective ? conv(effective.effective.min) : meta ? conv(meta.Minimum) : null;
+  const mMax = effective ? conv(effective.effective.max) : meta ? conv(meta.Maximum) : null;
   const site = /** @type {[number, number]} */ ([o.min, o.max]);
-  if (args['model-range'] !== 'ignore') {
+  if (rangePolicy === 'intersect_declared_limits') {
     if (mMin !== null && Number.isFinite(mMin)) o.min = Math.max(o.min, Math.round(mMin * 1000) / 1000);
     if (mMax !== null && Number.isFinite(mMax)) o.max = Math.min(o.max, Math.round(mMax * 1000) / 1000);
+  } else if ((mMin !== null && o.min < mMin) || (mMax !== null && o.max > mMax)) {
+    throw new Error(`site output range ${site.join('..')} exceeds strict declared/backend range ${[mMin, mMax].join('..')} for ${o.equipment}.${o.role}`);
   }
-  outputLimits[`${o.equipment}.${o.role}`] = { site, model: [mMin, mMax], used: [o.min, o.max] };
+  if (o.min > o.max) throw new Error(`site and backend ranges do not overlap for ${o.equipment}.${o.role}`);
+  outputLimits[`${o.equipment}.${o.role}`] = { site, effective: [mMin, mMax], used: [o.min, o.max], policy: rangePolicy };
 }
 } catch (e) {
   try { await backend.stop(); } catch (cleanup) { console.error('Cleanup failed:', cleanup); }
@@ -121,6 +124,7 @@ for (const o of config.optimization.airside.outputs) {
 }
 const val = (/** @type {string} */ eq, /** @type {string} */ role) => { const v = backend.last.values.get(uuidOf(eq, role)); return v ? v.value : null; };
 const rows = [];
+const commandReceipts = [];
 try {
   for (let i = 0; i < minutes; i += 1) {
     const tHook = performance.now();
@@ -130,6 +134,7 @@ try {
     const heldNow = Object.fromEntries([...backend.held.entries()]);
     const tPlant = performance.now();
     const step = await backend.advance();
+    commandReceipts.push({ seq: step.seq, receipt: step.command_receipt });
     const plantMs = performance.now() - tPlant;
     // Optional 1x wall pacing: sleep out the remainder of the 60 s control interval (never claim accelerated == 1x).
     if (realtime) {
@@ -158,17 +163,45 @@ try {
 } catch (e) {
   failure = e instanceof Error ? e.message : String(e);
 }
+// Optional release probe: move each active setpoint to a distinct interior value, then test relinquishment separately.
+let releaseProbe = args['release-probe'] === '1'
+  ? (failure ? { status: 'not_run', reason: 'main loop already failed' } : { status: 'pending' })
+  : { status: 'not_requested' };
+if (args['release-probe'] === '1' && !failure) {
+  const { plan, skipped } = planReleaseProbe(Object.fromEntries(backend.held.entries()), backend.byUuid, outputLimits);
+  if (!plan.length) releaseProbe = { status: 'not_run', reason: 'no active setpoint has a distinct effective interior target', skipped };
+  else {
+    try {
+      for (const item of plan) backend.hold(item.uuid, item.target);
+      const probe = await backend.advance();
+      releaseProbe = {
+        status: 'completed', requested: plan, skipped,
+        seq: probe.seq, sim_time: probe.sim_time, sent: probe.sent, acknowledgement: probe.acknowledgement || null,
+        command_receipt: probe.command_receipt || null,
+        observations: Object.fromEntries(plan.map((item) => {
+          const value = probe.observation.values.get(item.uuid);
+          return [item.uuid, value ? { value: value.value, source: value.source || 'missing', quality: value.quality || 'unknown' } : null];
+        })),
+      };
+    } catch (e) {
+      releaseProbe = { status: 'failed', requested: plan, skipped, error: e instanceof Error ? e.message : String(e) };
+      failure = [failure, `release probe failed: ${releaseProbe.error}`].filter(Boolean).join('; ');
+    }
+  }
+}
+
 // Release: send explicit deactivation and record its receipt and follow-up echo. An equal echo can coincide with native control.
 const beforeRelease = Object.fromEntries([...backend.held.entries()]);
 backend.releaseAll();
 let release = null;
 let releaseStep = null;
 try {
-  if (!failure) {
+  if (backend.state === 'running') {
     const r = await backend.advance();
     release = Object.fromEntries(Object.keys(beforeRelease).map((u) => [u, { held: beforeRelease[u], echo_after_release: r.observation.values.get(u) ? r.observation.values.get(u).value : null }]));
-    releaseStep = { seq: r.seq, sim_time: r.sim_time, sent: r.sent || null, acknowledgement: r.acknowledgement || null };
-  }
+    releaseStep = { seq: r.seq, sim_time: r.sim_time, sent: r.sent || null,
+      acknowledgement: r.acknowledgement || null, command_receipt: r.command_receipt || null };
+  } else releaseStep = { status: 'not_attempted', backend_state: backend.state };
 } catch (e) {
   failure = `release failed: ${e instanceof Error ? e.message : String(e)}`;
 } finally {
@@ -189,7 +222,15 @@ const satApplied = rows.filter((r) => r.sat_sp_command !== null);
 const satOk = satApplied.filter((r) => r.sat_sp_model_echo !== null && Math.abs(r.sat_sp_model_echo - r.sat_sp_command) < 1e-6).length;
 const fanOnSteps = rows.filter((r) => r.fan_derived === 1).length;
 const summary = {
-  backend: args['unified-url'] ? 'boptest-unified' : 'boptest-direct', model_id: model.model_id, testcase: model.testcase, engine, url_scope: 'localhost', minutes, steps_completed: perStep.length, failure,
+  backend: 'boptest-direct', model_id: model.model_id, testcase: model.testcase, server_version: backend.serverVersion,
+  range_policy: rangePolicy,
+  artifact_identity: {
+    model_hash: args['model-hash'] || null,
+    controller_id: args['controller-id'] || null,
+    controller_hash: args['controller-hash'] || null,
+    identity_status: args['model-hash'] || args['controller-id'] || args['controller-hash'] ? 'configured_unverified' : 'not_provided',
+  },
+  engine, url_scope: 'localhost', minutes, steps_completed: perStep.length, failure,
   session: { ...session, start_ms: Math.round(startMs) }, wall_s: Math.round((Date.now() - t0) / 1000),
   air_handlers: ahus.length, terminals: equipment.length - ahus.length,
   writes: rows.filter((r) => r.action === 'write').length,
@@ -197,7 +238,8 @@ const summary = {
   start_time_s: model.start_time_s, output_limits: outputLimits, ahu_steps_fan_on: fanOnSteps,
   dsp_command_applied: { steps_with_hold: applied.length, echo_equals_hold: appliedOk },
   sat_command_applied: { steps_with_hold: satApplied.length, echo_equals_hold: satOk },
-  release, release_step: releaseStep, service_stop_release: backend.stopResult && backend.stopResult.release || null,
+  command_receipts: commandReceipts,
+  release_probe: releaseProbe, release, release_step: releaseStep,
   latency_ms: { hook: lat('hook_ms'), plant_step: lat('plant_ms'), closed_loop_step: lat('step_ms') },
   host: { platform: process.platform, arch: process.arch, cpus: os.cpus().length, cpu_model: os.cpus()[0] && os.cpus()[0].model, node: process.version },
 };

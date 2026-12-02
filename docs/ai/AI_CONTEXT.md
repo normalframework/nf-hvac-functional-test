@@ -2,6 +2,13 @@
 
 ## Current implementation priority: unified graph and simulation service
 
+December 2 clarification: prefer upstream BOPTEST-Service directly through a thin NF SDK adapter. Reuse its
+session/worker/init/advance/results/stop functions; do not build a replacement production session server.
+Combined Modelica/Spawn/EnergyPlus FMUs follow standard BOPTEST case authoring, while site models and NF
+graph/binding/dashboard integration are custom. The optional `unified_sim`/`--unified-url` prototype is not the
+accepted default architecture. The opening clarification in UNIFIED_SIM_TWIN_IMPLEMENTATION.md takes priority
+over earlier coordinator/native-server migration requirements; retirement acceptance gates remain unchanged.
+
 Read and execute [UNIFIED_SIM_TWIN_IMPLEMENTATION.md](UNIFIED_SIM_TWIN_IMPLEMENTATION.md), with
 [UNIFIED_SIM_TWIN_REVIEW.md](UNIFIED_SIM_TWIN_REVIEW.md) as the evidence-backed architecture decision.
 Latest user amendment requires official standalone alfalfa retirement after X/Y/Z replacement/dependency/

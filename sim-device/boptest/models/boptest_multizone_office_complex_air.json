@@ -5,6 +5,12 @@
  "testcase": "multizone_office_complex_air",
  "backend_version": "0.9.0",
  "description": "BOPTEST multizone_office_complex_air: 3 air handlers, 15 VAV terminals (5 per floor), Modelica HVAC with a Spawn/EnergyPlus envelope.",
+ "physics_stack": {
+  "hvac": "Modelica",
+  "envelope": "Spawn-coupled EnergyPlus",
+  "energyplus_version": "9.6",
+  "provenance": "upstream BOPTEST multizone_office_complex_air wrapped.mo"
+ },
  "step_seconds": 60,
  "start_time_s": 16848000,
  "warmup_period_s": 86400,
@@ -35,7 +41,7 @@
      "derive": {
       "kind": "threshold",
       "from": "floor1_reaAHU_PFanSup_y",
-      "above": 10.0,
+      "above": 10,
       "note": "on when modeled supply fan power exceeds 10 W; derived, not a status point"
      },
      "model_unit": "W"
@@ -69,6 +75,78 @@
       18
      ],
      "model_unit": "K"
+    },
+    "return_air_temperature": {
+     "read": "floor1_reaAHU_TRet_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "mixed_air_temperature": {
+     "read": "floor1_reaAHU_TMix_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "cooling_valve_position": {
+     "read": "floor1_reaAHU_yCooVal_y",
+     "convert": "1>%",
+     "model_unit": "1",
+     "source_quantity": "modeled cooling coil valve position"
+    },
+    "outdoor_air_intake_damper_position": {
+     "read": "floor1_reaAHU_yOA_y",
+     "convert": "1>%",
+     "model_unit": "1",
+     "source_quantity": "modeled outdoor-air damper position"
+    },
+    "supply_fan_electric_power": {
+     "read": "floor1_reaAHU_PFanSup_y",
+     "convert": "W>kW",
+     "model_unit": "W",
+     "source_quantity": "modeled fan electrical power"
+    },
+    "supply_fan_speed_command": {
+     "read": "floor1_duaFanAirHanUni_supFan_oveSpeSupFan_u",
+     "write": "floor1_duaFanAirHanUni_supFan_oveSpeSupFan_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable fan-speed command; input echo, not independent fan-speed feedback"
+    },
+    "cooling_valve_position_command": {
+     "read": "floor1_duaFanAirHanUni_cooCoi_yCoo_u",
+     "write": "floor1_duaFanAirHanUni_cooCoi_yCoo_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable cooling-valve command; input echo"
+    },
+    "outdoor_air_intake_damper_position_command": {
+     "read": "floor1_duaFanAirHanUni_mixingBox_mixBox_yOA_u",
+     "write": "floor1_duaFanAirHanUni_mixingBox_mixBox_yOA_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable outdoor-air damper command; input echo"
+    },
+    "return_damper_position_command": {
+     "read": "floor1_duaFanAirHanUni_mixingBox_mixBox_yRet_u",
+     "write": "floor1_duaFanAirHanUni_mixingBox_mixBox_yRet_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable return-air damper command; input echo"
     }
    }
   },
@@ -102,6 +180,33 @@
      "convert": "1>%",
      "source_quantity": "modeled damper position",
      "model_unit": "1"
+    },
+    "discharge_air_temperature": {
+     "read": "floor1_reaZonCor_TSup_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "damper_position_command": {
+     "read": "floor1_fivZonVAV_vAV1_oveZonLoc_yDam_u",
+     "write": "floor1_fivZonVAV_vAV1_oveZonLoc_yDam_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal damper command; input echo"
+    },
+    "terminal_unit_heating_valve_position_command": {
+     "read": "floor1_fivZonVAV_vAV1_oveZonLoc_yReaHea_u",
+     "write": "floor1_fivZonVAV_vAV1_oveZonLoc_yReaHea_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal reheat command; input echo"
     }
    }
   },
@@ -135,6 +240,33 @@
      "convert": "1>%",
      "source_quantity": "modeled damper position",
      "model_unit": "1"
+    },
+    "discharge_air_temperature": {
+     "read": "floor1_reaZonSou_TSup_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "damper_position_command": {
+     "read": "floor1_fivZonVAV_vAV2_oveZonLoc_yDam_u",
+     "write": "floor1_fivZonVAV_vAV2_oveZonLoc_yDam_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal damper command; input echo"
+    },
+    "terminal_unit_heating_valve_position_command": {
+     "read": "floor1_fivZonVAV_vAV2_oveZonLoc_yReaHea_u",
+     "write": "floor1_fivZonVAV_vAV2_oveZonLoc_yReaHea_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal reheat command; input echo"
     }
    }
   },
@@ -168,6 +300,33 @@
      "convert": "1>%",
      "source_quantity": "modeled damper position",
      "model_unit": "1"
+    },
+    "discharge_air_temperature": {
+     "read": "floor1_reaZonEas_TSup_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "damper_position_command": {
+     "read": "floor1_fivZonVAV_vAV3_oveZonLoc_yDam_u",
+     "write": "floor1_fivZonVAV_vAV3_oveZonLoc_yDam_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal damper command; input echo"
+    },
+    "terminal_unit_heating_valve_position_command": {
+     "read": "floor1_fivZonVAV_vAV3_oveZonLoc_yReaHea_u",
+     "write": "floor1_fivZonVAV_vAV3_oveZonLoc_yReaHea_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal reheat command; input echo"
     }
    }
   },
@@ -201,6 +360,33 @@
      "convert": "1>%",
      "source_quantity": "modeled damper position",
      "model_unit": "1"
+    },
+    "discharge_air_temperature": {
+     "read": "floor1_reaZonNor_TSup_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "damper_position_command": {
+     "read": "floor1_fivZonVAV_vAV4_oveZonLoc_yDam_u",
+     "write": "floor1_fivZonVAV_vAV4_oveZonLoc_yDam_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal damper command; input echo"
+    },
+    "terminal_unit_heating_valve_position_command": {
+     "read": "floor1_fivZonVAV_vAV4_oveZonLoc_yReaHea_u",
+     "write": "floor1_fivZonVAV_vAV4_oveZonLoc_yReaHea_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal reheat command; input echo"
     }
    }
   },
@@ -234,6 +420,33 @@
      "convert": "1>%",
      "source_quantity": "modeled damper position",
      "model_unit": "1"
+    },
+    "discharge_air_temperature": {
+     "read": "floor1_reaZonWes_TSup_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "damper_position_command": {
+     "read": "floor1_fivZonVAV_vAV5_oveZonLoc_yDam_u",
+     "write": "floor1_fivZonVAV_vAV5_oveZonLoc_yDam_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal damper command; input echo"
+    },
+    "terminal_unit_heating_valve_position_command": {
+     "read": "floor1_fivZonVAV_vAV5_oveZonLoc_yReaHea_u",
+     "write": "floor1_fivZonVAV_vAV5_oveZonLoc_yReaHea_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal reheat command; input echo"
     }
    }
   },
@@ -259,7 +472,7 @@
      "derive": {
       "kind": "threshold",
       "from": "floor2_reaAHU_PFanSup_y",
-      "above": 10.0,
+      "above": 10,
       "note": "on when modeled supply fan power exceeds 10 W; derived, not a status point"
      },
      "model_unit": "W"
@@ -293,6 +506,78 @@
       18
      ],
      "model_unit": "K"
+    },
+    "return_air_temperature": {
+     "read": "floor2_reaAHU_TRet_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "mixed_air_temperature": {
+     "read": "floor2_reaAHU_TMix_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "cooling_valve_position": {
+     "read": "floor2_reaAHU_yCooVal_y",
+     "convert": "1>%",
+     "model_unit": "1",
+     "source_quantity": "modeled cooling coil valve position"
+    },
+    "outdoor_air_intake_damper_position": {
+     "read": "floor2_reaAHU_yOA_y",
+     "convert": "1>%",
+     "model_unit": "1",
+     "source_quantity": "modeled outdoor-air damper position"
+    },
+    "supply_fan_electric_power": {
+     "read": "floor2_reaAHU_PFanSup_y",
+     "convert": "W>kW",
+     "model_unit": "W",
+     "source_quantity": "modeled fan electrical power"
+    },
+    "supply_fan_speed_command": {
+     "read": "floor2_duaFanAirHanUni_supFan_oveSpeSupFan_u",
+     "write": "floor2_duaFanAirHanUni_supFan_oveSpeSupFan_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable fan-speed command; input echo, not independent fan-speed feedback"
+    },
+    "cooling_valve_position_command": {
+     "read": "floor2_duaFanAirHanUni_cooCoi_yCoo_u",
+     "write": "floor2_duaFanAirHanUni_cooCoi_yCoo_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable cooling-valve command; input echo"
+    },
+    "outdoor_air_intake_damper_position_command": {
+     "read": "floor2_duaFanAirHanUni_mixingBox_mixBox_yOA_u",
+     "write": "floor2_duaFanAirHanUni_mixingBox_mixBox_yOA_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable outdoor-air damper command; input echo"
+    },
+    "return_damper_position_command": {
+     "read": "floor2_duaFanAirHanUni_mixingBox_mixBox_yRet_u",
+     "write": "floor2_duaFanAirHanUni_mixingBox_mixBox_yRet_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable return-air damper command; input echo"
     }
    }
   },
@@ -326,6 +611,33 @@
      "convert": "1>%",
      "source_quantity": "modeled damper position",
      "model_unit": "1"
+    },
+    "discharge_air_temperature": {
+     "read": "floor2_reaZonCor_TSup_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "damper_position_command": {
+     "read": "floor2_fivZonVAV_vAV1_oveZonLoc_yDam_u",
+     "write": "floor2_fivZonVAV_vAV1_oveZonLoc_yDam_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal damper command; input echo"
+    },
+    "terminal_unit_heating_valve_position_command": {
+     "read": "floor2_fivZonVAV_vAV1_oveZonLoc_yReaHea_u",
+     "write": "floor2_fivZonVAV_vAV1_oveZonLoc_yReaHea_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal reheat command; input echo"
     }
    }
   },
@@ -359,6 +671,33 @@
      "convert": "1>%",
      "source_quantity": "modeled damper position",
      "model_unit": "1"
+    },
+    "discharge_air_temperature": {
+     "read": "floor2_reaZonSou_TSup_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "damper_position_command": {
+     "read": "floor2_fivZonVAV_vAV2_oveZonLoc_yDam_u",
+     "write": "floor2_fivZonVAV_vAV2_oveZonLoc_yDam_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal damper command; input echo"
+    },
+    "terminal_unit_heating_valve_position_command": {
+     "read": "floor2_fivZonVAV_vAV2_oveZonLoc_yReaHea_u",
+     "write": "floor2_fivZonVAV_vAV2_oveZonLoc_yReaHea_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal reheat command; input echo"
     }
    }
   },
@@ -392,6 +731,33 @@
      "convert": "1>%",
      "source_quantity": "modeled damper position",
      "model_unit": "1"
+    },
+    "discharge_air_temperature": {
+     "read": "floor2_reaZonEas_TSup_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "damper_position_command": {
+     "read": "floor2_fivZonVAV_vAV3_oveZonLoc_yDam_u",
+     "write": "floor2_fivZonVAV_vAV3_oveZonLoc_yDam_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal damper command; input echo"
+    },
+    "terminal_unit_heating_valve_position_command": {
+     "read": "floor2_fivZonVAV_vAV3_oveZonLoc_yReaHea_u",
+     "write": "floor2_fivZonVAV_vAV3_oveZonLoc_yReaHea_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal reheat command; input echo"
     }
    }
   },
@@ -425,6 +791,33 @@
      "convert": "1>%",
      "source_quantity": "modeled damper position",
      "model_unit": "1"
+    },
+    "discharge_air_temperature": {
+     "read": "floor2_reaZonNor_TSup_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "damper_position_command": {
+     "read": "floor2_fivZonVAV_vAV4_oveZonLoc_yDam_u",
+     "write": "floor2_fivZonVAV_vAV4_oveZonLoc_yDam_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal damper command; input echo"
+    },
+    "terminal_unit_heating_valve_position_command": {
+     "read": "floor2_fivZonVAV_vAV4_oveZonLoc_yReaHea_u",
+     "write": "floor2_fivZonVAV_vAV4_oveZonLoc_yReaHea_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal reheat command; input echo"
     }
    }
   },
@@ -458,6 +851,33 @@
      "convert": "1>%",
      "source_quantity": "modeled damper position",
      "model_unit": "1"
+    },
+    "discharge_air_temperature": {
+     "read": "floor2_reaZonWes_TSup_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "damper_position_command": {
+     "read": "floor2_fivZonVAV_vAV5_oveZonLoc_yDam_u",
+     "write": "floor2_fivZonVAV_vAV5_oveZonLoc_yDam_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal damper command; input echo"
+    },
+    "terminal_unit_heating_valve_position_command": {
+     "read": "floor2_fivZonVAV_vAV5_oveZonLoc_yReaHea_u",
+     "write": "floor2_fivZonVAV_vAV5_oveZonLoc_yReaHea_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal reheat command; input echo"
     }
    }
   },
@@ -483,7 +903,7 @@
      "derive": {
       "kind": "threshold",
       "from": "floor3_reaAHU_PFanSup_y",
-      "above": 10.0,
+      "above": 10,
       "note": "on when modeled supply fan power exceeds 10 W; derived, not a status point"
      },
      "model_unit": "W"
@@ -517,6 +937,78 @@
       18
      ],
      "model_unit": "K"
+    },
+    "return_air_temperature": {
+     "read": "floor3_reaAHU_TRet_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "mixed_air_temperature": {
+     "read": "floor3_reaAHU_TMix_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "cooling_valve_position": {
+     "read": "floor3_reaAHU_yCooVal_y",
+     "convert": "1>%",
+     "model_unit": "1",
+     "source_quantity": "modeled cooling coil valve position"
+    },
+    "outdoor_air_intake_damper_position": {
+     "read": "floor3_reaAHU_yOA_y",
+     "convert": "1>%",
+     "model_unit": "1",
+     "source_quantity": "modeled outdoor-air damper position"
+    },
+    "supply_fan_electric_power": {
+     "read": "floor3_reaAHU_PFanSup_y",
+     "convert": "W>kW",
+     "model_unit": "W",
+     "source_quantity": "modeled fan electrical power"
+    },
+    "supply_fan_speed_command": {
+     "read": "floor3_duaFanAirHanUni_supFan_oveSpeSupFan_u",
+     "write": "floor3_duaFanAirHanUni_supFan_oveSpeSupFan_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable fan-speed command; input echo, not independent fan-speed feedback"
+    },
+    "cooling_valve_position_command": {
+     "read": "floor3_duaFanAirHanUni_cooCoi_yCoo_u",
+     "write": "floor3_duaFanAirHanUni_cooCoi_yCoo_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable cooling-valve command; input echo"
+    },
+    "outdoor_air_intake_damper_position_command": {
+     "read": "floor3_duaFanAirHanUni_mixingBox_mixBox_yOA_u",
+     "write": "floor3_duaFanAirHanUni_mixingBox_mixBox_yOA_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable outdoor-air damper command; input echo"
+    },
+    "return_damper_position_command": {
+     "read": "floor3_duaFanAirHanUni_mixingBox_mixBox_yRet_u",
+     "write": "floor3_duaFanAirHanUni_mixingBox_mixBox_yRet_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable return-air damper command; input echo"
     }
    }
   },
@@ -550,6 +1042,33 @@
      "convert": "1>%",
      "source_quantity": "modeled damper position",
      "model_unit": "1"
+    },
+    "discharge_air_temperature": {
+     "read": "floor3_reaZonCor_TSup_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "damper_position_command": {
+     "read": "floor3_fivZonVAV_vAV1_oveZonLoc_yDam_u",
+     "write": "floor3_fivZonVAV_vAV1_oveZonLoc_yDam_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal damper command; input echo"
+    },
+    "terminal_unit_heating_valve_position_command": {
+     "read": "floor3_fivZonVAV_vAV1_oveZonLoc_yReaHea_u",
+     "write": "floor3_fivZonVAV_vAV1_oveZonLoc_yReaHea_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal reheat command; input echo"
     }
    }
   },
@@ -583,6 +1102,33 @@
      "convert": "1>%",
      "source_quantity": "modeled damper position",
      "model_unit": "1"
+    },
+    "discharge_air_temperature": {
+     "read": "floor3_reaZonSou_TSup_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "damper_position_command": {
+     "read": "floor3_fivZonVAV_vAV2_oveZonLoc_yDam_u",
+     "write": "floor3_fivZonVAV_vAV2_oveZonLoc_yDam_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal damper command; input echo"
+    },
+    "terminal_unit_heating_valve_position_command": {
+     "read": "floor3_fivZonVAV_vAV2_oveZonLoc_yReaHea_u",
+     "write": "floor3_fivZonVAV_vAV2_oveZonLoc_yReaHea_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal reheat command; input echo"
     }
    }
   },
@@ -616,6 +1162,33 @@
      "convert": "1>%",
      "source_quantity": "modeled damper position",
      "model_unit": "1"
+    },
+    "discharge_air_temperature": {
+     "read": "floor3_reaZonEas_TSup_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "damper_position_command": {
+     "read": "floor3_fivZonVAV_vAV3_oveZonLoc_yDam_u",
+     "write": "floor3_fivZonVAV_vAV3_oveZonLoc_yDam_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal damper command; input echo"
+    },
+    "terminal_unit_heating_valve_position_command": {
+     "read": "floor3_fivZonVAV_vAV3_oveZonLoc_yReaHea_u",
+     "write": "floor3_fivZonVAV_vAV3_oveZonLoc_yReaHea_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal reheat command; input echo"
     }
    }
   },
@@ -649,6 +1222,33 @@
      "convert": "1>%",
      "source_quantity": "modeled damper position",
      "model_unit": "1"
+    },
+    "discharge_air_temperature": {
+     "read": "floor3_reaZonNor_TSup_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "damper_position_command": {
+     "read": "floor3_fivZonVAV_vAV4_oveZonLoc_yDam_u",
+     "write": "floor3_fivZonVAV_vAV4_oveZonLoc_yDam_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal damper command; input echo"
+    },
+    "terminal_unit_heating_valve_position_command": {
+     "read": "floor3_fivZonVAV_vAV4_oveZonLoc_yReaHea_u",
+     "write": "floor3_fivZonVAV_vAV4_oveZonLoc_yReaHea_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal reheat command; input echo"
     }
    }
   },
@@ -682,6 +1282,33 @@
      "convert": "1>%",
      "source_quantity": "modeled damper position",
      "model_unit": "1"
+    },
+    "discharge_air_temperature": {
+     "read": "floor3_reaZonWes_TSup_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "damper_position_command": {
+     "read": "floor3_fivZonVAV_vAV5_oveZonLoc_yDam_u",
+     "write": "floor3_fivZonVAV_vAV5_oveZonLoc_yDam_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal damper command; input echo"
+    },
+    "terminal_unit_heating_valve_position_command": {
+     "read": "floor3_fivZonVAV_vAV5_oveZonLoc_yReaHea_u",
+     "write": "floor3_fivZonVAV_vAV5_oveZonLoc_yReaHea_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal reheat command; input echo"
     }
    }
   }

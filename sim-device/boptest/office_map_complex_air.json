@@ -1,0 +1,88 @@
+{
+  "schema": "nf-boptest-office-map/1",
+  "model_id": "boptest_multizone_office_complex_air",
+  "model_file": "models/boptest_multizone_office_complex_air.json",
+  "note": "Explicit mapping for the 3-AHU, 15-zone BOPTEST complex-office benchmark. This sparse catalog represents those 18 mapped equipment items, not the separate 36-terminal site model.",
+  "equipment": {
+    "ahu_1": "rtu-1",
+    "ahu_2": "rtu-2",
+    "ahu_3": "rtu-3",
+    "vav_1_cor": "vav-1-01",
+    "vav_1_sou": "vav-1-02",
+    "vav_1_eas": "vav-1-03",
+    "vav_1_nor": "vav-1-04",
+    "vav_1_wes": "vav-1-05",
+    "vav_2_cor": "vav-1-06",
+    "vav_2_sou": "vav-1-07",
+    "vav_2_eas": "vav-1-08",
+    "vav_2_nor": "vav-1-09",
+    "vav_2_wes": "vav-1-10",
+    "vav_3_cor": "vav-1-11",
+    "vav_3_sou": "vav-1-12",
+    "vav_3_eas": "vav-1-13",
+    "vav_3_nor": "vav-1-14",
+    "vav_3_wes": "vav-1-15"
+  },
+  "equipment_templates": {
+    "ahu": "rtu-1"
+  },
+  "served_by": {
+    "vav_1_cor": "ahu_1",
+    "vav_1_sou": "ahu_1",
+    "vav_1_eas": "ahu_1",
+    "vav_1_nor": "ahu_1",
+    "vav_1_wes": "ahu_1",
+    "vav_2_cor": "ahu_2",
+    "vav_2_sou": "ahu_2",
+    "vav_2_eas": "ahu_2",
+    "vav_2_nor": "ahu_2",
+    "vav_2_wes": "ahu_2",
+    "vav_3_cor": "ahu_3",
+    "vav_3_sou": "ahu_3",
+    "vav_3_eas": "ahu_3",
+    "vav_3_nor": "ahu_3",
+    "vav_3_wes": "ahu_3"
+  },
+  "role_suffix": {
+    "outdoor_air_intake_temperature": "oat",
+    "supply_fan_operating_status": "sf-status",
+    "discharge_air_temperature": "dat",
+    "discharge_air_static_pressure": "dsp",
+    "discharge_air_static_pressure_setpoint": "dsp-sp",
+    "discharge_air_temperature_setpoint": "dat-sp",
+    "zone_air_temperature": "zat",
+    "zone_cooling_air_temperature_setpoint": "zat-sp",
+    "discharge_air_volume_flow_rate": "flow",
+    "discharge_air_volume_flow_rate_setpoint": "flow-sp",
+    "damper_position": "dmp",
+    "return_air_temperature": "rat",
+    "mixed_air_temperature": "mat",
+    "cooling_valve_position": "clg-vlv",
+    "outdoor_air_intake_damper_position": "oa-dmp",
+    "supply_fan_electric_power": "sf-power",
+    "supply_fan_speed_command": "sf-speed",
+    "cooling_valve_position_command": "clg-vlv-cmd",
+    "outdoor_air_intake_damper_position_command": "oa-dmp-cmd",
+    "return_damper_position_command": "ra-dmp-cmd",
+    "damper_position_command": "dmp-cmd",
+    "terminal_unit_heating_valve_position_command": "rh-cmd"
+  },
+  "writable_suffixes": [
+    "dsp-sp",
+    "dat-sp",
+    "sf-speed",
+    "clg-vlv-cmd",
+    "oa-dmp-cmd",
+    "ra-dmp-cmd",
+    "dmp-cmd",
+    "rh-cmd"
+  ],
+  "point_templates": {
+    "sf-power": {
+      "dis": "BOPTEST supply fan electrical power",
+      "markers": "point,his,discharge,fan,elec,power,sensor",
+      "kind": "Number",
+      "unit": "kW"
+    }
+  }
+}

@@ -1,5 +1,15 @@
 # Cursor implementation task: one graph-driven NF simulation and twin application
 
+## Current architecture clarification: reuse upstream BOPTEST
+
+December 2, 2026: the user clarified that the combined Modelica/EnergyPlus solution should primarily use the BOPTEST framework, with minimal custom infrastructure. Implement **NF hooks/dashboards -> thin NF SDK adapter -> upstream BOPTEST-Service -> standard test-case FMU (Modelica/Buildings + Spawn + EnergyPlus where needed)**. Upstream already supplies service sessions, test selection, worker execution, initialization, stepping, results and stop; do not rebuild those features as another production session server.
+
+This clarification supersedes earlier language below requiring a new SDK coordinator/session API or importing the native server as the preferred architecture. Keep graph/job metadata, semantic bindings, controller-time integration, quality/safety checks and engineering qualification in the NF application/SDK as needed. A common project graph does not require replacing the upstream runtime API. Site-specific Modelica/Spawn model authoring and FMU compilation are normal custom BOPTEST test-case work; they are not automatically supplied by BOPTEST and must remain explicit.
+
+The experimental `unified_sim` service and `--unified-url` NF client created during this execution are optional prototypes, not accepted production dependencies. Keep direct BOPTEST as the default. Do not expand or ship a second session service without documenting a concrete upstream gap and a reviewed need. Preserve experimental files and review findings; do not delete other work to conceal the change. Native worker source inventory/copies are migration research, not an accepted replacement server. Prefer migrating required model assets/capabilities into qualified BOPTEST cases; a temporary native compatibility path must remain explicitly temporary and must not be relabeled standard BOPTEST.
+
+The X/Y/Z retirement, published-release pinning, tests, commits/PRs/merges and no-stale-migration-PR gates still apply. Do not archive alfalfa until required use cases are actually replaced and accepted. Correct user-facing docs to distinguish upstream framework, standard libraries, custom building models and custom NF integration. Never describe all four as unmodified BOPTEST.
+
 Execute this task in the local NF and SDK worktrees. Deliver working, tested changes and measured results, not another architecture-only proposal. This is the current continuation priority; earlier CDL/physics handoffs remain technical requirements where consistent with this task.
 
 User amendment: complete the official alfalfa server phase-out, release upgrade, commits, pushes, PR review/merge and migration PR cleanup described below. These are required outcomes, not optional future suggestions. Prioritize a working accepted migration over expanding the template catalog. Do not weaken acceptance criteria to meet urgency.
@@ -32,10 +42,10 @@ The user now authorizes scoped commits, pushes, PR creation/update, review fixes
 ## Architecture and repository decision
 
 1. Keep NF hooks, semantic binding/policy, graph/job workflow UI, existing dashboard components and real NF integration tests in `nf-hvac-functional-test`.
-2. Develop the reusable simulation/twin API, coordinator, worker lifecycle, build/artifact registry, model examples and transport integration in `normalframework/boptest-sdk`. Preserve public NF-compatible APIs; do not fork upstream BOPTEST runtime/physics.
-3. Promote the single-zone case's source, pinned build recipe, tests and known warnings into an SDK example/testcase package. Replace its global-singleton lab server with the common session/worker contract. Do not ship a third permanent simulator product or retain absolute Codex scratch paths as a dependency.
-4. Use BOPTEST FMU workers as the preferred control-test path, including Modelica HVAC plus Spawn/EnergyPlus envelopes. Retain native EnergyPlus compatibility during migration for existing site models/native batch/IDF needs until parity is accepted. An optional native worker may remain as a supported component of the unified SDK deployment when required; it must not require the standalone alfalfa application/repository/service to operate. Do not copy the entire alfalfa app into NF or rename an unchanged separate product and call that unification. The final goal is official retirement of the standalone server under Stage 7.
-5. Offer a single local deployment/runbook and NF-facing configuration. One coordinator can have BOPTEST, native EnergyPlus and replay/fault-injection workers. Initial office metadata/artifact storage can be simple files/SQLite with validated graph revisions; do not introduce a distributed graph database or queue merely to draw a graph. Reuse the existing BOPTEST service infrastructure where it solves the actual deployment need.
+2. Keep pinned upstream BOPTEST-Service, thin NF transport/binding integration, model build recipes, manifests and examples in `normalframework/boptest-sdk`. Reuse upstream session selection, queues, workers, results and stop. Do not fork the physics runtime or add a replacement session API.
+3. Promote the single-zone source/build/tests/known warnings as a standard custom BOPTEST testcase. Run it through upstream TestCase/worker/service, replacing the lab singleton UI server. No third simulator product or absolute Codex scratch dependency.
+4. Use upstream BOPTEST FMU workers, including Modelica/Buildings plus Spawn/EnergyPlus where appropriate. Keep native alfalfa compatibility temporarily for required unmigrated use cases; replace required capabilities with qualified cases/tooling before retirement. Do not copy the entire native application or rename it a unified BOPTEST server. Any enduring native exception requires an explicit documented need.
+5. Offer one local deployment/runbook and NF-facing configuration around upstream BOPTEST containers. Keep reviewed job graph/artifact metadata in simple files/SQLite initially. Do not introduce a graph database, new queue or duplicate simulation server merely to draw a graph.
 
 ## Stage 0: repair the reproduced trust defects first
 
@@ -72,19 +82,19 @@ Offer reusable equipment/system/control templates. A second job changes graph/co
 
 Version graph, parameter set, bindings and generated artifacts immutably. Record source graph revision/hash in each model/controller build and run. Discovered field tags/addresses are reconciled with reviewed project IDs; do not silently remap an active command target after a tag or graph edit.
 
-## Stage 2: one simulation/twin session contract and clock owner
+## Stage 2: upstream BOPTEST sessions and one controller clock owner
 
-Implement a shared, versioned contract with thin adapters for existing backends. At minimum support health/capability discovery, project/model inventory, initialization/warmup, read snapshot, apply/advance, release, stop, run evidence and artifact download. Preserve upstream APIs behind adapters instead of changing BOPTEST into a bespoke incompatible protocol.
+Use the upstream BOPTEST REST API directly for testcase selection, initialization/warmup, step configuration, input/measurement discovery, advance, results/KPIs and stop. Reuse the existing direct NF adapter and SDK bridge. Add a versioned NF graph/binding/evidence schema around those calls; this is metadata and client integration, not a second HTTP session service. Prefer upstream fixes with regressions for actual upstream defects.
 
-Each session pins project/graph/config/model/FMU/controller identities, effective parameters, backend/solver/library versions, weather/calendar, control interval, mode and lease owner. Each observation includes stable point/equipment/role, quantity, unit, nullable value, model time, acquisition wall time, sequence, source kind/reference, quality and freshness. Input echoes, derived values, physical model state, design values and measured telemetry must remain distinguishable.
+Each NF run record binds upstream testid to project/graph/config/model/FMU/controller identities, effective parameters, actual backend/solver/library versions, weather/calendar, control interval and mode. Each observation includes stable point/equipment/role, quantity, unit, nullable value, model time, acquisition wall time, sequence, source kind/reference, quality and freshness. Do not claim a caller-supplied hash was verified against a deployed FMU unless artifact verification actually occurred. Distinguish input echoes, derived values, physical state, design values and measured telemetry.
 
 Each command records requested target/value/unit, ownership/priority, accepted/rejected status and reason, application acknowledgement and observations after application. Required range incompatibility fails qualification; an explicit benchmark intersection may be used only with its policy and requested/applied limits shown.
 
-Use one coordinator and one owner of simulation advancement:
+Use one NF controller-clock owner per upstream testid, through the existing adapter/lock:
 
 `snapshot at t -> controller tick at t -> policy/capability validation -> apply acknowledgement -> one advance -> snapshot at t+dt -> evidence/UI`.
 
-Support sequence/expected-time checks, leases, cancellation, cleanup and status lookup after ambiguous failures. Do not claim exactly-once network semantics without backend support or blindly retry an advance that may have executed. Isolate native/FMUs in worker processes so cancellation, crashes and library/global state cannot corrupt another project. Bound CPU/memory, apply backpressure, clean idle sessions and preserve failure diagnostics. Reset/warmup and restart behavior must be explicit.
+Retain adapter sequence/time checks, NF command ownership, cancellation, cleanup and fail-closed handling of ambiguous advances. Do not claim exactly-once semantics or blindly retry uncertain advances. Use upstream worker isolation, queue/backpressure and cleanup where provided; configure CPU/memory and preserve diagnostics. Test actual reset/warmup/restart behavior rather than introducing another lifecycle registry. Field orchestration extensions require a demonstrated gap and a separate reviewed design.
 
 Modes share the contract and dashboard schema but keep separate sessions/state:
 
@@ -113,11 +123,11 @@ Do not claim the seed's G36 zone subsequence and ideal sensible coils/fixed fan 
 
 ## Stage 4: one complete NF graph/dashboard vertical slice
 
-Use the common service to drive the actual NF hook path on a dedicated isolated test instance. The same dashboard components must work against virtual observations and field-shadow observations with distinct namespaces/quality. Preserve CSP-safe proxying and existing NF authentication/authorization patterns; do not put credentials or raw worker control URLs in browser code.
+Use upstream BOPTEST through the thin SDK/NF adapter to drive the actual NF hook path on a dedicated isolated test instance. The same dashboard components must work against virtual observations and field-shadow observations with distinct namespaces/quality. Preserve CSP-safe proxying and existing NF authentication/authorization patterns; do not put credentials or raw worker control URLs in browser code.
 
 Required visible chain:
 
-`graph equipment/roles -> versioned controller -> actual NF hook and policy -> common session command -> physical worker -> fresh point observation -> same graph node and dashboard`.
+`graph equipment/roles -> versioned controller -> actual NF hook and policy -> thin NF adapter -> upstream BOPTEST worker -> fresh point observation -> same graph node and dashboard`.
 
 The dashboard shows job/model/controller revision, mode, physical coverage, unsupported points/commands, virtual and wall time, cadence, active holds, rejected commands, source quality, sensor/prediction residuals and engineering verdicts. Show modelled/measured/design/illustrative curves as distinct sources. A graph card, engine badge, echo or successful HTTP request alone cannot stand in for physical response.
 

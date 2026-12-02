@@ -22,9 +22,22 @@ test('state lock prevents concurrent session owners', () => {
   const stateFile = path.join(dir, 'session.json');
   const lock = acquireStateLock(stateFile);
   try {
-    assert.throws(() => acquireStateLock(stateFile), /already owned by process/);
+    assert.throws(() => acquireStateLock(stateFile), /existing lock.*reconcile and remove.*explicitly/);
   } finally {
     releaseStateLock(lock);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('stale or unreadable state locks are retained for explicit reconciliation', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nfft-boptest-stale-lock-'));
+  const stateFile = path.join(dir, 'session.json');
+  const lockFile = `${stateFile}.lock`;
+  try {
+    fs.writeFileSync(lockFile, JSON.stringify({ pid: 2147483647, acquired_ms: 1 }));
+    assert.throws(() => acquireStateLock(stateFile), /verify any in-flight advance/);
+    assert.equal(fs.existsSync(lockFile), true);
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -34,8 +47,12 @@ function makeFetch(model) {
   const inputs = {};
   const measurements = {};
   for (const p of allPoints) {
-    if (p.read && p.write) inputs[p.write] = { Unit: p.model_unit, Minimum: p.range && p.range[0], Maximum: p.range && p.range[1] };
-    else if (p.write) inputs[p.write] = { Unit: p.model_unit, Minimum: p.range && p.range[0], Maximum: p.range && p.range[1] };
+    if (p.write) {
+      const convert = p.convert === 'K>degC' ? (v) => v + 273.15
+        : p.convert === '1>%' ? (v) => v / 100
+          : p.convert === 'm3/s>L/s' ? (v) => v * 1000 : (v) => v;
+      inputs[p.write] = { Unit: p.model_unit, Minimum: p.range && convert(p.range[0]), Maximum: p.range && convert(p.range[1]) };
+    }
     if (p.write) inputs[`${p.write.slice(0, -2)}_activate`] = { Unit: '1' };
     if (p.read && !p.write) measurements[p.read] = { Unit: p.model_unit };
     if (p.derive) measurements[p.derive.from] = { Unit: p.model_unit };
@@ -48,6 +65,7 @@ function makeFetch(model) {
     const method = options.method || 'GET';
     const json = options.body ? JSON.parse(options.body) : null;
     let payload;
+    if (pathname.endsWith('/version')) return response({ payload: { version: model.backend_version } });
     if (pathname.endsWith('/select')) return response({ testid: 'test-1' });
     if (pathname.endsWith('/initialize/test-1')) payload = { time: simTime };
     else if (pathname.endsWith('/step/test-1') && method === 'GET') payload = 60;
@@ -96,7 +114,7 @@ test('ambiguous advance is checkpointed and cannot be silently retried by anothe
   const config = { cat: {}, values: {}, commanded: [], stateFile, baseUrl: 'http://boptest.test', fetchImpl };
   try {
     await assert.rejects(stepBoptest(config), /connection lost/);
-    assert.equal(readState(stateFile).phase, 'advance_in_flight');
+    assert.equal(readState(stateFile).phase, 'advance_unknown');
     await assert.rejects(stepBoptest(config), /outcome is unknown/);
     assert.equal(attempted, 1);
   } finally {

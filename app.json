@@ -152,6 +152,14 @@
       }
     },
     {
+      "name": "simulatorBoptestModel",
+      "description": "Optional BOPTEST project JSON (schema nf-boptest-project/1) containing the selected model binding and explicit NF equipment/role map. Set this for BOPTEST device tagging; hashes remain configured_unverified.",
+      "optionType": "TYPE_STRING",
+      "defaultValue": {
+        "string": ""
+      }
+    },
+    {
       "name": "cosimUrl",
       "description": "Base URL of the co-sim worker (cosim-http/1.0) that runs the simulator's EnergyPlus model. Used only by the page's Download IDF button, read-only. Empty: no download.",
       "optionType": "TYPE_STRING",

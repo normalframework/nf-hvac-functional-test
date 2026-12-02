@@ -218,7 +218,7 @@
     let site = '';
     /** @type {number|null} Site elevation in m from the Haystack geoElevation tag, for the psychrometric pressure. */
     let elevationM = null;
-    /** @type {{ value: number|null, model: string, version: string, timestep: number } | null} */
+    /** @type {{ value: number|null, model: string, version: string, timestep: number, backendVersion?: string, timestepSeconds?: number, physicsStack?: any } | null} */
     let engine = null;
     for (const r of records || []) {
       const a = r.attrs || {};
@@ -232,7 +232,15 @@
       if (!a.equipRef || m.includes('fdd') || m.includes('fault') || a.application_id === 'open-fdd' || a.type === 'fdd-result') continue;
       const list = pointsBy.get(a.equipRef) || [];
       list.push({ uuid: r.uuid, id: a.id || r.name, label: a.dis || r.name, markers: m, unit: a.unit || '', value: scalar(r.latestValue), ts: tsOf(r.latestValue), simOnly: a.nfftSimOnly === 'true', simSource: a.nfftSimSource || '' });
-      if (m.includes('nfftSimEngine')) engine = { value: scalar(r.latestValue), model: a.nfftSimModel || '', version: a.nfftSimEngineVersion || '', timestep: Number(a.nfftSimTimestepMin || 1) };
+      if (m.includes('nfftSimEngine')) {
+        let physicsStack = null;
+        try { physicsStack = a.nfftSimPhysicsStack ? JSON.parse(a.nfftSimPhysicsStack) : null; } catch { physicsStack = null; }
+        engine = {
+          value: scalar(r.latestValue), model: a.nfftSimModel || '', version: a.nfftSimEngineVersion || '',
+          backendVersion: a.nfftSimBackendVersion || '', timestep: Number(a.nfftSimTimestepMin || 1),
+          timestepSeconds: Number(a.nfftSimTimestepSeconds || 0), physicsStack,
+        };
+      }
       pointsBy.set(a.equipRef, list);
     }
     const cards = [...equips.values()].map((e) => {
@@ -279,16 +287,20 @@
   }
 
   /**
-   * Which plant produced the simulator's values, from the sim-engine point (value) and its model attributes (the
-   * layout data model): live EnergyPlus only when the co-sim reported a live EnergyPlus session.
-   * @param {{ value: number|null, model: string, version: string, timestep: number, testcase?: string }} e
+   * Which plant produced the simulator's values, from the sim-engine point and its model attributes.
+   * @param {{ value: number|null, model: string, version: string, timestep: number, testcase?: string, backendVersion?: string, timestepSeconds?: number, physicsStack?: any }} e
    */
   function engineInfo(e) {
     const step = `${e.timestep || 1}-min`;
     if (e.value === 1) return { kind: 'energyplus', label: `EnergyPlus ${e.version} live ${step} co-sim · model ${e.model || 'unknown'}`.replace(/\s+/g, ' ') };
     if (e.value === 2) return { kind: 'external', label: `External co-sim · model ${e.model || 'unknown'} (not reported as live EnergyPlus)` };
     if (e.value === 3) return { kind: 'fake', label: 'Fake co-sim (test double, not EnergyPlus)' };
-    if (e.value === 4) return { kind: 'boptest', label: `BOPTEST ${step} · ${e.model || e.testcase || 'testcase'} (controls benchmark, not EnergyPlus)` };
+    if (e.value === 4) {
+      const cadence = e.timestepSeconds > 0 ? `${e.timestepSeconds}-s` : step;
+      const s = e.physicsStack || {};
+      const stack = [s.hvac, s.envelope, s.energyplus_version ? `EnergyPlus ${s.energyplus_version}` : null].filter(Boolean).join('; ');
+      return { kind: 'boptest', label: `BOPTEST ${cadence} controls benchmark · ${e.model || e.testcase || 'testcase'} (declared stack: ${stack || 'unspecified'})` };
+    }
     if (e.value === 0) return { kind: 'js', label: 'JS teaching plant (not EnergyPlus)' };
     return { kind: 'unknown', label: 'Simulator engine not reported yet' };
   }

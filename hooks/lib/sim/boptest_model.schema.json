@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/normalframework/nf-hvac-functional-test/schema/sim-backend-model.schema.json",
+  "title": "Simulation backend model: NF equipment, Open-FDD roles and units bound to one backend model's ports",
+  "description": "Backend-neutral binding read by sim-device/boptest/boptest_backend.js. Equipment and relationships come from the file, never from code; every unit conversion and every derived value is declared with its source kind.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "model_id",
+    "backend",
+    "testcase",
+    "backend_version",
+    "step_seconds",
+    "start_time_s",
+    "warmup_period_s",
+    "numerics",
+    "equipment"
+  ],
+  "properties": {
+    "schema": {
+      "const": "nf-sim-backend-model/1"
+    },
+    "model_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9_.-]+$"
+    },
+    "backend": {
+      "enum": [
+        "boptest"
+      ]
+    },
+    "testcase": {
+      "type": "string",
+      "minLength": 1
+    },
+    "backend_version": {
+      "type": "string",
+      "description": "the backend release the port names were checked against"
+    },
+    "description": {
+      "type": "string"
+    },
+    "physics_stack": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "hvac": { "type": "string" },
+        "envelope": { "type": "string" },
+        "energyplus_version": { "type": ["string", "null"] },
+        "provenance": { "type": "string" }
+      }
+    },
+    "step_seconds": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "communication step; each advance must move simulation time by exactly this"
+    },
+    "start_time_s": {
+      "type": "number",
+      "minimum": 0,
+      "description": "seconds from the start of the model year"
+    },
+    "warmup_period_s": {
+      "type": "number",
+      "minimum": 0
+    },
+    "numerics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "note"
+      ],
+      "properties": {
+        "solver_note": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "equipment": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "type",
+          "points"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "ahu",
+              "vav",
+              "plant"
+            ]
+          },
+          "serves": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "points": {
+            "type": "object",
+            "description": "Open-FDD role -> backend port",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "read": {
+                  "type": "string",
+                  "description": "measurement (_y) or the echoed input (_u) that carries the observed value"
+                },
+                "write": {
+                  "type": "string",
+                  "description": "backend input (_u); its _activate is sent with every advance"
+                },
+                "convert": {
+                  "enum": [
+                    "identity",
+                    "K>degC",
+                    "1>%",
+                    "m3/s>L/s",
+                    "W>kW"
+                  ]
+                },
+                "derive": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "from",
+                    "above",
+                    "note"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "threshold"
+                    },
+                    "from": {
+                      "type": "string"
+                    },
+                    "above": {
+                      "type": "number"
+                    },
+                    "note": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "source_quantity": {
+                  "type": "string"
+                },
+                "range": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "note": {
+                  "type": "string"
+                },
+                "model_unit": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Exact backend metadata Unit for the read/write or derive source port."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

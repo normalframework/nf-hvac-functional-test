@@ -14,7 +14,12 @@ const sim = require('../hooks/lib/sim/sim.js');
 
 const opts = JSON.parse(process.env.NFFT_SIM_OPTIONS || '{}');
 const engine = String(process.env.NFFT_SIM_ENGINE || 'js').toLowerCase();
-const cat = sim.catalog(undefined, { layout: 'office' });
+const cat = engine === 'boptest'
+  ? require('./boptest/catalog.js').loadBoptestCatalog({
+    modelPath: process.env.NFFT_BOPTEST_MODEL,
+    mapPath: process.env.NFFT_BOPTEST_MAP,
+  })
+  : sim.catalog(undefined, { layout: 'office' });
 const faults = String(opts.simulatorFaults || '').split(',').map((x) => x.trim()).filter(Boolean);
 if (!faults.includes('starved_box')) /** @type {any} */ (cat).starve = undefined;
 
@@ -49,7 +54,7 @@ async function stepOnce(/** @type {any} */ input) {
 if (process.argv[2] === 'catalog') {
   process.stdout.write(JSON.stringify(cat.points.map((p, i) => ({
     name: p.name, sourceId: p.sourceId, dis: p.dis, unit: p.unit || '', objectType: p.objectType,
-    instance: i + 1, initial: p.initial, writable: /(^|,)writable(,|$)/.test(p.markers),
+    instance: p.instance || i + 1, initial: p.initial, writable: /(^|,)writable(,|$)/.test(p.markers),
     source: /** @type {any} */ (p).simSource || null,
   }))));
 } else {

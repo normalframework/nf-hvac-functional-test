@@ -41,6 +41,16 @@
     "description": {
       "type": "string"
     },
+    "physics_stack": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "hvac": { "type": "string" },
+        "envelope": { "type": "string" },
+        "energyplus_version": { "type": ["string", "null"] },
+        "provenance": { "type": "string" }
+      }
+    },
     "step_seconds": {
       "type": "number",
       "exclusiveMinimum": 0,
@@ -123,7 +133,8 @@
                     "identity",
                     "K>degC",
                     "1>%",
-                    "m3/s>L/s"
+                    "m3/s>L/s",
+                    "W>kW"
                   ]
                 },
                 "derive": {

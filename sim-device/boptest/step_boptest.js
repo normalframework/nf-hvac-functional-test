@@ -60,13 +60,14 @@ function sha256File(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
-function stateIdentity({ baseUrl, model, modelPath, mapPath }) {
+function stateIdentity({ baseUrl, model, modelPath, mapPath, rangePolicy }) {
   return {
     baseUrl,
     model_id: model.model_id,
     model_sha256: sha256File(modelPath),
     map_sha256: sha256File(mapPath),
     effective_model_sha256: crypto.createHash('sha256').update(JSON.stringify(model)).digest('hex'),
+    range_policy: rangePolicy,
   };
 }
 
@@ -74,27 +75,24 @@ function acquireStateLock(stateFile) {
   if (!stateFile) return null;
   const lockFile = `${stateFile}.lock`;
   fs.mkdirSync(path.dirname(stateFile), { recursive: true });
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const fd = fs.openSync(lockFile, 'wx');
-      fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, acquired_ms: Date.now() }));
-      return { fd, lockFile };
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      let owner = null;
-      try { owner = JSON.parse(fs.readFileSync(lockFile, 'utf8')); } catch { /* an incomplete lock is conservatively busy */ }
-      if (!Number.isInteger(owner && owner.pid)) throw new Error(`BOPTEST state is locked by an unreadable owner: ${lockFile}`);
-      try {
-        process.kill(owner.pid, 0);
-        throw new Error(`BOPTEST state is already owned by process ${owner.pid}`);
-      } catch (probeError) {
-        if (probeError.code === 'EPERM') throw new Error(`BOPTEST state is already owned by process ${owner.pid}`);
-        if (probeError.code !== 'ESRCH') throw probeError;
-        fs.unlinkSync(lockFile);
-      }
-    }
+  let fd;
+  try {
+    fd = fs.openSync(lockFile, 'wx');
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    let owner = null;
+    try { owner = JSON.parse(fs.readFileSync(lockFile, 'utf8')); } catch { /* an incomplete lock stays busy */ }
+    const ownerLabel = Number.isInteger(owner && owner.pid) ? ` (recorded PID ${owner.pid})` : '';
+    throw new Error(`BOPTEST state has an existing lock${ownerLabel}: ${lockFile}; verify any in-flight advance, then reconcile and remove the lock explicitly`);
   }
-  throw new Error(`Could not acquire BOPTEST state lock: ${lockFile}`);
+  try {
+    fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, acquired_ms: Date.now() }));
+    return { fd, lockFile };
+  } catch (error) {
+    try { fs.closeSync(fd); } catch { /* keep the original persistence error */ }
+    try { fs.unlinkSync(lockFile); } catch { /* keep the original persistence error */ }
+    throw error;
+  }
 }
 
 function releaseStateLock(lock) {
@@ -114,12 +112,18 @@ async function resume(backend, saved) {
   backend.seq = Number(saved.seq || 0);
   backend.state = 'running';
   backend.held = new Map(Object.entries(saved.held || {}).map(([k, v]) => [k, Number(v)]));
+  const version = await backend.payload('GET', 'version');
+  if (!version || version.version !== backend.model.backend_version) {
+    throw new Error(`BOPTEST resumed server version ${version && version.version} does not match ${backend.model.backend_version}`);
+  }
+  backend.serverVersion = version.version;
   backend.inputs = await backend.payload('GET', `inputs/${backend.testid}`);
   backend.measurements = await backend.payload('GET', `measurements/${backend.testid}`);
   const cadence = Number(await backend.payload('GET', `step/${backend.testid}`));
   if (!Number.isFinite(cadence) || Math.abs(cadence - backend.stepSeconds) > 1e-6) {
     throw new Error(`BOPTEST resumed cadence ${cadence} s does not match configured ${backend.stepSeconds} s`);
   }
+  backend.validateRuntimeInputRanges();
   if (saved.last_observation && Array.isArray(saved.last_observation.values)) {
     backend.last = {
       seq: saved.last_observation.seq,
@@ -143,7 +147,8 @@ function sourceId(map, officeEquip, suffix) {
 /**
  * Apply commanded office setpoints onto BOPTEST holds; advance one minute; return next office values.
  * @param {{ cat: any, values: Record<string, number>, commanded: Iterable<string>,
- *   baseUrl?: string, stateFile?: string, mapFile?: string, startTimeS?: number, fetchImpl?: typeof fetch }} o
+ *   baseUrl?: string, stateFile?: string, mapFile?: string, startTimeS?: number, fetchImpl?: typeof fetch,
+ *   rangePolicy?: 'strict'|'intersect_declared_limits' }} o
  */
 async function stepBoptestUnlocked(o) {
   const { map, file: mapPath } = loadMap(o.mapFile);
@@ -153,16 +158,18 @@ async function stepBoptestUnlocked(o) {
 
   const baseUrl = o.baseUrl || process.env.NFFT_BOPTEST_URL || 'http://127.0.0.1:18080';
   const stateFile = o.stateFile || process.env.NFFT_BOPTEST_STATE || '/tmp/nfft-boptest-session.json';
+  const rangePolicy = o.rangePolicy || process.env.NFFT_BOPTEST_RANGE_POLICY || 'strict';
   const backend = new BoptestBackend({
     baseUrl,
     model,
     timeoutMs: Number(process.env.NFFT_BOPTEST_TIMEOUT_MS || 60000),
     initTimeoutMs: Number(process.env.NFFT_BOPTEST_INIT_TIMEOUT_MS || 15 * 60000),
+    rangePolicy,
     ...(o.fetchImpl ? { fetchImpl: o.fetchImpl } : {}),
   });
 
   const saved = readState(stateFile);
-  const identity = stateIdentity({ baseUrl, model, modelPath, mapPath });
+  const identity = stateIdentity({ baseUrl, model, modelPath, mapPath, rangePolicy });
   let resumed = false;
   if (saved && saved.testid) {
     if (saved.phase && saved.phase !== 'ready') {
@@ -224,9 +231,22 @@ async function stepBoptestUnlocked(o) {
   // later step process silently reuse the old clock and send a second advance.
   writeState(stateFile, {
     ...identity, testid: backend.testid, sim_time: backend.simTime, seq: backend.seq,
+    server_version: backend.serverVersion,
+    effective_input_ranges: Object.fromEntries(backend.effectiveInputRanges),
     phase: 'advance_in_flight', held: Object.fromEntries(backend.held),
   });
-  const step = await backend.advance();
+  let step;
+  try {
+    step = await backend.advance();
+  } catch (error) {
+    writeState(stateFile, {
+      ...identity, testid: backend.testid, sim_time: backend.simTime, seq: backend.seq,
+      phase: 'advance_unknown', attempted_seq: backend.seq, command_receipt: backend.lastCommandReceipt,
+      server_version: backend.serverVersion, effective_input_ranges: Object.fromEntries(backend.effectiveInputRanges),
+      held: Object.fromEntries(backend.held), error: String(error.message || error),
+    });
+    throw error;
+  }
   const obs = observationToSim(model, step.observation.values, step.observation.acquired_ms);
 
   /** @type {Record<string, number|null>} */
@@ -273,6 +293,10 @@ async function stepBoptestUnlocked(o) {
     testid: backend.testid,
     sim_time: backend.simTime,
     seq: backend.seq,
+    server_version: backend.serverVersion,
+    range_policy: backend.rangePolicy,
+    effective_input_ranges: Object.fromEntries(backend.effectiveInputRanges),
+    command_receipt: step.command_receipt,
     held: Object.fromEntries([...backend.held.entries()]),
     last_observation: {
       seq: step.observation.seq,

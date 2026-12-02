@@ -11,12 +11,7 @@
 // or may not have applied it: the session faults and must be restarted.
 //
 // Node 20+ (global fetch). `fetchImpl` can be injected so the contract tests open no network connection.
-const fs = require('node:fs');
-const path = require('node:path');
-const { Ajv2020 } = require('ajv/dist/2020');
-
-const SCHEMA = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'schema', 'sim-backend-model.schema.json'), 'utf8'));
-const validate = new Ajv2020({ allErrors: true, strict: true }).compile(SCHEMA);
+const { validateModel } = require('../../hooks/lib/sim/boptest_model.js');
 
 class BoptestError extends Error {
   /** @param {string} code @param {string} message */
@@ -31,34 +26,9 @@ const UNITS = Object.freeze({
   'K>degC': { to: (/** @type {number} */ v) => v - 273.15, from: (/** @type {number} */ v) => v + 273.15 },
   '1>%': { to: (/** @type {number} */ v) => v * 100, from: (/** @type {number} */ v) => v / 100 },
   'm3/s>L/s': { to: (/** @type {number} */ v) => v * 1000, from: (/** @type {number} */ v) => v / 1000 },
+  'W>kW': { to: (/** @type {number} */ v) => v / 1000, from: (/** @type {number} */ v) => v * 1000 },
   identity: { to: (/** @type {number} */ v) => v, from: (/** @type {number} */ v) => v },
 });
-
-/**
- * Validate a model configuration and its cross-references.
- * @param {unknown} input
- * @returns {{ ok: true, model: any } | { ok: false, errors: string[] }}
- */
-function validateModel(input) {
-  if (!validate(input)) return { ok: false, errors: (validate.errors || []).map((e) => `${e.instancePath || '/'} ${e.message}`) };
-  const m = /** @type {any} */ (input);
-  const errors = [];
-  const ids = new Set(m.equipment.map((/** @type {any} */ e) => e.id));
-  if (ids.size !== m.equipment.length) errors.push('equipment ids must be unique');
-  const writes = new Set();
-  for (const e of m.equipment) {
-    for (const s of e.serves || []) if (!ids.has(s)) errors.push(`${e.id} serves unknown ${s}`);
-    for (const [role, p] of Object.entries(e.points)) {
-      const pt = /** @type {any} */ (p);
-      if (pt.write && !pt.write.endsWith('_u')) errors.push(`${e.id}.${role}: write ${pt.write} is not a BOPTEST input`);
-      if (pt.write && writes.has(pt.write)) errors.push(`${e.id}.${role}: duplicate write port ${pt.write}`);
-      if (pt.write) writes.add(pt.write);
-      if (!pt.model_unit) errors.push(`${e.id}.${role}: model_unit is required`);
-      if (pt.derive && !['threshold'].includes(pt.derive.kind)) errors.push(`${e.id}.${role}: unknown derive kind`);
-    }
-  }
-  return errors.length ? { ok: false, errors } : { ok: true, model: m };
-}
 
 /** NF-side uuid of a point: the hooks only ever see these. */
 const uuidOf = (/** @type {string} */ eq, /** @type {string} */ role) => `bop:${eq}.${role}`;
@@ -66,7 +36,7 @@ const uuidOf = (/** @type {string} */ eq, /** @type {string} */ role) => `bop:${
 class BoptestBackend {
   /**
    * @param {{ baseUrl: string, model: any, fetchImpl?: typeof fetch, timeoutMs?: number, initTimeoutMs?: number,
-   *   clock?: () => number }} o
+   *   clock?: () => number, rangePolicy?: 'strict'|'intersect_declared_limits' }} o
    */
   constructor(o) {
     const v = validateModel(o.model);
@@ -77,6 +47,10 @@ class BoptestBackend {
     this.timeoutMs = o.timeoutMs || 30000;
     this.initTimeoutMs = o.initTimeoutMs || 10 * 60000;
     this.clock = o.clock || (() => Date.now());
+    this.rangePolicy = o.rangePolicy || 'strict';
+    if (!['strict', 'intersect_declared_limits'].includes(this.rangePolicy)) {
+      throw new Error('boptest rangePolicy must be strict or intersect_declared_limits');
+    }
     /** @type {string | null} */
     this.testid = null;
     this.simTime = null;
@@ -92,6 +66,10 @@ class BoptestBackend {
     this.last = null;
     this.inputs = null;
     this.measurements = null;
+    /** @type {Map<string, { declared: { min: number, max: number }, actual: { min: number, max: number }, effective: { min: number, max: number } }>} */
+    this.effectiveInputRanges = new Map();
+    this.serverVersion = null;
+    this.lastCommandReceipt = null;
     /** @type {Map<string, { eq: string, role: string, point: any }>} */
     this.byUuid = new Map();
     for (const e of this.model.equipment) for (const [role, p] of Object.entries(e.points)) this.byUuid.set(uuidOf(e.id, role), { eq: e.id, role, point: p });
@@ -129,6 +107,14 @@ class BoptestBackend {
     if (this.state !== 'new') throw new BoptestError('state', `cannot start session in ${this.state}`);
     this.state = 'starting';
     try {
+    const versionPayload = await this.payload('GET', 'version');
+    if (!versionPayload || typeof versionPayload.version !== 'string') {
+      throw new BoptestError('version', 'GET version returned no version string');
+    }
+    this.serverVersion = versionPayload.version;
+    if (this.serverVersion !== this.model.backend_version) {
+      throw new BoptestError('version', `server reports ${this.serverVersion}, model requires ${this.model.backend_version}`);
+    }
     const sel = await this.call('POST', `testcases/${this.model.testcase}/select`, undefined, this.initTimeoutMs);
     if (!sel.testid) throw new BoptestError('select', 'no testid');
     this.testid = String(sel.testid);
@@ -150,14 +136,17 @@ class BoptestBackend {
         const meta = this.measurements[name] || this.inputs[name];
         if (!meta || meta.Unit !== point.model_unit) throw new BoptestError('unit', `${eq}.${role}: ${name} unit ${meta && meta.Unit}, expected ${point.model_unit}`);
       }
-      const sourceUnit = { 'K>degC': 'K', '1>%': '1', 'm3/s>L/s': 'm3/s' }[point.convert];
+      const sourceUnit = { 'K>degC': 'K', '1>%': '1', 'm3/s>L/s': 'm3/s', 'W>kW': 'W' }[point.convert];
       if (sourceUnit && sourceUnit !== point.model_unit) throw new BoptestError('unit', `${eq}.${role}: conversion disagrees with model_unit`);
     }
+    this.validateRuntimeInputRanges();
     if (typeof init.time !== 'number' || !Number.isFinite(init.time)) throw new BoptestError('time', 'initialization has no finite simulation time');
     this.simTime = Number(init.time);
     this.state = 'running';
     this.last = this.observe(init, 0);
-    return { testid: this.testid, sim_time: this.simTime, step_s: step, inputs: Object.keys(this.inputs).length, measurements: Object.keys(this.measurements).length };
+    return { testid: this.testid, sim_time: this.simTime, step_s: step, server_version: this.serverVersion,
+      range_policy: this.rangePolicy, effective_input_ranges: Object.fromEntries(this.effectiveInputRanges),
+      inputs: Object.keys(this.inputs).length, measurements: Object.keys(this.measurements).length };
     } catch (error) {
       if (this.testid) {
         try { await this.stop(); } catch (cleanup) { this.cleanupError = String(cleanup); }
@@ -165,6 +154,31 @@ class BoptestBackend {
       this.state = 'fault';
       throw error;
     }
+  }
+
+  /** Validate declared model bounds against actual BOPTEST metadata and save the policy result without clamping. */
+  validateRuntimeInputRanges() {
+    this.effectiveInputRanges.clear();
+    for (const { eq, role, point } of this.byUuid.values()) {
+      if (!point.write) continue;
+      const meta = this.inputs && this.inputs[point.write];
+      if (!meta || typeof meta.Minimum !== 'number' || !Number.isFinite(meta.Minimum)
+        || typeof meta.Maximum !== 'number' || !Number.isFinite(meta.Maximum) || meta.Minimum > meta.Maximum) {
+        throw new BoptestError('range', `${eq}.${role}: input has no finite ordered runtime bounds`);
+      }
+      if (meta.Unit !== point.model_unit) throw new BoptestError('unit', `${eq}.${role}: write ${point.write} unit ${meta.Unit}, expected ${point.model_unit}`);
+      const convert = UNITS[/** @type {keyof typeof UNITS} */ (point.convert || 'identity')];
+      const declared = { min: convert.from(point.range[0]), max: convert.from(point.range[1]) };
+      const actual = { min: meta.Minimum, max: meta.Maximum };
+      const effective = { min: Math.max(declared.min, actual.min), max: Math.min(declared.max, actual.max) };
+      if (effective.min > effective.max) throw new BoptestError('range', `${eq}.${role}: declared and runtime input bounds do not overlap`);
+      const tolerance = 1e-9;
+      if (this.rangePolicy === 'strict' && (effective.min > declared.min + tolerance || effective.max < declared.max - tolerance)) {
+        throw new BoptestError('range', `${eq}.${role}: declared bounds [${declared.min}, ${declared.max}] exceed runtime bounds [${actual.min}, ${actual.max}]; select intersect_declared_limits explicitly to use [${effective.min}, ${effective.max}]`);
+      }
+      this.effectiveInputRanges.set(point.write, { declared, actual, effective });
+    }
+    return Object.fromEntries(this.effectiveInputRanges);
   }
 
   /** Map one BOPTEST payload to NF points. @param {Record<string, any>} payload @param {number} seq */
@@ -194,8 +208,10 @@ class BoptestBackend {
       if (typeof value !== 'number' || !Number.isFinite(value)) throw new BoptestError('value', `${uuid} requires a finite number`);
       const conv = UNITS[/** @type {keyof typeof UNITS} */ (b.point.convert || 'identity')];
       const wire = conv.from(value);
-      const meta = this.inputs && this.inputs[b.point.write];
-      if (meta && ((typeof meta.Minimum === 'number' && wire < meta.Minimum) || (typeof meta.Maximum === 'number' && wire > meta.Maximum))) throw new BoptestError('range', `${uuid} is outside the declared model input range`);
+      const bounds = this.effectiveInputRanges.get(b.point.write);
+      if (bounds && (wire < bounds.effective.min || wire > bounds.effective.max)) {
+        throw new BoptestError('range', `${uuid} is outside effective ${this.rangePolicy} input range [${bounds.effective.min}, ${bounds.effective.max}]`);
+      }
       this.held.set(uuid, value);
     }
   }
@@ -224,6 +240,10 @@ class BoptestBackend {
     try {
     const seq = ++this.seq;
     const body = this.signals();
+    const requested = [...this.held.entries()].map(([uuid, value]) => ({ point_id: uuid, value }));
+    this.lastCommandReceipt = requested.length
+      ? { requested, accepted: null, applied: null, applied_seq: null, status: 'pending_input_echo' }
+      : { requested: [], accepted: null, applied: null, applied_seq: null, status: 'none' };
     const t0 = this.clock();
     let payload;
     try {
@@ -237,9 +257,33 @@ class BoptestBackend {
       this.state = 'fault';
       throw new BoptestError('time', `advance ${seq} returned time ${payload.time}, expected ${/** @type {number} */ (this.simTime) + this.stepSeconds}`);
     }
+    for (const { point_id: uuid, value } of requested) {
+      const binding = this.byUuid.get(uuid);
+      if (!binding || !binding.point.write) {
+        this.state = 'fault';
+        throw new BoptestError('echo', `${uuid} has no writable model binding`);
+      }
+      const point = binding.point;
+      const expected = body[point.write];
+      const echo = payload[point.write];
+      if (typeof expected !== 'number' || !Number.isFinite(expected)
+        || typeof echo !== 'number' || !Number.isFinite(echo) || Math.abs(echo - expected) > 1e-6) {
+        this.lastCommandReceipt = {
+          requested, accepted: null, applied: false, applied_seq: null,
+          status: echo === null || echo === undefined ? 'missing_input_echo' : 'input_echo_mismatch',
+          point_id: uuid, expected, observed: echo ?? null,
+        };
+        this.state = 'fault';
+        throw new BoptestError('echo', `${uuid} requested ${value}, wire ${expected}, but returned input echo was ${echo}`);
+      }
+    }
+    if (requested.length) {
+      this.lastCommandReceipt = { requested, accepted: null, applied: true, applied_seq: seq, status: 'input_echo_verified' };
+    }
     this.simTime = t;
     this.last = this.observe(payload, seq);
-    return { seq, sim_time: t, wall_ms: this.clock() - t0, sent: body, server_message: this.lastApiMessage, observation: this.last };
+    return { seq, sim_time: t, wall_ms: this.clock() - t0, sent: body,
+      command_receipt: this.lastCommandReceipt, server_message: this.lastApiMessage, observation: this.last };
     } finally { this.inFlight = false; }
   }
 

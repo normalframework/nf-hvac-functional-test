@@ -158,7 +158,7 @@ try {
 } catch (e) {
   failure = e instanceof Error ? e.message : String(e);
 }
-// Release: every hold goes back to the model's own control; one more step shows the echo leave the held value.
+// Release: send explicit deactivation and record its receipt and follow-up echo. An equal echo can coincide with native control.
 const beforeRelease = Object.fromEntries([...backend.held.entries()]);
 backend.releaseAll();
 let release = null;

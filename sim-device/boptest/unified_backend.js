@@ -231,7 +231,7 @@ class UnifiedBoptestBackend extends BoptestBackend {
   async renewLeaseIfNeeded() {
     if (this.clock() < this.leaseExpiresAt - 10000) return;
     const lease = await this.request('POST', `/v1/sessions/${encodeURIComponent(this.testid)}/lease`, {
-      owner: this.owner, ttl_s: 30,
+      owner: this.owner, ttl_s: 30, current_token: this.leaseToken,
     });
     if (typeof lease.token !== 'string' || !lease.token) throw new BoptestError('lease', 'service returned no renewed lease token');
     this.leaseToken = lease.token;
@@ -321,6 +321,7 @@ class UnifiedBoptestBackend extends BoptestBackend {
   async stop() {
     if (!this.testid || this.state === 'stopped') return;
     if (!this.leaseToken) throw new BoptestError('lease', 'cannot stop unified session without its lease token');
+    await this.renewLeaseIfNeeded();
     const result = await this.request('DELETE', `/v1/sessions/${encodeURIComponent(this.testid)}`, { lease_token: this.leaseToken });
     this.stopResult = result;
     this.held.clear();

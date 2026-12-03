@@ -26,11 +26,14 @@ coordinator/client is quarantined research outside the production path, not a de
 
 ## Standalone small model and UI
 
-The SDK PR #3 implementation is pushed at `0f799b6`; its optional Modelica observation diagram, light/dark
-presentation and SI/IP display follow-up remains open. Numeric commands/results remain in K/SI; SI/IP is display-only.
+The [SDK PR #3](https://github.com/normalframework/boptest-sdk/pull/3) implementation is at `3cf7973`.
+Its optional collapsed Modelica wiring diagram shows returned internal/applied requests and temperatures.
+NF/OpenFDD-style theme and Celsius/Fahrenheit switches persist preferences. Commands remain SI/K; neither
+toggle advances the model, and repeated unit changes preserve the requested temperature. The final UI passed
+20 offline browser tests and another real 40-step model run, including desktop/mobile theme and unit checks.
 The optional BACnet bridge and CLI/graph/qualification tools are retained. The coupled example source is in the SDK repository
-at [`examples/single-zone-spawn/`](https://github.com/normalframework/boptest-sdk/tree/0f799b6/examples/single-zone-spawn),
-and its reproducible receipts are in [`docs/SINGLE_ZONE_QUALIFICATION.md`](https://github.com/normalframework/boptest-sdk/blob/0f799b6/docs/SINGLE_ZONE_QUALIFICATION.md).
+at [`examples/single-zone-spawn/`](https://github.com/normalframework/boptest-sdk/tree/3cf7973/examples/single-zone-spawn),
+and its qualification summary is in [`docs/SINGLE_ZONE_QUALIFICATION.md`](https://github.com/normalframework/boptest-sdk/blob/3cf7973/docs/SINGLE_ZONE_QUALIFICATION.md).
 
 Bounded upstream BOPTEST v0.9.0 qualification is complete for both controller variants. The G36 case ran 20
 60-second heat-hold steps, 20 active-zero steps and release; room temperature rose 8.604 K under heat and fell
@@ -59,7 +62,7 @@ claims. The ideal sensible HVAC model is not a detailed RTU or refrigerant-cycle
 
 ## Remaining gates
 
-Finish the remaining SDK UI visualization work, independent CDL-to-JS source conformance, isolated NF hook/
+Finish independent CDL-to-JS source conformance, isolated NF hook/
 transport and rendered NF dashboard acceptance, and required native site/capability migration. Retain raw
 model/time, rejected-command, release, restart and diagnostic evidence. A generic benchmark is not a calibrated
 site twin. The native capability matrix is in SDK `docs/NATIVE_MIGRATION_INVENTORY.md`.

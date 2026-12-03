@@ -1,5 +1,16 @@
 # Cursor implementation task: one graph-driven NF simulation and twin application
 
+Current execution state is in [UNIFIED_MIGRATION_PROGRESS.md](UNIFIED_MIGRATION_PROGRESS.md). It supersedes
+historical checkout locations, prototype paths and preliminary test counts below. The SDK is now a real Git
+checkout, the direct NF adapter is merged, and SDK graph validation lives in `project_model/graph.py`.
+The custom coordinator/client prototypes are not production dependencies. Retirement gates below still apply.
+As of December 3, 2026, NF PR #57 is merged at `d09af27b8e8f5bd579a57cda262dcf145ec7d5df`; the SDK PR #3
+implementation is pushed at `0f799b6`. Its optional Modelica observation diagram, light/dark presentation and
+SI/IP display follow-up remain pending; numeric commands/results stay in K/SI. The coupled REST,
+plain-thermostat and G36 browser receipts are recorded in the SDK's
+[`docs/SINGLE_ZONE_QUALIFICATION.md`](https://github.com/normalframework/boptest-sdk/blob/0f799b6/docs/SINGLE_ZONE_QUALIFICATION.md).
+These bounded example receipts do not waive the X/Y/Z retirement or NF site/dashboard acceptance gates.
+
 ## Current architecture clarification: reuse upstream BOPTEST
 
 December 2, 2026: the user clarified that the combined Modelica/EnergyPlus solution should primarily use the BOPTEST framework, with minimal custom infrastructure. Implement **NF hooks/dashboards -> thin NF SDK adapter -> upstream BOPTEST-Service -> standard test-case FMU (Modelica/Buildings + Spawn + EnergyPlus where needed)**. Upstream already supplies service sessions, test selection, worker execution, initialization, stepping, results and stop; do not rebuild those features as another production session server.
@@ -22,20 +33,19 @@ Build one product and one project/session contract. Multiple isolated engine pro
 
 ## Read first and preserve work
 
-Read root AGENTS.md, `docs/ai/AI_CONTEXT.md`, `docs/ai/SINGLE_ZONE_SPAWN_LAB.md`, `docs/ai/PHASE1_COMPARISON_REPORT.md`, `docs/SIM_BACKENDS.md`, `docs/COSIM_CONTRACT.md`, `docs/SAFETY_CLASSES.md`, `docs/SCOPE.md`, `generated/obc/MANIFEST.json` and the latest unified review/evidence in the user's Codex `2026-11-28/does/outputs` folder:
+Read root AGENTS.md, `docs/ai/AI_CONTEXT.md`, `docs/ai/SINGLE_ZONE_SPAWN_LAB.md`, `docs/ai/PHASE1_COMPARISON_REPORT.md`, `docs/SIM_BACKENDS.md`, `docs/COSIM_CONTRACT.md`, `docs/SAFETY_CLASSES.md`, `docs/SCOPE.md`, `generated/obc/MANIFEST.json` and the current qualification evidence in the SDK receipt:
 
-- `NF_UNIFIED_TWIN_ARCHITECTURE_REVIEW_2026-12-01.md`.
-- `NF_UNIFIED_TWIN_AUDIT_EVIDENCE_2026-12-01.zip`.
-- `SINGLE_ZONE_BOPTEST_LAB/README.md`, provenance, model sources, results and warning logs.
+- [`boptest-sdk/docs/SINGLE_ZONE_QUALIFICATION.md`](https://github.com/normalframework/boptest-sdk/blob/0f799b6/docs/SINGLE_ZONE_QUALIFICATION.md).
+- The model sources and build recipes are under [`boptest-sdk/examples/single-zone-spawn/`](https://github.com/normalframework/boptest-sdk/tree/0f799b6/examples/single-zone-spawn).
 
-Worktrees at handoff:
+Current source locations and revisions (December 3, 2026):
 
-- `C:\Users\ben\Documents\nf-hvac-functional-test`: NF app with substantial dirty/untracked candidate work. Preserve it.
-- `C:\Users\ben\Documents\nf-boptest-sdk`: durable source copy plus Git bundle and dirty files, **not currently a working Git checkout**. Materialize a real SDK checkout safely, then apply/preserve the candidate changes; do not reset or silently lose them. `%TEMP%\gb76\boptest-sdk` is the earlier actual checkout; locate it if available.
-- `C:\Users\ben\Documents\alfalfa-energyplus-worker`: retained native baseline, model sources and optional native adapter implementation.
-- `C:\Users\ben\Documents\Codex\2026-11-28\does\outputs\SINGLE_ZONE_BOPTEST_LAB`: executed coupled seed case; not the final platform.
+- `nf-hvac-functional-test`: this NF application repository; PR #57 is merged at `d09af27b8e8f5bd579a57cda262dcf145ec7d5df`.
+- `normalframework/boptest-sdk`: SDK source repository; PR #3 implementation is pushed at `0f799b6` and remains unmerged while UI visualization follow-up continues.
+- The coupled model variants live in SDK `examples/single-zone-spawn/`; the current run summary is SDK `docs/SINGLE_ZONE_QUALIFICATION.md`.
+- Preserve the standalone alfalfa source, model assets, licenses, and all dirty/untracked work until the explicit X/Y/Z retirement gates pass.
 
-Inspect current files/hashes and reconcile newer changes before patching. Prior reports can be stale: retained evidence now includes 33 real-time NF status ticks, while an older scorecard still says 1x blocked. Do not call either a fresh test. Re-run only the checks needed for current changes and acceptance.
+Inspect current files/hashes and reconcile newer changes before patching. Retained earlier NF status ticks and benchmark scores are historical; do not call them fresh tests or complete NF transport/dashboard acceptance. Re-run only the checks needed for current changes and acceptance.
 
 The user now authorizes scoped commits, pushes, PR creation/update, review fixes, normal merges and closure of superseded migration PRs in the NF application and NF BOPTEST SDK repositories. The user also authorizes the gated final phase-out and archival of the standalone alfalfa application. This supersedes earlier instructions withholding those actions for this migration. Inspect remote identities, branch rules and existing work first. Never bypass required checks/reviews or force-push shared branches. Image publication is limited to migration artifacts in an existing authorized NF registry if needed; do not publish secrets, licensed binaries without redistribution rights or private model data. No production deployment, remote BPS changes or field/BACnet writes. Real NF integration tests may write only to a deliberately disposable local simulation instance with freshly verified isolation and simulation-only inventory. If isolation is unavailable, continue safe core/API/UI work and report that gate blocked. Never treat a saved PASS JSON as authority for current writes.
 

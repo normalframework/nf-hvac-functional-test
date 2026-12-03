@@ -2,6 +2,9 @@
 
 Read this before changing code or docs in this repository. It is the current context for coding agents.
 
+Read [docs/ai/UNIFIED_MIGRATION_PROGRESS.md](docs/ai/UNIFIED_MIGRATION_PROGRESS.md) for current merged revisions,
+actual receipts and remaining gates. Older handoff worktree/prototype descriptions are historical where it says so.
+
 For the current unified graph-based simulation and future digital-twin implementation, execute
 [docs/ai/UNIFIED_SIM_TWIN_IMPLEMENTATION.md](docs/ai/UNIFIED_SIM_TWIN_IMPLEMENTATION.md) first.
 Its current architecture decision and reproduced acceptance defects supersede conflicting older handoffs.

@@ -1,34 +1,69 @@
-# Unified migration execution ledger
+# Unified simulation migration ledger
 
-December 2, 2026. In progress under supervised Luna implementation. This is not a retirement approval.
+Updated December 3, 2026 (Central). Work is in progress; this is not a retirement signoff.
 
-Architecture correction: upstream BOPTEST-Service is the preferred production runtime. The user clarified their
-expectation of minimal custom infrastructure; new coordinator/client code is an optional unqualified prototype,
-not a required second server. Preserve it for review but do not expand or deploy it as the default. The native
-port research is also unqualified. Continue the tested direct BOPTEST adapter, standard coupled FMU model work,
-NF quality fixes and qualification. See the implementation handoff's opening clarification.
+## Architecture and merged delivery
 
-## Completed local work
+Use NF hooks/dashboards -> thin adapter -> upstream BOPTEST-Service -> declared model FMU. Upstream owns
+sessions, queue/worker allocation, initialization, advance, results and stop. The experimental custom
+coordinator/client is quarantined research outside the production path, not a dependency to revive.
 
-- Restored `Documents/nf-boptest-sdk` as an independent Git checkout while preserving candidate sources and the original bundle. Parent HEAD initially `226542272154e8e41e72f7aa6cf803dec8fd82d6`; upstream BOPTEST submodule is v0.9.0 / `9b1610bf7a108826bb3d22c72bffd2d71d7bb0a9`.
-- Added graph validation and identity hashing in SDK `unified_sim/graph.py`, separating physical flow cycles from containment and requiring explicit command bounds and parameter provenance.
-- Fixed NF BOPTEST missing-value propagation, rejected-command release, cadence metadata and checkpoint identity. Persisted advance intent now prevents blind retry after a process crash or ambiguous network failure. Ownership-lock recovery is being reviewed conservatively.
-- Added physical scorer gates for actual coverage, excitation, tracking and release. Empty runs no longer pass by vacuous echo equality.
-- Corrected BACnet sensor publishing: missing/invalid readings and failed steps set communication-failure reliability, with recovery only after a valid observation. Last numeric values remain available but faulted. An unregistered in-memory BACpypes object confirmed status fault bit behavior; no BACnet network write was made.
-- Added an optional unified-service NF client and explicit release-probe experiment. Client uses initial snapshots, leases, declared units and effective input ranges. Full HTTP qualification is pending.
-- Promoted coupled single-zone sources into SDK `examples/single-zone-spawn/`, with standard heat/cool activation ports, exclusive internal/external ownership and retained diagnostic limits. Initial command-seam proof passed through actual BOPTEST TestCase; retained evidence is being collected.
+- SDK [PR #2](https://github.com/normalframework/boptest-sdk/pull/2) merged at `5e5bdf79b04ebae8e9faa6f9982edce2cfb024f2`.
+  BOPTEST is pinned to v0.9.0, SHA `9b1610bf7a108826bb3d22c72bffd2d71d7bb0a9`. SDK graph validation is
+  `project_model/graph.py`; there is no production `unified_sim` server.
+- NF [PR #57](https://github.com/normalframework/nf-hvac-functional-test/pull/57) merged at
+  `d09af27b8e8f5bd579a57cda262dcf145ec7d5df`. Remote Node20/22 gates passed. A clean Linux-container full check
+  passed, including coverage, generated artifacts, role sync and the high-severity dependency audit gate.
+- A fresh December 3 Windows `npm run check` reported 519 unit tests passing, then failed a coverage assertion
+  that run numbers and the manifest be written before the run ends. A filesystem race is suspected but unconfirmed;
+  its log records a temporary-file rename error. A fresh clean Linux-container `npm run check` then passed,
+  including coverage, example validation and the identifier scan. The Windows attempt remains a failure.
+- NF validates model/map bindings, rejects invalid commands, faults missing readings, verifies cadence and
+  checkpoints advance intent before dispatch. It refuses blind replay after ambiguous/crashed advances.
+- Sparse catalogs and view filtering keep legacy records outside the configured project out of the simulator
+  view. Multiple bindings remain ambiguous without explicit selection. A fingerprint does not verify an FMU.
+  No global NF records were deleted. In-memory sensor-quality tests do not qualify real device transport.
 
-## Fresh tests and experiments
+## Standalone small model and UI
 
-- NF unit suite before the new client: 494 passed, 2 skipped. Subsequent focused regression tests passed; final full check is pending and must replace these preliminary counts.
-- Graph validator: seven isolated tests passed.
-- Fresh read-only local NF inventory/isolation probe passed. This is not authority to modify an existing station or substitute for a dedicated disposable integration instance.
-- Separate Docker project `nf-unified-qualification`, BOPTEST HTTP bound to local port 18081, was provisioned for new physics runs, separate from the existing NF simulator session.
-- Direct BOPTEST complex-office generated-CDL loop, 120 one-minute steps: new scorer PASS, including tracking, excitation, acknowledgements and non-coincident release evidence.
-- Direct simple-office loop, 120 steps: FAIL (temperature tracking and release evidence). At 720 steps, tracking passed but release remained inconclusive because the held and native setpoints were equal. A deliberately excited release probe is now implemented; do not relabel those earlier runs passing.
+The SDK PR #3 implementation is pushed at `0f799b6`; its optional Modelica observation diagram, light/dark
+presentation and SI/IP display follow-up remains open. Numeric commands/results remain in K/SI; SI/IP is display-only.
+The optional BACnet bridge and CLI/graph/qualification tools are retained. The coupled example source is in the SDK repository
+at [`examples/single-zone-spawn/`](https://github.com/normalframework/boptest-sdk/tree/0f799b6/examples/single-zone-spawn),
+and its reproducible receipts are in [`docs/SINGLE_ZONE_QUALIFICATION.md`](https://github.com/normalframework/boptest-sdk/blob/0f799b6/docs/SINGLE_ZONE_QUALIFICATION.md).
 
-Raw current logs and reports are in the user's Codex workspace `work/luna-unified-migration/`. They are local execution evidence; do not publish raw NF inventory, lease tokens, environment files or workstation details blindly.
+Bounded upstream BOPTEST v0.9.0 qualification is complete for both controller variants. The G36 case ran 20
+60-second heat-hold steps, 20 active-zero steps and release; room temperature rose 8.604 K under heat and fell
+5.953 K under zero hold. The plain thermostat case ran ten 60-second steps with 25°C heat and 31°C cool setpoints,
+then released; room temperature rose 5.356 K. Both runs stopped cleanly; archived executed FMUs matched their
+staged hashes, and EnergyPlus final reports recorded successful completion with zero warnings/severe errors.
+
+The G36 browser UI also completed 40 manually initiated one-minute steps: room temperature rose 4.014 K, the
+24.0°C display at 2400 simulated seconds matched the API, and release/stop passed without browser errors. An
+independent parent UI run repeated the result. These receipts qualify the small SDK example and its browser UI;
+they do not qualify NF-generated JavaScript hooks, NF station transport, a calibrated site twin, or annual energy
+claims. The ideal sensible HVAC model is not a detailed RTU or refrigerant-cycle model.
+
+## Retained experiments and current station status
+
+- An earlier complex-office generated-CDL driver passed 120 accelerated minute steps under its then-current
+  scorer. This is retained evidence, not a new run of the final merged NF path.
+- Earlier simple-office runs failed tracking/release at 120 steps; at 720 steps tracking passed but release
+  remained inconclusive because held and native setpoints coincided. The explicit release probe does not
+  retroactively make those runs pass.
+- Latest shared development-station inventory was read-only. It found both BACnet-device and local-object
+  simulator namespaces, running hooks and no established network isolation. Hooks, points and OpenFDD services
+  were untouched. Historical 1x activity is not fresh 30-interval physical/station/dashboard acceptance.
+- Annual seed psychrometric/nonconvergence diagnostics remain unresolved for annual engineering claims.
+  Finite minute samples and ideal gas-power algebra do not clear those warnings.
 
 ## Remaining gates
 
-The new HTTP service/client must still be qualified together with actual physics; container startup and exact pins must be tested from clean sources. Independent controller-reference gaps, actual isolated NF transport/30-minute timing, rendered dashboards, native capability/model migration, warning investigation, clean-checkout/merged acceptance and archive restoration remain open. No repository has been archived, no standalone alfalfa service has been stopped, and no migration is declared complete. Stages 6/7 of the implementation handoff remain mandatory.
+Finish the remaining SDK UI visualization work, independent CDL-to-JS source conformance, isolated NF hook/
+transport and rendered NF dashboard acceptance, and required native site/capability migration. Retain raw
+model/time, rejected-command, release, restart and diagnostic evidence. A generic benchmark is not a calibrated
+site twin. The native capability matrix is in SDK `docs/NATIVE_MIGRATION_INVENTORY.md`.
+
+Alfalfa remains available; no repository was archived or native service stopped. X/Y/Z in
+`UNIFIED_SIM_TWIN_IMPLEMENTATION.md` remain mandatory. Preserve required models, generators, licenses and the
+verified offline archive/recovery path. Do not mark migration complete while those gates fail.

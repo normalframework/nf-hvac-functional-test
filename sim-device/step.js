@@ -8,11 +8,18 @@
 //   cosim         a co-sim service at NFFT_COSIM_URL (sim-device/eplus/cosim_server.py runs live EnergyPlus): the
 //                 commands go out as actuators, the service steps one timestep, its outputs come back. The session
 //                 id is kept in NFFT_COSIM_STATE between steps. The engine point says what the service reported.
+//   boptest       BOPTEST REST plant at NFFT_BOPTEST_URL (sim-device/boptest/). Session id in NFFT_BOPTEST_STATE.
+//                 Engine code 4. Office map NFFT_BOPTEST_MAP (default office_map_simple_air.json).
 const sim = require('../hooks/lib/sim/sim.js');
 
 const opts = JSON.parse(process.env.NFFT_SIM_OPTIONS || '{}');
 const engine = String(process.env.NFFT_SIM_ENGINE || 'js').toLowerCase();
-const cat = sim.catalog(undefined, { layout: 'office' });
+const cat = engine === 'boptest'
+  ? require('./boptest/catalog.js').loadBoptestCatalog({
+    modelPath: process.env.NFFT_BOPTEST_MODEL,
+    mapPath: process.env.NFFT_BOPTEST_MAP,
+  })
+  : sim.catalog(undefined, { layout: 'office' });
 const faults = String(opts.simulatorFaults || '').split(',').map((x) => x.trim()).filter(Boolean);
 if (!faults.includes('starved_box')) /** @type {any} */ (cat).starve = undefined;
 
@@ -26,7 +33,19 @@ async function stepOnce(/** @type {any} */ input) {
     await client.start();
     return stepCosim(client, cat, values, (input && input.commanded) || []);
   }
-  if (engine !== 'js') throw new Error(`unknown NFFT_SIM_ENGINE ${engine} (js or cosim)`);
+  if (engine === 'boptest') {
+    const { stepBoptest } = require('./boptest/step_boptest.js');
+    const url = process.env.NFFT_BOPTEST_URL;
+    if (!url) throw new Error('NFFT_SIM_ENGINE=boptest needs NFFT_BOPTEST_URL');
+    return stepBoptest({
+      cat,
+      values,
+      commanded: (input && input.commanded) || [],
+      baseUrl: url,
+      stateFile: process.env.NFFT_BOPTEST_STATE || '/tmp/nfft-boptest-session.json',
+    });
+  }
+  if (engine !== 'js') throw new Error(`unknown NFFT_SIM_ENGINE ${engine} (js, cosim, or boptest)`);
   const next = sim.stepPhysics(values, cat);
   for (const p of cat.points) if (/(^|,)nfftSimEngine(,|$)/.test(p.markers)) next[p.sourceId] = 0;
   return next;
@@ -35,7 +54,7 @@ async function stepOnce(/** @type {any} */ input) {
 if (process.argv[2] === 'catalog') {
   process.stdout.write(JSON.stringify(cat.points.map((p, i) => ({
     name: p.name, sourceId: p.sourceId, dis: p.dis, unit: p.unit || '', objectType: p.objectType,
-    instance: i + 1, initial: p.initial, writable: /(^|,)writable(,|$)/.test(p.markers),
+    instance: p.instance || i + 1, initial: p.initial, writable: /(^|,)writable(,|$)/.test(p.markers),
     source: /** @type {any} */ (p).simSource || null,
   }))));
 } else {

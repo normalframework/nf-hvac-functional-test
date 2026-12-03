@@ -1,0 +1,61 @@
+{
+  "schema": "nf-boptest-office-map/1",
+  "model_id": "boptest_multizone_office_simple_air",
+  "model_file": "models/boptest_multizone_office_simple_air.json",
+  "note": "Sparse catalog map for the one-AHU, five-zone BOPTEST controls benchmark. It does not expose the office site's other 31 zones.",
+  "equipment": {
+    "ahu_1": "rtu-1",
+    "vav_cor": "vav-1-01",
+    "vav_eas": "vav-1-02",
+    "vav_nor": "vav-1-03",
+    "vav_sou": "vav-1-04",
+    "vav_wes": "vav-1-05"
+  },
+  "served_by": {
+    "vav_cor": "ahu_1",
+    "vav_eas": "ahu_1",
+    "vav_nor": "ahu_1",
+    "vav_sou": "ahu_1",
+    "vav_wes": "ahu_1"
+  },
+  "role_suffix": {
+    "outdoor_air_intake_temperature": "oat",
+    "supply_fan_operating_status": "sf-status",
+    "discharge_air_temperature": "dat",
+    "discharge_air_static_pressure": "dsp",
+    "discharge_air_static_pressure_setpoint": "dsp-sp",
+    "discharge_air_temperature_setpoint": "dat-sp",
+    "zone_air_temperature": "zat",
+    "zone_cooling_air_temperature_setpoint": "zat-sp",
+    "discharge_air_volume_flow_rate": "flow",
+    "return_air_temperature": "rat",
+    "mixed_air_temperature": "mat",
+    "supply_fan_electric_power": "sf-power",
+    "supply_fan_speed_command": "sf-speed",
+    "cooling_valve_position_command": "clg-vlv-cmd",
+    "heating_valve_position_command": "htg-vlv-cmd",
+    "outdoor_air_intake_damper_position_command": "oa-dmp-cmd",
+    "return_damper_position_command": "ra-dmp-cmd",
+    "damper_position_command": "dmp-cmd",
+    "terminal_unit_heating_valve_position_command": "rh-cmd"
+  },
+  "writable_suffixes": [
+    "dsp-sp",
+    "dat-sp",
+    "sf-speed",
+    "clg-vlv-cmd",
+    "htg-vlv-cmd",
+    "oa-dmp-cmd",
+    "ra-dmp-cmd",
+    "dmp-cmd",
+    "rh-cmd"
+  ],
+  "point_templates": {
+    "sf-power": {
+      "dis": "BOPTEST supply fan electrical power",
+      "markers": "point,his,discharge,fan,elec,power,sensor",
+      "kind": "Number",
+      "unit": "kW"
+    }
+  }
+}

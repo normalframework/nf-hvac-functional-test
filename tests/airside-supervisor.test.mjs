@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const Engines = require('../hooks/lib/apps/airside-g36/engines.js');
-const { runAirside, priorityGate, policyOf, functionalTestActive } = require('../hooks/lib/apps/airside-g36/supervisor.js');
+const { runAirside, priorityGate, policyOf, functionalTestActive, STATE_FILE, MAX_REPLAY_SAMPLES } = require('../hooks/lib/apps/airside-g36/supervisor.js');
 const Scope = require('../hooks/lib/core/scope.js');
 const { writeState } = require('../hooks/lib/core/persist.js');
 
@@ -139,6 +139,44 @@ test('airside: scope off by default reads and writes nothing', async () => {
   assert.equal(st.ahus[0].reason, 'out_of_scope');
   assert.equal(nf.reads, 0);
   assert.equal(nf.writes.length, 0);
+});
+
+test('continuous replay crosses the old one-day boundary without reseeding either engine', () => {
+  const history = Array.from({ length: 1441 }, (_, i) => ({
+    t: i * 60, fan: true, oat: 18, reqP: Math.floor(i / 2) % 5 < 1 ? 0 : 3, reqC: 0,
+  }));
+  const retained = Engines.trimHistory(history);
+  assert.equal(retained.length, history.length);
+  for (const engine of ['js', 'cdl']) {
+    assert.equal(Engines.replay(engine, retained).dspSp, Engines.replay(engine, history).dspSp);
+  }
+  assert.notEqual(Engines.replay('cdl', history.slice(-1440)).dspSp, Engines.replay('cdl', history).dspSp);
+});
+
+test('replay capacity releases and latches until a fan-off reset instead of silently truncating', async () => {
+  const nf = fakeNf(busy);
+  const root = tmp();
+  const config = siteConfig();
+  const scope = scopeOn(config);
+  nf.commands.push({ id: 1, name: 'g36-ahu-1', active: new Set(['dsp-sp']) });
+  fs.writeFileSync(path.join(root, STATE_FILE), JSON.stringify({ ahus: { 'ahu-1': {
+    engine: 'cdl', command: { id: '1', name: 'g36-ahu-1' },
+    history: Array.from({ length: MAX_REPLAY_SAMPLES }, (_, i) => ({
+      t: T0 / 1000 - (MAX_REPLAY_SAMPLES - i) * 60, fan: true, oat: 18, reqP: 0, reqC: 0,
+    })),
+  } } }));
+  const tick = () => runAirside({ client: nf.client, root, config, scope, engine: 'cdl', nowMs: nf.now, ftActive: false, servicePriority: 13 });
+  assert.equal((await tick()).ahus[0].reason, 'history_capacity');
+  assert.equal(nf.writes.length, 0);
+  assert.equal(nf.commands.length, 0);
+  nf.now += 60000;
+  assert.equal((await tick()).ahus[0].reason, 'history_capacity');
+  nf.values.fan = 0;
+  nf.now += 60000;
+  assert.equal((await tick()).ahus[0].reason, 'fan_off');
+  nf.values.fan = 1;
+  nf.now += 60000;
+  assert.equal((await tick()).ahus[0].action, 'write');
 });
 
 test('airside: dry run computes and records but starts no command', async () => {

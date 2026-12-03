@@ -14,7 +14,8 @@ COPY vendor/open-fdd vendor/open-fdd
 COPY sim-device sim-device
 # NFFT_SIM_ENGINE=js runs the JS teaching plant (not EnergyPlus). NFFT_SIM_ENGINE=cosim with NFFT_COSIM_URL steps a
 # co-sim service instead (sim-device/eplus/cosim_server.py runs live EnergyPlus; see sim-device/eplus/README.md).
+# NFFT_SIM_ENGINE=boptest with NFFT_BOPTEST_URL steps a local BOPTEST 0.9 bench (engine code 4).
 # NFFT_SIM_SPEED: 1 (real time), 10 or 20 times faster; each step is still one plant step.
-ENV NFFT_SIM_STEP_S=60 NFFT_SIM_SPEED=1 NFFT_SIM_ENGINE=js NFFT_COSIM_STATE=/tmp/nfft-cosim-session.json
+ENV NFFT_SIM_STEP_S=60 NFFT_SIM_SPEED=1 NFFT_SIM_ENGINE=js NFFT_COSIM_STATE=/tmp/nfft-cosim-session.json NFFT_BOPTEST_STATE=/tmp/nfft-boptest-session.json
 ENTRYPOINT ["python", "sim-device/device.py"]
 CMD ["--name", "nfft-sim-device", "--instance", "3990001"]

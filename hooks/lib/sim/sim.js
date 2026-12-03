@@ -858,7 +858,20 @@ async function runDevice(http, options, ctx) {
     found.push(...pts.filter((/** @type {any} */ p) => p.attrs && p.attrs.device_prop_object_name === SIM_DEVICE_NAME));
     if (pts.length < 500) break;
   }
-  const cat = catalog(undefined, { layout: 'office' });
+  const boptestOption = unwrapOption(options.simulatorBoptestModel);
+  let cat;
+  if (boptestOption !== undefined && boptestOption !== null && String(boptestOption).trim()) {
+    if (typeof boptestOption !== 'string') throw new Error('simulatorBoptestModel must be a JSON string');
+    let project;
+    try { project = JSON.parse(boptestOption); } catch { throw new Error('simulatorBoptestModel must contain valid JSON'); }
+    const { boptestCatalog, validateBoptestProject } = require('./boptest_catalog.js');
+    const valid = validateBoptestProject(project);
+    if (!valid.ok) throw new Error(`simulatorBoptestModel invalid: ${valid.errors.join('; ')}`);
+    cat = boptestCatalog(valid);
+    const engineRow = found.find((p) => p.name === `${NAME_PREFIX}rtu-1.sim-engine`);
+    const engineValue = scalarPointValue(engineRow && engineRow.latestValue);
+    if (engineValue !== null && engineValue !== 4) throw new Error(`simulatorBoptestModel selected but device engine point reports ${engineValue}, expected BOPTEST code 4`);
+  } else cat = catalog(undefined, { layout: 'office' });
   const listing = { objects: found.filter((p) => String(p.name || '').startsWith(NAME_PREFIX)).map((p) => ({ uuid: p.uuid, objectId: { objectType: p.attrs.type || 'OBJECT_ANALOG_VALUE', instance: Number(p.attrs.instance) }, props: [{ property: 'PROP_OBJECT_NAME', value: { characterString: p.name } }] })) };
   const missing = cat.points.filter((p) => !listing.objects.some((o) => o.props[0].value.characterString === p.name)).length;
   if (!listing.objects.length) return { ok: true, skipped: 'no_sim_device', backend: 'device', created: 0, patched: 0 };
@@ -883,7 +896,24 @@ async function runDevice(http, options, ctx) {
       siteConfig = { bound: built.bound, equipment: built.config.equipment.length };
     }
   }
-  return { ok: true, backend: 'device', created: 0, patched: 0, tagged: tags.length, missing, points: cat.points.length, layout: 'office', site_config: siteConfig };
+  return {
+    ok: true, backend: 'device', created: 0, patched: 0, tagged: tags.length, missing, points: cat.points.length,
+    layout: cat.simMetadata && cat.simMetadata.engine === 'boptest' ? 'boptest' : 'office', site_config: siteConfig,
+    ...(cat.simMetadata ? { identity_status: cat.simMetadata.identity_status, model_id: cat.simMetadata.model_id } : {}),
+  };
+}
+
+function scalarPointValue(value) {
+  let x = value;
+  for (let i = 0; i < 3 && x && typeof x === 'object'; i += 1) {
+    const key = ['value', 'double', 'float', 'real', 'integer', 'int', 'unsigned', 'boolean', 'bool', 'enumerated'].find((name) => name in x);
+    x = key ? x[key] : null;
+  }
+  if (x === true || x === 'true' || x === 'active') return 1;
+  if (x === false || x === 'false' || x === 'inactive') return 0;
+  if (x === null || x === undefined || x === '') return null;
+  const n = Number(x);
+  return Number.isFinite(n) ? n : null;
 }
 
 /**
@@ -924,16 +954,22 @@ async function tagBatchSize(http, expectedRecords) {
 function tagPayload(cat, listing, planned, createdThisTick) {
   /** @type {any[]} */
   const out = [];
+  const simMetadata = cat.simMetadata && cat.simMetadata.engine === 'boptest' ? cat.simMetadata : null;
+  /** @type {Record<string, string>} */
+  const projectAttrs = simMetadata ? {
+    nfftSimBindingId: String(simMetadata.binding_id || ''),
+    nfftSimIdentityStatus: String(simMetadata.identity_status || 'configured_unverified'),
+  } : {};
   out.push({
     uuid: stableUuid(`site:${cat.site.id}`),
     name: cat.site.dis,
     layer: 'model',
     pointType: 'SITE',
-    attrs: { id: cat.site.id, dis: cat.site.dis, markers: cat.site.markers },
+    attrs: { id: cat.site.id, dis: cat.site.dis, markers: cat.site.markers, ...projectAttrs },
   });
   for (const e of cat.equipment) {
     /** @type {Record<string, string>} */
-    const attrs = { id: e.id, dis: e.dis, markers: e.markers, siteRef: e.siteRef };
+    const attrs = { id: e.id, dis: e.dis, markers: e.markers, siteRef: e.siteRef, ...projectAttrs };
     if (e.airRef) attrs.airRef = e.airRef;
     if (e.feeds) attrs.feeds = e.feeds;
     if (e.isFedBy) attrs.isFedBy = e.isFedBy;
@@ -952,23 +988,35 @@ function tagPayload(cat, listing, planned, createdThisTick) {
   const ours = new Set([...(planned.patch || []).map((/** @type {any} */ p) => p.name), ...createdNames]);
   for (const p of cat.points) {
     if (!ours.has(p.name) && planned.create.some((/** @type {any} */ c) => c.name === p.name)) continue;
+    /** @type {Record<string, string>} */
     const attrs = {
       id: p.sourceId.startsWith(ID_PREFIX) ? p.sourceId : ID_PREFIX + p.sourceId,
       dis: p.dis,
       markers: p.markers,
       siteRef: p.siteRef,
       equipRef: p.equipRef,
+      ...projectAttrs,
     };
     if (p.kind) attrs.kind = p.kind;
     if (p.unit) attrs.unit = p.unit;
     if (p.simOnly) /** @type {any} */ (attrs).nfftSimOnly = 'true';
     if (p.simSource) /** @type {any} */ (attrs).nfftSimSource = p.simSource;
     if (/(^|,)nfftSimEngine(,|$)/.test(p.markers) && office.LAYOUT.eplus) {
-      // The engine point names the co-sim model it would run, from the layout data model; its value says which plant
-      // actually ran (0 JS teaching plant, 1 live EnergyPlus, 2 external co-sim, 3 fake co-sim).
-      /** @type {any} */ (attrs).nfftSimModel = String(office.LAYOUT.eplus.model_id);
-      /** @type {any} */ (attrs).nfftSimEngineVersion = String(office.LAYOUT.eplus.energyplus_version || '');
-      /** @type {any} */ (attrs).nfftSimTimestepMin = String(office.LAYOUT.eplus.timestep_minutes || 1);
+      const simMetadata = cat.simMetadata || null;
+      if (simMetadata && simMetadata.engine === 'boptest') {
+        // BOPTEST is the runtime; physics-stack details come only from the selected model binding.
+        /** @type {any} */ (attrs).nfftSimModel = String(simMetadata.model_id || '');
+        /** @type {any} */ (attrs).nfftSimBackendVersion = String(simMetadata.backend_version || '');
+        /** @type {any} */ (attrs).nfftSimTimestepSeconds = String(simMetadata.step_seconds || '');
+        /** @type {any} */ (attrs).nfftSimPhysicsStack = JSON.stringify(simMetadata.physics_stack || {});
+        /** @type {any} */ (attrs).nfftSimIdentityStatus = String(simMetadata.identity_status || 'not_provided');
+        /** @type {any} */ (attrs).nfftSimBindingId = String(simMetadata.binding_id || '');
+      } else {
+        // The native EnergyPlus metadata belongs only to the office co-sim catalog.
+        /** @type {any} */ (attrs).nfftSimModel = String(office.LAYOUT.eplus.model_id);
+        /** @type {any} */ (attrs).nfftSimEngineVersion = String(office.LAYOUT.eplus.energyplus_version || '');
+        /** @type {any} */ (attrs).nfftSimTimestepMin = String(office.LAYOUT.eplus.timestep_minutes || 1);
+      }
     }
     if (p.roleRef) /** @type {any} */ (attrs).roleRef = p.roleRef;
     /** @type {{ name: string, layer: string, attrs: any, uuid?: string }} */

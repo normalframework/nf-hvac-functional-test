@@ -4,6 +4,7 @@
 name: ci
 
 on:
+  workflow_dispatch:
   push:
     branches: [main, "v0.1/**"]
   pull_request:
@@ -50,6 +51,9 @@ jobs:
 
       - name: EnergyPlus co-sim map (Python unit tests, no EnergyPlus)
         run: python3 -m unittest discover -s sim-device/eplus -v
+
+      - name: Simulator sensor quality (no BACnet)
+        run: python3 -m unittest discover -s sim-device -p 'test_*.py' -v
 
       - name: Generated files and examples
         run: |

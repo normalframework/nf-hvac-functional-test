@@ -44,10 +44,11 @@ const BOUNDS = Object.freeze({
  */
 
 /**
- * Keep the samples since the supply fan last started, at most `maxSamples` (oldest dropped).
+ * Preserve the complete fan-on controller replay. Only display/export callers may request
+ * a truncated view; the supervisor releases at its replay budget instead of reseeding.
  * @param {Sample[]} history @param {number} [maxSamples]
  */
-function trimHistory(history, maxSamples = 1440) {
+function trimHistory(history, maxSamples = Infinity) {
   let start = 0;
   for (let i = 1; i < history.length; i += 1) if (history[i].fan && !history[i - 1].fan) start = i;
   const kept = history.slice(start);

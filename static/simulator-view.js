@@ -28,6 +28,8 @@
     let busy = false;
     let error = '';
     let loadedAt = 0;
+    /** @type {{ status: string, excluded: number }} */
+    let simScope = { status: 'not_boptest', excluded: 0 };
     /** @type {any} */
     let timer = null;
     /** @type {'si'|'imperial'} */
@@ -45,7 +47,10 @@
       if (busy) return;
       busy = true;
       try {
-        records = await o.api.queryAll({ layer: 'model' });
+        const modelRows = await o.api.queryAll({ layer: 'model' });
+        const scoped = OV.scopeBoptestRecords(modelRows);
+        records = scoped.records;
+        simScope = scoped;
         error = '';
         loadedAt = Date.now();
         if (o.api.target && (!target || Date.now() - (target.at || 0) > 60000)) {
@@ -99,6 +104,8 @@
           }, 'sim-source-seg'),
           d.el('span', { class: `pill ${testTarget === 'live' ? (signed ? 'ok' : 'op-warn') : ''}`, title: gate, text: `test target: ${testTarget}${testTarget === 'live' && !signed ? ' (locked)' : ''}` })),
         source === 'sim' ? engineLine(m) : null,
+        source === 'sim' && simScope.status === 'ambiguous' ? d.el('p', { class: 'hint', text: 'BOPTEST project scope is ambiguous; simulator records are hidden until one active model binding is identifiable.' }) : null,
+        source === 'sim' && simScope.status === 'unscoped' ? d.el('p', { class: 'hint', text: 'BOPTEST project scope is not tagged; simulator records are hidden until the selected model binding is tagged.' }) : null,
         d.el('p', { class: 'hint sim-gate', text: `${gate} The test target is the app's testTarget setting in NF; this switch only changes what the schematic shows.` }));
     }
 

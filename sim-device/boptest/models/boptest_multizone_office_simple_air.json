@@ -1,0 +1,364 @@
+{
+ "schema": "nf-sim-backend-model/1",
+ "model_id": "boptest_multizone_office_simple_air",
+ "backend": "boptest",
+ "testcase": "multizone_office_simple_air",
+ "backend_version": "0.9.0",
+ "description": "BOPTEST multizone_office_simple_air: 1 air handler, 5 VAV zones. No damper position or airflow setpoint measurements.",
+ "physics_stack": {
+  "hvac": "Modelica Buildings VAVReheat",
+  "envelope": "Modelica Buildings thermal-zone model",
+  "provenance": "upstream multizone_office_simple_air TestCase.mo and wrapped.mo",
+  "energyplus_version": null
+ },
+ "step_seconds": 60,
+ "start_time_s": 16848000,
+ "warmup_period_s": 86400,
+ "numerics": {
+  "note": "start at model second 16848000 (July 15 00:00), one day warmup on the model own control"
+ },
+ "equipment": [
+  {
+   "id": "ahu_1",
+   "type": "ahu",
+   "serves": [
+    "vav_cor",
+    "vav_eas",
+    "vav_nor",
+    "vav_sou",
+    "vav_wes"
+   ],
+   "points": {
+    "outdoor_air_intake_temperature": {
+     "read": "weaSta_reaWeaTDryBul_y",
+     "convert": "K>degC",
+     "note": "model weather, not an intake sensor",
+     "model_unit": "K"
+    },
+    "supply_fan_electric_power": {
+     "read": "hvac_reaAhu_PFanSup_y",
+     "convert": "W>kW",
+     "source_quantity": "modeled supply-fan electrical power",
+     "model_unit": "W"
+    },
+    "supply_fan_operating_status": {
+     "derive": {
+      "kind": "threshold",
+      "from": "hvac_reaAhu_PFanSup_y",
+      "above": 10,
+      "note": "on when modeled supply fan power exceeds 10 W; derived"
+     },
+     "model_unit": "W"
+    },
+    "discharge_air_temperature": {
+     "read": "hvac_reaAhu_TSup_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "discharge_air_static_pressure": {
+     "read": "hvac_reaAhu_dp_sup_y",
+     "model_unit": "Pa"
+    },
+    "discharge_air_static_pressure_setpoint": {
+     "read": "hvac_oveAhu_dpSet_u",
+     "write": "hvac_oveAhu_dpSet_u",
+     "range": [
+      25,
+      400
+     ],
+     "model_unit": "Pa"
+    },
+    "discharge_air_temperature_setpoint": {
+     "read": "hvac_oveAhu_TSupSet_u",
+     "write": "hvac_oveAhu_TSupSet_u",
+     "convert": "K>degC",
+     "range": [
+      12,
+      18
+     ],
+     "model_unit": "K"
+    },
+    "return_air_temperature": {
+     "read": "hvac_reaAhu_TRet_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "mixed_air_temperature": {
+     "read": "hvac_reaAhu_TMix_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "supply_fan_speed_command": {
+     "read": "hvac_oveAhu_yFan_u",
+     "write": "hvac_oveAhu_yFan_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable supply-fan speed command; input echo, not separate feedback"
+    },
+    "cooling_valve_position_command": {
+     "read": "hvac_oveAhu_yCoo_u",
+     "write": "hvac_oveAhu_yCoo_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable cooling-coil valve command; input echo"
+    },
+    "heating_valve_position_command": {
+     "read": "hvac_oveAhu_yHea_u",
+     "write": "hvac_oveAhu_yHea_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable heating-coil valve command; input echo"
+    },
+    "outdoor_air_intake_damper_position_command": {
+     "read": "hvac_oveAhu_yOA_u",
+     "write": "hvac_oveAhu_yOA_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable outdoor-air damper command; input echo"
+    },
+    "return_damper_position_command": {
+     "read": "hvac_oveAhu_yRet_u",
+     "write": "hvac_oveAhu_yRet_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable return-air damper command; input echo"
+    }
+   }
+  },
+  {
+   "id": "vav_cor",
+   "type": "vav",
+   "points": {
+    "zone_air_temperature": {
+     "read": "hvac_reaZonCor_TZon_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "zone_cooling_air_temperature_setpoint": {
+     "read": "hvac_oveZonSupCor_TZonCooSet_u",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "discharge_air_volume_flow_rate": {
+     "read": "hvac_reaZonCor_V_flow_y",
+     "convert": "m3/s>L/s",
+     "model_unit": "m3/s"
+    },
+    "damper_position_command": {
+     "read": "hvac_oveZonActCor_yDam_u",
+     "write": "hvac_oveZonActCor_yDam_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal damper command; input echo (this testcase has no independent damper measurement)"
+    },
+    "terminal_unit_heating_valve_position_command": {
+     "read": "hvac_oveZonActCor_yReaHea_u",
+     "write": "hvac_oveZonActCor_yReaHea_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal reheat command; input echo"
+    }
+   }
+  },
+  {
+   "id": "vav_eas",
+   "type": "vav",
+   "points": {
+    "zone_air_temperature": {
+     "read": "hvac_reaZonEas_TZon_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "zone_cooling_air_temperature_setpoint": {
+     "read": "hvac_oveZonSupEas_TZonCooSet_u",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "discharge_air_volume_flow_rate": {
+     "read": "hvac_reaZonEas_V_flow_y",
+     "convert": "m3/s>L/s",
+     "model_unit": "m3/s"
+    },
+    "damper_position_command": {
+     "read": "hvac_oveZonActEas_yDam_u",
+     "write": "hvac_oveZonActEas_yDam_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal damper command; input echo (this testcase has no independent damper measurement)"
+    },
+    "terminal_unit_heating_valve_position_command": {
+     "read": "hvac_oveZonActEas_yReaHea_u",
+     "write": "hvac_oveZonActEas_yReaHea_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal reheat command; input echo"
+    }
+   }
+  },
+  {
+   "id": "vav_nor",
+   "type": "vav",
+   "points": {
+    "zone_air_temperature": {
+     "read": "hvac_reaZonNor_TZon_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "zone_cooling_air_temperature_setpoint": {
+     "read": "hvac_oveZonSupNor_TZonCooSet_u",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "discharge_air_volume_flow_rate": {
+     "read": "hvac_reaZonNor_V_flow_y",
+     "convert": "m3/s>L/s",
+     "model_unit": "m3/s"
+    },
+    "damper_position_command": {
+     "read": "hvac_oveZonActNor_yDam_u",
+     "write": "hvac_oveZonActNor_yDam_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal damper command; input echo (this testcase has no independent damper measurement)"
+    },
+    "terminal_unit_heating_valve_position_command": {
+     "read": "hvac_oveZonActNor_yReaHea_u",
+     "write": "hvac_oveZonActNor_yReaHea_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal reheat command; input echo"
+    }
+   }
+  },
+  {
+   "id": "vav_sou",
+   "type": "vav",
+   "points": {
+    "zone_air_temperature": {
+     "read": "hvac_reaZonSou_TZon_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "zone_cooling_air_temperature_setpoint": {
+     "read": "hvac_oveZonSupSou_TZonCooSet_u",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "discharge_air_volume_flow_rate": {
+     "read": "hvac_reaZonSou_V_flow_y",
+     "convert": "m3/s>L/s",
+     "model_unit": "m3/s"
+    },
+    "damper_position_command": {
+     "read": "hvac_oveZonActSou_yDam_u",
+     "write": "hvac_oveZonActSou_yDam_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal damper command; input echo (this testcase has no independent damper measurement)"
+    },
+    "terminal_unit_heating_valve_position_command": {
+     "read": "hvac_oveZonActSou_yReaHea_u",
+     "write": "hvac_oveZonActSou_yReaHea_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal reheat command; input echo"
+    }
+   }
+  },
+  {
+   "id": "vav_wes",
+   "type": "vav",
+   "points": {
+    "zone_air_temperature": {
+     "read": "hvac_reaZonWes_TZon_y",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "zone_cooling_air_temperature_setpoint": {
+     "read": "hvac_oveZonSupWes_TZonCooSet_u",
+     "convert": "K>degC",
+     "model_unit": "K"
+    },
+    "discharge_air_volume_flow_rate": {
+     "read": "hvac_reaZonWes_V_flow_y",
+     "convert": "m3/s>L/s",
+     "model_unit": "m3/s"
+    },
+    "damper_position_command": {
+     "read": "hvac_oveZonActWes_yDam_u",
+     "write": "hvac_oveZonActWes_yDam_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal damper command; input echo (this testcase has no independent damper measurement)"
+    },
+    "terminal_unit_heating_valve_position_command": {
+     "read": "hvac_oveZonActWes_yReaHea_u",
+     "write": "hvac_oveZonActWes_yReaHea_u",
+     "convert": "1>%",
+     "range": [
+      0,
+      100
+     ],
+     "model_unit": "1",
+     "note": "overwritable terminal reheat command; input echo"
+    }
+   }
+  }
+ ]
+}

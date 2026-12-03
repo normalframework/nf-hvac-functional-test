@@ -17,7 +17,7 @@ const require = createRequire(import.meta.url);
 const sim = require('../hooks/lib/sim/sim.js');
 const simSiteConfig = require('../hooks/lib/sim/sim_site_config.js');
 const Scope = require('../hooks/lib/core/scope.js');
-const { runAirside } = require('../hooks/lib/apps/airside-g36/supervisor.js');
+const { runAirside, STATE_FILE } = require('../hooks/lib/apps/airside-g36/supervisor.js');
 const { CosimClient, stepCosimDetailed } = require('../sim-device/cosim-client.js');
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith('--') ? [...acc, [a.slice(2), all[i + 1]]] : acc), /** @type {[string, string][]} */ ([])));
@@ -112,10 +112,18 @@ try {
   values = { ...values, ...first.values };
   simMs = toMs(first.record.simulation_time);
 for (let i = 0; i < minutes; i += 1) {
+  const tHook = performance.now();
   const status = await runAirside({ client: nf, root, config, scope, engine, nowMs: simMs, ftActive: false, servicePriority: 13, periodS: 60 });
+  const hookMs = performance.now() - tHook;
+  // The sample the hook just stored (its T&R inputs): what the reference replay is fed.
+  const st = JSON.parse(fs.readFileSync(path.join(root, STATE_FILE), 'utf8'));
+  const hist = st.ahus && st.ahus[ahuId] && st.ahus[ahuId].history;
+  const sample = hist && hist.length ? hist[hist.length - 1] : null;
   for (const [sid, v] of held) values[sid] = v;
   const a = status.ahus.find((/** @type {any} */ x) => x.id === ahuId);
+  const tPlant = performance.now();
   const r = await stepCosimDetailed(client, cat, values, [...held.keys()]);
+  const plantMs = performance.now() - tPlant;
   values = { ...values, ...r.values };
   for (const [sid, v] of held) values[sid] = v;
   simMs = toMs(r.record.simulation_time);
@@ -137,6 +145,8 @@ for (let i = 0; i < minutes; i += 1) {
     dsp_synthetic_pa: values[`${ahu}.dsp`] ?? null,
     fan_speed_synthetic_pct: values[`${ahu}.sf-speed-fb`] ?? null,
     rejected: r.record.error ? r.record.error.message : null,
+    sample,
+    hook_ms: Math.round(hookMs * 10) / 10, plant_ms: Math.round(plantMs * 10) / 10, step_ms: Math.round((hookMs + plantMs) * 10) / 10,
   });
 }
 } catch (e) {
@@ -151,6 +161,9 @@ const num = (/** @type {any[]} */ xs) => xs.filter((x) => typeof x === 'number' 
 const mean = (/** @type {any[]} */ xs) => { const n = num(xs); return n.length ? n.reduce((s, x) => s + x, 0) / n.length : null; };
 const sum = (/** @type {any[]} */ xs) => num(xs).reduce((s, x) => s + x, 0);
 const on = rows.filter((r) => r.fan_status_derived === 1);
+/** @param {number[]} xs @param {number} p */
+const pct = (xs, p) => { const s = num(xs).sort((a, b) => a - b); return s.length ? s[Math.max(0, Math.min(s.length - 1, Math.ceil((p / 100) * s.length) - 1))] : null; };
+const lat = (/** @type {string} */ k) => { const xs = rows.map((r) => r[k]); return { p50: pct(xs, 50), p95: pct(xs, 95), p99: pct(xs, 99), max: pct(xs, 100), mean: mean(xs) }; };
 const summary = {
   engine, url, minutes, start: rows[0] && rows[0].t, end: rows.at(-1) && rows.at(-1).t, wall_s: Math.round((Date.now() - t0) / 1000),
   session_engine: client.info && client.info.engine,
@@ -170,6 +183,8 @@ const summary = {
   fan_power_index_synthetic: mean(on.map((r) => (typeof r.fan_speed_synthetic_pct === 'number' ? (r.fan_speed_synthetic_pct / 100) ** 3 : null))),
   rejected_steps: rows.filter((r) => r.rejected).length,
   fast_forward_steps: ff,
+  latency_ms: { hook: lat('hook_ms'), plant_step: lat('plant_ms'), closed_loop_step: lat('step_ms') },
+  host: { platform: process.platform, arch: process.arch, cpus: os.cpus().length, cpu_model: os.cpus()[0] && os.cpus()[0].model, node: process.version },
   capabilities: { run_period_calendar_start: caps.run_period_calendar_start, operational_start_simulation_time: caps.operational_start_simulation_time },
 };
 fs.writeFileSync(out, JSON.stringify({ summary, rows }, null, 1));

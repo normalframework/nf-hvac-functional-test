@@ -19,6 +19,15 @@ explicitly superseded there. A working compiler or benchmark is not a qualified 
 
 ## Simulator product and UI direction
 
+December 3 UI amendment: keep simulator operation, Modelica assembly and optional CDL algorithm inspection in
+separate views/tabs. The SDK example has read-only source/diagram views, not a native Modelica editor. Follow
+[the SDK UI specification](https://github.com/normalframework/boptest-sdk/blob/main/examples/AGENTS.md) for its
+HTML/CSS/JavaScript/SVG stack, NF/OpenFDD theme/unit preferences, upstream backend ownership and diagram attribution.
+Keep all numerical work SI; display conversion does not alter model commands. Show live block values/activity only
+when the selected model exposes and validates those signals. Native CDL images are source diagrams, not live traces.
+Use OMEdit for actual Modelica block/connection edits; do not create a custom browser compiler/editor merely for
+movable widgets. Presentation layout changes must not silently change model equations or bypass qualification.
+
 User decision, December 2, 2026: this repository is the main simulator application. Extend its existing
 graph-driven dashboards, hooks and semantic bindings. The uploaded equipment-training HTML archive is a
 visual reference only; do not import its site-specific data or JavaScript plant equations as the physics backend.

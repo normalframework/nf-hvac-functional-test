@@ -26,12 +26,14 @@ coordinator/client is quarantined research outside the production path, not a de
 
 ## Standalone small model and UI
 
-The [SDK PR #3](https://github.com/normalframework/boptest-sdk/pull/3) implementation is at `3cf7973`.
-Its optional collapsed Modelica wiring diagram shows returned internal/applied requests and temperatures.
-NF/OpenFDD-style theme and Celsius/Fahrenheit switches persist preferences. Commands remain SI/K; neither
-toggle advances the model, and repeated unit changes preserve the requested temperature. The final UI passed
-20 offline browser tests and another real 40-step model run, including desktop/mobile theme and unit checks.
-The optional BACnet bridge and CLI/graph/qualification tools are retained. The coupled example source is in the SDK repository
+The [SDK PR #5](https://github.com/normalframework/boptest-sdk/pull/5) source-view and Run/Stop update merged
+December 3 at `ca0935a9894a3026634f36d702a57eb23f7fb5a2`. The thermostat has serialized Run/Stop controls
+and a repeating minute indicator. Algorithm inspection is a separate source-only page with Modelica source,
+the native static G36 CDL diagram/source, and plain thermostat source; it does not show a live wiring diagram
+or inferred internal CDL activity. NF/OpenFDD-style theme and Celsius/Fahrenheit switches persist preferences.
+Commands remain SI/K; display toggles do not advance the model. The UI passed 20 offline browser tests and a
+real 40-step run, including desktop/mobile theme and unit checks; PR #5 additionally verified 40 manual steps,
+three automatic steps, release, and the 390 px layout. The optional BACnet bridge and CLI/graph/qualification tools are retained. The coupled example source is in the SDK repository
 at [`examples/single-zone-spawn/`](https://github.com/normalframework/boptest-sdk/tree/3cf7973/examples/single-zone-spawn),
 and its qualification summary is in [`docs/SINGLE_ZONE_QUALIFICATION.md`](https://github.com/normalframework/boptest-sdk/blob/3cf7973/docs/SINGLE_ZONE_QUALIFICATION.md).
 

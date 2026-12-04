@@ -47,7 +47,15 @@ function fakeBoptest(model, o = {}) {
     const body = init && init.body ? JSON.parse(init.body) : undefined;
     calls.push({ method: init.method, u, body, hasSignal: Boolean(init.signal) });
     if (u === 'version') return ok({ version: o.version || '0.9.0' });
-    if (u.startsWith('testcases/')) return { status: 200, text: async () => JSON.stringify({ testid: 'x1' }) };
+    if (u.startsWith('testcases/')) {
+      if (o.failSelect) throw new Error('The operation was aborted due to timeout');
+      return { status: 200, text: async () => JSON.stringify({ testid: o.missingTestId ? undefined : 'x1' }) };
+    }
+    if (u.startsWith('status/')) {
+      if (o.failStatus) throw new Error('status request failed');
+      const status = o.statuses && o.statuses.length ? o.statuses.shift() : (o.status || 'Running');
+      return { status: 200, text: async () => JSON.stringify(status) };
+    }
     if (u.startsWith('initialize/')) return ok({ time: t });
     if (u.startsWith('step/') && init.method === 'PUT') { step = body.step; return ok(null); }
     if (u.startsWith('step/')) return ok(o.reportStep ?? step);
@@ -187,6 +195,49 @@ test('GET version must match the model backend pin before selecting a testcase',
   const b = new BoptestBackend({ baseUrl: 'http://bench', model, fetchImpl: fb.fetchImpl });
   await assert.rejects(b.start(), /boptest version.*requires 0.9.0/);
   assert.equal(fb.calls.filter((c) => c.u.startsWith('testcases/')).length, 0);
+});
+
+test('select-async owns the returned test ID and waits for upstream Running status', async () => {
+  const model = load('boptest_multizone_office_simple_air.json');
+  const fb = fakeBoptest(model, { statuses: ['Queued', 'Running'] });
+  const b = new BoptestBackend({ baseUrl: 'http://bench', model, fetchImpl: fb.fetchImpl, queuePollMs: 1 });
+  await b.start();
+  assert.equal(b.testid, 'x1');
+  assert.equal(b.state, 'running');
+  assert.equal(fb.calls.filter((c) => c.u.endsWith('/select-async')).length, 1);
+  assert.equal(fb.calls.filter((c) => c.u.endsWith('/select')).length, 0);
+  assert.equal(fb.calls.filter((c) => c.u === 'status/x1').length, 2);
+});
+
+test('ambiguous select failure is not retried and does not invent an ID for cleanup', async () => {
+  const model = load('boptest_multizone_office_simple_air.json');
+  const fb = fakeBoptest(model, { failSelect: true });
+  const b = new BoptestBackend({ baseUrl: 'http://bench', model, fetchImpl: fb.fetchImpl });
+  await assert.rejects(b.start(), /select_unknown.*outcome is unknown.*must not be retried automatically/);
+  assert.equal(b.state, 'fault');
+  await assert.rejects(b.start(), /cannot start session in fault/);
+  assert.equal(fb.calls.filter((c) => c.u.endsWith('/select-async')).length, 1);
+  assert.equal(fb.calls.filter((c) => c.u.startsWith('stop/')).length, 0);
+});
+
+test('queued allocation timeout stops its known test ID once and never initializes it', async () => {
+  const model = load('boptest_multizone_office_simple_air.json');
+  const fb = fakeBoptest(model, { status: 'Queued' });
+  const b = new BoptestBackend({ baseUrl: 'http://bench', model, fetchImpl: fb.fetchImpl, queueTimeoutMs: 15, queuePollMs: 2 });
+  await assert.rejects(b.start(), /boptest queue_timeout/);
+  assert.equal(fb.calls.filter((c) => c.u.endsWith('/select-async')).length, 1);
+  assert.equal(fb.calls.filter((c) => c.u === 'status/x1').length >= 1, true);
+  assert.equal(fb.calls.filter((c) => c.u.startsWith('stop/')).length, 1);
+  assert.equal(fb.calls.filter((c) => c.u.startsWith('initialize/')).length, 0);
+});
+
+test('status failure cleans up the known asynchronous allocation once', async () => {
+  const model = load('boptest_multizone_office_simple_air.json');
+  const fb = fakeBoptest(model, { failStatus: true });
+  const b = new BoptestBackend({ baseUrl: 'http://bench', model, fetchImpl: fb.fetchImpl });
+  await assert.rejects(b.start(), /boptest http.*status\/x1/);
+  assert.equal(fb.calls.filter((c) => c.u.startsWith('stop/')).length, 1);
+  assert.equal(fb.calls.filter((c) => c.u.startsWith('initialize/')).length, 0);
 });
 
 test('runtime input bounds fail closed by default and intersect only under explicit policy', async () => {

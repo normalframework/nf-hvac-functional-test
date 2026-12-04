@@ -36,7 +36,8 @@ const uuidOf = (/** @type {string} */ eq, /** @type {string} */ role) => `bop:${
 class BoptestBackend {
   /**
    * @param {{ baseUrl: string, model: any, fetchImpl?: typeof fetch, timeoutMs?: number, initTimeoutMs?: number,
-   *   clock?: () => number, rangePolicy?: 'strict'|'intersect_declared_limits' }} o
+   *   selectTimeoutMs?: number, queueTimeoutMs?: number, queuePollMs?: number, clock?: () => number,
+   *   rangePolicy?: 'strict'|'intersect_declared_limits' }} o
    */
   constructor(o) {
     const v = validateModel(o.model);
@@ -46,6 +47,12 @@ class BoptestBackend {
     this.fetch = o.fetchImpl || fetch;
     this.timeoutMs = o.timeoutMs || 30000;
     this.initTimeoutMs = o.initTimeoutMs || 10 * 60000;
+    this.selectTimeoutMs = o.selectTimeoutMs ?? 15000;
+    this.queueTimeoutMs = o.queueTimeoutMs ?? 180000;
+    this.queuePollMs = o.queuePollMs ?? 1000;
+    if (![this.selectTimeoutMs, this.queueTimeoutMs, this.queuePollMs].every((n) => Number.isFinite(n) && n > 0)) {
+      throw new Error('boptest select and queue timeouts must be finite positive numbers');
+    }
     this.clock = o.clock || (() => Date.now());
     this.rangePolicy = o.rangePolicy || 'strict';
     if (!['strict', 'intersect_declared_limits'].includes(this.rangePolicy)) {
@@ -102,7 +109,7 @@ class BoptestBackend {
     return d.payload;
   }
 
-  /** Select, initialize, set and verify the step, discover the test case's points and check the model's names exist. */
+  /** Select asynchronously, own the queued test ID, initialize, verify the step and discover model metadata. */
   async start() {
     if (this.state !== 'new') throw new BoptestError('state', `cannot start session in ${this.state}`);
     this.state = 'starting';
@@ -115,9 +122,17 @@ class BoptestBackend {
     if (this.serverVersion !== this.model.backend_version) {
       throw new BoptestError('version', `server reports ${this.serverVersion}, model requires ${this.model.backend_version}`);
     }
-    const sel = await this.call('POST', `testcases/${this.model.testcase}/select`, undefined, this.initTimeoutMs);
-    if (!sel.testid) throw new BoptestError('select', 'no testid');
+    let sel;
+    try {
+      sel = await this.call('POST', `testcases/${encodeURIComponent(this.model.testcase)}/select-async`, {}, this.selectTimeoutMs);
+    } catch (error) {
+      throw new BoptestError('select_unknown', `select-async failed before returning a test ID; allocation outcome is unknown and must not be retried automatically (${error.message || error})`);
+    }
+    if (!sel || typeof sel.testid !== 'string' || sel.testid.length === 0) {
+      throw new BoptestError('select_unknown', 'select-async returned no test ID; allocation outcome is unknown and must not be retried automatically');
+    }
     this.testid = String(sel.testid);
+    await this.waitUntilRunning(this.testid);
     const init = await this.payload('PUT', `initialize/${this.testid}`, { start_time: this.model.start_time_s, warmup_period: this.model.warmup_period_s }, this.initTimeoutMs);
     await this.payload('PUT', `step/${this.testid}`, { step: this.stepSeconds });
     const step = Number(await this.payload('GET', `step/${this.testid}`));
@@ -153,6 +168,25 @@ class BoptestBackend {
       }
       this.state = 'fault';
       throw error;
+    }
+  }
+
+  /** Wait on the known upstream test ID; start() stops it if allocation polling fails or times out. */
+  async waitUntilRunning(testid) {
+    const deadline = Date.now() + this.queueTimeoutMs;
+    while (true) {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) {
+        throw new BoptestError('queue_timeout', `test ${testid} did not reach Running before the ${this.queueTimeoutMs} ms allocation deadline`);
+      }
+      const status = await this.call('GET', `status/${encodeURIComponent(testid)}`, undefined, Math.min(this.timeoutMs, remainingMs));
+      if (status === 'Running') return;
+      if (status !== 'Queued') throw new BoptestError('queue_state', `test ${testid} returned unexpected status ${JSON.stringify(status)}`);
+      const delayMs = Math.min(this.queuePollMs, deadline - Date.now());
+      if (delayMs <= 0) {
+        throw new BoptestError('queue_timeout', `test ${testid} remained Queued until the ${this.queueTimeoutMs} ms allocation deadline`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
   }
 

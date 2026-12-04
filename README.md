@@ -6,11 +6,42 @@ roles), runs in simulation first, and labels every plotted value with where it c
 
 > Status: the functional test app is implemented (dry-run by default); Guideline 36 trim and respond and the chiller
 > plant run on the simulator; every other system type LBNL covers in CDL has a placeholder app
-> ([docs/CDL_COVERAGE.md](docs/CDL_COVERAGE.md)). Install: [docs/INSTALL.md](docs/INSTALL.md).
+> ([docs/CDL_COVERAGE.md](docs/CDL_COVERAGE.md)). Install: [docs/INSTALL.md](docs/INSTALL.md). Planned work:
+> [docs/ROADMAP.md](docs/ROADMAP.md).
 
-![Chiller plant dashboards, one simulated season (simulator)](docs/screenshots/chiller_plant_season_simulator.gif)
+![Animated chiller plant dashboards over one simulated cooling season: chiller part load, tower approach and plant power](docs/screenshots/chiller_plant_season_simulator.gif)
 
-*Simulator: demo building 2, chiller plant teaching model with illustrative EnergyPlus-form curves. Not a real site.*
+*Simulator: demo building 2, chiller plant teaching model with illustrative EnergyPlus-form curves. Not a real site.
+Still image: [light](docs/screenshots/chiller_plant_dashboards_light.png) ·
+[dark](docs/screenshots/chiller_plant_dashboards_dark.png). More views: [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md).*
+
+## Quick start (core only)
+
+No NF station, simulator service or BOPTEST is needed to try the page or run the tests.
+
+```bash
+npm ci
+npm test                 # node:test suites, no network
+npx --yes http-server static -p 8080   # or any static file server
+# open http://localhost:8080/index.html?demo=1
+```
+
+On a station the functional test runs as a dry run by default; a live write also needs `confirm_live`
+([docs/INSTALL.md](docs/INSTALL.md), [docs/OPERATIONS.md](docs/OPERATIONS.md)). The optional simulators are described
+in [docs/SIMULATOR.md](docs/SIMULATOR.md).
+
+## Guides
+
+| Topic | Start here | Status |
+|---|---|---|
+| Functional testing (AHU, VAV max cooling, hot-water waterside) | [apps/functional-test](apps/functional-test/), [docs/DESIGN.md](docs/DESIGN.md), [docs/OPERATIONS.md](docs/OPERATIONS.md) | Implemented, dry-run default |
+| AHU, VAV and Guideline 36 | [apps/airside-g36](apps/airside-g36/), [docs/AIRSIDE-RESETS.md](docs/AIRSIDE-RESETS.md), [docs/CDL_COVERAGE.md](docs/CDL_COVERAGE.md) | Reference implementation on the simulator |
+| Hydronics and central plants | [apps/chiller-plant](apps/chiller-plant/), [apps/boiler-plant](apps/boiler-plant/), [docs/OPERATING_POINT.md](docs/OPERATING_POINT.md) | Chiller plant on the simulator; others placeholders |
+| Psychrometrics and recovery wheels | [docs/HVAC-ALGORITHMS.md](docs/HVAC-ALGORITHMS.md), [psychrometric explainer](docs/screenshots/airside_psychrometric_explainer.png) | Mixing/coil explainer implemented; wheel lesson planned ([#73](https://github.com/normalframework/nf-hvac-functional-test/issues/73)) |
+| Optional simulation and digital twins | [docs/SIMULATOR.md](docs/SIMULATOR.md), [docs/SIM_BACKENDS.md](docs/SIM_BACKENDS.md), [docs/COSIM_CONTRACT.md](docs/COSIM_CONTRACT.md) | Optional; core runs without it |
+| All apps and safety classes | [apps/README.md](apps/README.md), [docs/SAFETY_CLASSES.md](docs/SAFETY_CLASSES.md), [docs/SCOPE.md](docs/SCOPE.md) | |
+| Developers and coding agents | [Development](#development), [AGENTS.md](AGENTS.md), [docs/DECISIONS.md](docs/DECISIONS.md) | |
+| Roadmap | [docs/ROADMAP.md](docs/ROADMAP.md) | Planned work, tracked as issues |
 
 ## Repository map
 
@@ -35,7 +66,7 @@ Open the page with no station: serve `static/` and open `index.html?demo=1`.
 
 | Demo | URL | Building |
 |---|---|---|
-| 1. ACME office | `?demo=1` | One rooftop unit, 36 VAV boxes with hot-water reheat on two floors, one hot-water plant (`static/demo-acme.json`). |
+| 1. Office, 36 VAV | `?demo=1` | One rooftop unit, 36 VAV boxes with hot-water reheat on two floors, one hot-water plant (`static/demo-acme.json`). |
 | 2. Large office, chiller plant | `?demo=1&building=chiller-plant` | Six air handlers, three chillers, three tower cells, chilled and condenser water pumps (`static/demo-chiller-plant.json`). |
 
 Both are SAMPLE layouts turned into NF model records at load time, so the page reads them exactly as it reads a site.
@@ -68,34 +99,8 @@ Nothing in the code names a site, a point or a count.
 
 ## Screenshots
 
-All from the page in demo mode on the simulator, not a live site.
-
-**Guideline 36 trim and respond** (demo 1): zone requests from the 36 in-scope boxes, duct static and supply air
-temperature setpoints, top request contributors.
-
-![Trim and respond, one simulated day (simulator)](docs/screenshots/g36_trim_respond_day_simulator.gif)
-
-Still: [light](docs/screenshots/g36_trim_respond_light.png) · [dark](docs/screenshots/g36_trim_respond_dark.png).
-
-**Chiller plant dashboards** (demo 2), full page: [light](docs/screenshots/chiller_plant_dashboards_light.png) ·
-[dark](docs/screenshots/chiller_plant_dashboards_dark.png).
-
-![Chiller plant dashboards (simulator)](docs/screenshots/chiller_plant_dashboards_light.png)
-
-**Equipment scope** (demo 2): per-item optimization and functional-test flags with parent gating.
-
-![Equipment scope tab (simulator)](docs/screenshots/scope_chiller_plant_light.png)
-
-**Airside schematic and psychrometric chart** (demo 1, JS teaching plant).
-
-![ACME, 36 VAV boxes, airside (simulator)](docs/screenshots/acme_36_vav_airside_light.gif)
-
-![Psychrometric chart (JS teaching plant)](docs/screenshots/airside_psychrometric_teaching_plant.png)
-
-More: [waterside](docs/screenshots/acme_36_vav_waterside_light.gif),
-[psychrometric explainer](docs/screenshots/airside_psychrometric_explainer.png),
-[airside curves](docs/screenshots/airside_curves_teaching_plant.png). The functional test app is described in
-[apps/functional-test](apps/functional-test/).
+The landing page keeps one hero animation. Trim and respond, chiller plant, equipment scope, airside, waterside and
+psychrometric views are in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md).
 
 ## Built on
 
@@ -136,6 +141,8 @@ Site policy is validated against `schema/site-config.schema.json`. See `examples
 
 ## Documents
 
+- [docs/ROADMAP.md](docs/ROADMAP.md): planned work, grouped and linked to issues.
+- [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md): screenshots and animations from the demo buildings.
 - [apps/README.md](apps/README.md): the apps, where their code lives, safety classes.
 - [docs/SCOPE.md](docs/SCOPE.md): per-equipment optimization and functional-test scope.
 - [docs/CDL_COVERAGE.md](docs/CDL_COVERAGE.md): LBNL CDL sequences per system type and what normalframework/obc translates.

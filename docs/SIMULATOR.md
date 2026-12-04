@@ -267,3 +267,8 @@ try optimal start on the simulator, put the block in `sim-site-overlay.json` in 
 
 Only `optimization.optimal_start` is taken from the overlay; everything else stays as the catalog builds it. The
 next sim tick writes it into `sim-site-config.json`. Delete the overlay to take it out again.
+### Recovering a BOPTEST startup between simulator ticks
+
+The sim device saves selection intent in `NFFT_BOPTEST_STATE` before requesting an allocation. If the response is lost before the client receives an ID, the next tick stops with an unknown-selection error. Keep the checkpoint until the bench administrator confirms the allocation has expired or reconciles it. This avoids allocating another worker on each tick.
+
+When the checkpoint contains an owned ID from interrupted startup, a recovery tick attempts to stop that allocation. A failed stop retains the ID for another cleanup attempt. A confirmed stop permits a fresh selection on the following tick. A ready checkpoint resumes its existing session. An uncertain advance still needs explicit reconciliation because the worker may already have moved the model clock.

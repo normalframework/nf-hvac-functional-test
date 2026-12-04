@@ -36,7 +36,8 @@ const uuidOf = (/** @type {string} */ eq, /** @type {string} */ role) => `bop:${
 class BoptestBackend {
   /**
    * @param {{ baseUrl: string, model: any, fetchImpl?: typeof fetch, timeoutMs?: number, initTimeoutMs?: number,
-   *   selectTimeoutMs?: number, queueTimeoutMs?: number, queuePollMs?: number, clock?: () => number,
+   *   selectTimeoutMs?: number, queueTimeoutMs?: number, queuePollMs?: number,
+   *   lifecycleHook?: (phase: string, details?: any) => void, clock?: () => number,
    *   rangePolicy?: 'strict'|'intersect_declared_limits' }} o
    */
   constructor(o) {
@@ -54,6 +55,7 @@ class BoptestBackend {
       throw new Error('boptest select and queue timeouts must be finite positive numbers');
     }
     this.clock = o.clock || (() => Date.now());
+    this.lifecycleHook = o.lifecycleHook || null;
     this.rangePolicy = o.rangePolicy || 'strict';
     if (!['strict', 'intersect_declared_limits'].includes(this.rangePolicy)) {
       throw new Error('boptest rangePolicy must be strict or intersect_declared_limits');
@@ -109,6 +111,11 @@ class BoptestBackend {
     return d.payload;
   }
 
+  /** Persist allocation ownership transitions when the caller has a durable session state store. */
+  recordLifecycle(phase, details = {}) {
+    if (this.lifecycleHook) this.lifecycleHook(phase, { ...details, server_version: this.serverVersion });
+  }
+
   /** Select asynchronously, own the queued test ID, initialize, verify the step and discover model metadata. */
   async start() {
     if (this.state !== 'new') throw new BoptestError('state', `cannot start session in ${this.state}`);
@@ -122,17 +129,23 @@ class BoptestBackend {
     if (this.serverVersion !== this.model.backend_version) {
       throw new BoptestError('version', `server reports ${this.serverVersion}, model requires ${this.model.backend_version}`);
     }
+    this.recordLifecycle('select_in_flight');
     let sel;
     try {
       sel = await this.call('POST', `testcases/${encodeURIComponent(this.model.testcase)}/select-async`, {}, this.selectTimeoutMs);
     } catch (error) {
-      throw new BoptestError('select_unknown', `select-async failed before returning a test ID; allocation outcome is unknown and must not be retried automatically (${error instanceof Error ? error.message : String(error)})`);
+      const detail = error instanceof Error ? error.message : String(error);
+      try { this.recordLifecycle('selection_unknown', { error: detail }); } catch { /* The pre-select intent remains a fail-closed tombstone. */ }
+      throw new BoptestError('select_unknown', `select-async failed before returning a test ID; allocation outcome is unknown and must not be retried automatically (${detail})`);
     }
     if (!sel || typeof sel.testid !== 'string' || sel.testid.length === 0) {
+      try { this.recordLifecycle('selection_unknown', { error: 'select-async returned no test ID' }); } catch { /* Keep the pre-select intent. */ }
       throw new BoptestError('select_unknown', 'select-async returned no test ID; allocation outcome is unknown and must not be retried automatically');
     }
     this.testid = String(sel.testid);
+    this.recordLifecycle('allocation_waiting', { testid: this.testid });
     await this.waitUntilRunning(this.testid);
+    this.recordLifecycle('initializing', { testid: this.testid });
     const init = await this.payload('PUT', `initialize/${this.testid}`, { start_time: this.model.start_time_s, warmup_period: this.model.warmup_period_s }, this.initTimeoutMs);
     await this.payload('PUT', `step/${this.testid}`, { step: this.stepSeconds });
     const step = Number(await this.payload('GET', `step/${this.testid}`));
@@ -164,7 +177,15 @@ class BoptestBackend {
       inputs: Object.keys(this.inputs).length, measurements: Object.keys(this.measurements).length };
     } catch (error) {
       if (this.testid) {
-        try { await this.stop(); } catch (cleanup) { this.cleanupError = String(cleanup); }
+        try {
+          await this.stop();
+          try { this.recordLifecycle('allocation_cleaned', { testid: this.testid }); } catch (checkpointError) {
+            this.cleanupError = `stop succeeded but cleanup checkpoint failed: ${String(checkpointError)}`;
+          }
+        } catch (cleanup) {
+          this.cleanupError = String(cleanup);
+          try { this.recordLifecycle('cleanup_required', { testid: this.testid, error: this.cleanupError }); } catch { /* allocation_waiting/initializing already records the ID */ }
+        }
       }
       this.state = 'fault';
       throw error;

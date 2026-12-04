@@ -42,7 +42,24 @@ test('stale or unreadable state locks are retained for explicit reconciliation',
   }
 });
 
-function makeFetch(model) {
+test('existing JSON null or false state fails closed instead of allowing a new selection', async () => {
+  const { model } = loadModel(loadMap().map);
+  for (const serialized of ['null', 'false']) {
+    const fake = makeFetch(model);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nfft-boptest-invalid-state-'));
+    const stateFile = path.join(dir, 'session.json');
+    try {
+      fs.writeFileSync(stateFile, serialized);
+      assert.throws(() => readState(stateFile), /not a session object/);
+      await assert.rejects(stepBoptest({ cat: {}, values: {}, commanded: [], stateFile, baseUrl: 'http://boptest.test', fetchImpl: fake.fetchImpl }), /not a session object/);
+      assert.equal(fake.selects, 0, `${serialized} must not be treated as a missing state file`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+function makeFetch(model, scenario = {}) {
   const allPoints = model.equipment.flatMap((e) => Object.values(e.points));
   const inputs = {};
   const measurements = {};
@@ -59,14 +76,26 @@ function makeFetch(model) {
   }
   let simTime = model.start_time_s;
   let advances = 0;
+  let selects = 0;
+  let stops = 0;
   const bodies = [];
-  const fetchImpl = async (url, options = {}) => {
+  const fetchImpl = async (url, requestOptions = {}) => {
     const [pathname] = new URL(url).pathname.split('?');
-    const method = options.method || 'GET';
-    const json = options.body ? JSON.parse(options.body) : null;
+    const method = requestOptions.method || 'GET';
+    const json = requestOptions.body ? JSON.parse(requestOptions.body) : null;
     let payload;
     if (pathname.endsWith('/version')) return response({ payload: { version: model.backend_version } });
-    if (pathname.endsWith('/select')) return response({ testid: 'test-1' });
+    if (pathname.endsWith('/select-async')) {
+      selects += 1;
+      if (scenario.onSelect) scenario.onSelect();
+      if (scenario.failSelect) throw new Error('selection request timed out');
+      return response(scenario.missingTestId ? {} : { testid: 'test-1' });
+    }
+    if (pathname.endsWith('/status/test-1')) {
+      if (scenario.statusFailures > 0) { scenario.statusFailures -= 1; throw new Error('status request failed'); }
+      const status = scenario.statuses && scenario.statuses.length ? scenario.statuses.shift() : 'Running';
+      return response(status);
+    }
     if (pathname.endsWith('/initialize/test-1')) payload = { time: simTime };
     else if (pathname.endsWith('/step/test-1') && method === 'GET') payload = 60;
     else if (pathname.endsWith('/step/test-1')) payload = 60;
@@ -87,11 +116,15 @@ function makeFetch(model) {
       }
       // The fake backend can omit a new sensor observation; this must not retain the caller's old value.
       delete payload['hvac_reaZonCor_TZon_y'];
-    } else if (pathname.endsWith('/stop/test-1')) return response({}, 200);
+    } else if (pathname.endsWith('/stop/test-1')) {
+      stops += 1;
+      if (scenario.stopFailures > 0) { scenario.stopFailures -= 1; throw new Error('stop request failed'); }
+      return { status: 200, text: async () => 'OK' };
+    }
     else throw new Error(`unexpected fake BOPTEST route: ${method} ${pathname}`);
     return response({ payload });
   };
-  return { fetchImpl, bodies, get advances() { return advances; } };
+  return { fetchImpl, bodies, get advances() { return advances; }, get selects() { return selects; }, get stops() { return stops; } };
 }
 
 function response(body, status = 200) {
@@ -117,6 +150,54 @@ test('ambiguous advance is checkpointed and cannot be silently retried by anothe
     assert.equal(readState(stateFile).phase, 'advance_unknown');
     await assert.rejects(stepBoptest(config), /outcome is unknown/);
     assert.equal(attempted, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ambiguous select intent is durable and blocks a later per-tick select', async () => {
+  const { model } = loadModel(loadMap().map);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nfft-boptest-select-unknown-'));
+  const stateFile = path.join(dir, 'session.json');
+  let intentAtDispatch = null;
+  const fake = makeFetch(model, { failSelect: true, onSelect: () => { intentAtDispatch = readState(stateFile); } });
+  const config = { cat: {}, values: {}, commanded: [], stateFile, baseUrl: 'http://boptest.test', fetchImpl: fake.fetchImpl };
+  try {
+    await assert.rejects(stepBoptest(config), /select_unknown.*outcome is unknown/);
+    assert.equal(intentAtDispatch.phase, 'select_in_flight', 'the durable intent must exist before POST is dispatched');
+    assert.equal(intentAtDispatch.testid, undefined);
+    assert.equal(readState(stateFile).phase, 'selection_unknown');
+    await assert.rejects(stepBoptest(config), /selection outcome is unknown.*refusing another select/);
+    assert.equal(fake.selects, 1, 'fresh per-tick backend must not retry an ambiguous selection');
+    assert.equal(fake.stops, 0, 'there is no known ID to stop');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('known async allocation with failed stop is recovered before another select', async () => {
+  const { model } = loadModel(loadMap().map);
+  const fake = makeFetch(model, { statusFailures: 1, stopFailures: 1 });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nfft-boptest-select-cleanup-'));
+  const stateFile = path.join(dir, 'session.json');
+  const config = { cat: {}, values: {}, commanded: [], stateFile, baseUrl: 'http://boptest.test', fetchImpl: fake.fetchImpl };
+  try {
+    await assert.rejects(stepBoptest(config), /status request failed/);
+    const required = readState(stateFile);
+    assert.equal(required.phase, 'cleanup_required');
+    assert.equal(required.testid, 'test-1');
+    assert.equal(fake.selects, 1);
+    assert.equal(fake.stops, 1);
+
+    await assert.rejects(stepBoptest(config), /Stopped the previously allocated.*no new selection/);
+    assert.equal(readState(stateFile).phase, 'allocation_cleaned');
+    assert.equal(fake.selects, 1, 'cleanup recovery must not select on the same tick');
+    assert.equal(fake.stops, 2);
+
+    await stepBoptest(config);
+    assert.equal(fake.selects, 2, 'a new explicit tick may select after known-ID cleanup succeeded');
+    assert.equal(fake.advances, 1);
+    assert.equal(readState(stateFile).phase, 'ready');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

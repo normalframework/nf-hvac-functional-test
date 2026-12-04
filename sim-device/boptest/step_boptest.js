@@ -36,7 +36,11 @@ function loadModel(map) {
  */
 function readState(stateFile) {
   if (!stateFile || !fs.existsSync(stateFile)) return null;
-  return JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  if (!state || typeof state !== 'object' || Array.isArray(state)) {
+    throw new Error('Saved BOPTEST state is not a session object; refusing a new selection');
+  }
+  return state;
 }
 
 /**
@@ -159,26 +163,59 @@ async function stepBoptestUnlocked(o) {
   const baseUrl = o.baseUrl || process.env.NFFT_BOPTEST_URL || 'http://127.0.0.1:18080';
   const stateFile = o.stateFile || process.env.NFFT_BOPTEST_STATE || '/tmp/nfft-boptest-session.json';
   const rangePolicy = o.rangePolicy || process.env.NFFT_BOPTEST_RANGE_POLICY || 'strict';
+  const identity = stateIdentity({ baseUrl, model, modelPath, mapPath, rangePolicy });
   const backend = new BoptestBackend({
     baseUrl,
     model,
     timeoutMs: Number(process.env.NFFT_BOPTEST_TIMEOUT_MS || 60000),
     initTimeoutMs: Number(process.env.NFFT_BOPTEST_INIT_TIMEOUT_MS || 15 * 60000),
+    selectTimeoutMs: Number(process.env.NFFT_BOPTEST_SELECT_TIMEOUT_MS || 15000),
+    queueTimeoutMs: Number(process.env.NFFT_BOPTEST_QUEUE_TIMEOUT_MS || 180000),
+    queuePollMs: Number(process.env.NFFT_BOPTEST_QUEUE_POLL_MS || 1000),
     rangePolicy,
+    lifecycleHook: (phase, details = {}) => writeState(stateFile, {
+      ...identity, ...details, phase, lifecycle_updated_ms: Date.now(),
+    }),
     ...(o.fetchImpl ? { fetchImpl: o.fetchImpl } : {}),
   });
 
-  const saved = readState(stateFile);
-  const identity = stateIdentity({ baseUrl, model, modelPath, mapPath, rangePolicy });
+  let saved = readState(stateFile);
   let resumed = false;
-  if (saved && saved.testid) {
-    if (saved.phase && saved.phase !== 'ready') {
-      throw new Error('Saved BOPTEST advance outcome is unknown or faulted; reconcile/stop the session before restarting');
-    }
+  if (saved) {
     if (!Object.entries(identity).every(([key, value]) => saved[key] === value)) {
       throw new Error('Saved BOPTEST session identity does not match URL, model, or map; refusing unsafe resume');
     }
-    resumed = await resume(backend, saved);
+    if (saved.phase === 'select_in_flight' || saved.phase === 'selection_unknown') {
+      throw new Error('BOPTEST selection outcome is unknown with no owned test ID; refusing another select until upstream expiry or explicit reconciliation');
+    }
+    if (['allocation_waiting', 'initializing', 'cleanup_required'].includes(saved.phase)) {
+      if (typeof saved.testid !== 'string' || saved.testid.length === 0) {
+        throw new Error('BOPTEST allocation recovery state has no test ID; refusing another select');
+      }
+      backend.testid = saved.testid;
+      backend.state = 'starting';
+      try {
+        await backend.stop();
+      } catch (error) {
+        writeState(stateFile, {
+          ...identity, phase: 'cleanup_required', testid: saved.testid,
+          error: String(error instanceof Error ? error.message : error), lifecycle_updated_ms: Date.now(),
+        });
+        throw new Error(`Known BOPTEST allocation cleanup is still required; next tick will retry stopping its owned test ID (${error.message || error})`);
+      }
+      writeState(stateFile, { ...identity, phase: 'allocation_cleaned', testid: saved.testid, lifecycle_updated_ms: Date.now() });
+      throw new Error('Stopped the previously allocated BOPTEST session; no new selection was sent on this tick');
+    }
+    if (saved.phase === 'allocation_cleaned') {
+      saved = null;
+    } else if (saved.testid && (!saved.phase || saved.phase === 'ready')) {
+      resumed = await resume(backend, saved);
+    } else {
+      if (saved.testid && saved.phase && saved.phase !== 'ready') {
+        throw new Error('Saved BOPTEST advance outcome is unknown or faulted; reconcile/stop the session before restarting');
+      }
+      throw new Error(`Saved BOPTEST state phase ${JSON.stringify(saved.phase)} is not safe to resume or reselect`);
+    }
   }
   if (!resumed) {
     await backend.start();

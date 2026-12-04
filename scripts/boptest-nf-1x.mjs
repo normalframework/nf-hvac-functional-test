@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { observedBoptestAdvance, readReadyBoptestSession } from './lib/boptest-session-proof.mjs';
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith('--') ? [...acc, [a.slice(2), all[i + 1]]] : acc), /** @type {[string, string][]} */ ([])));
 const minutes = Number(args.minutes || 30);
@@ -46,8 +47,9 @@ function dockerCat(p) {
 function boptestEngineFromSimDevice() {
   try {
     const raw = execFileSync('docker', ['exec', simContainer, 'cat', '/tmp/nfft-boptest-session.json'], { encoding: 'utf8', timeout: 20000 });
-    const j = JSON.parse(raw);
-    return { engine: 4, label: j.label || null, sim_time: j.sim_time, seq: j.seq, testid: j.testid, held: j.held || {} };
+    const session = readReadyBoptestSession(JSON.parse(raw));
+    if (!session) return { engine: null, error: 'BOPTEST session state is incomplete, mismatched, or not ready' };
+    return session;
   } catch (e) {
     return { engine: null, error: e instanceof Error ? e.message : String(e) };
   }
@@ -83,6 +85,8 @@ const distinctTs = new Set();
 let sawWrite = false;
 let sawReleaseOrNone = false;
 let engine4Seen = false;
+let plantAdvanceSeen = false;
+let lastPlant = null;
 
 while (Date.now() < deadline) {
   let status = null;
@@ -94,6 +98,8 @@ while (Date.now() < deadline) {
   }
   const plant = boptestEngineFromSimDevice();
   if (plant.engine === 4) engine4Seen = true;
+  if (observedBoptestAdvance(lastPlant, plant)) plantAdvanceSeen = true;
+  if (plant.engine === 4) lastPlant = plant;
   if (plant.error) faultSeen = true;
 
   const ahu = status && status.ahus && status.ahus[0];
@@ -131,6 +137,7 @@ while (Date.now() < deadline) {
       distinct_status_ticks: distinctTs.size,
       samples: samples.length,
       engine4_seen: engine4Seen,
+      plant_advance_seen: plantAdvanceSeen,
       plant_last: plant,
       fault_seen: faultSeen,
       recover_seen: recoverSeen,
@@ -151,7 +158,7 @@ while (Date.now() < deadline) {
 }
 
 const need = Math.min(minutes, 30);
-const activityPass = distinctTs.size >= need && engine4Seen && sawWrite && isolation.verdict === 'PASS';
+const activityPass = distinctTs.size >= need && engine4Seen && plantAdvanceSeen && sawWrite && isolation.verdict === 'PASS';
 // This collector does not yet establish physical freshness/response, release or an injected recovery.
 // Keep activity useful without promoting it to end-to-end qualification.
 const pass = false;
@@ -165,13 +172,14 @@ const summary = {
   max_consecutive_status_ticks: maxConsecutive,
   distinct_status_ticks: distinctTs.size,
   engine4_seen: engine4Seen,
+  plant_advance_seen: plantAdvanceSeen,
   fault_seen: faultSeen,
   recover_seen: recoverSeen,
   saw_write: sawWrite,
   saw_release_or_idle: sawReleaseOrNone,
   note: activityPass
     ? `ACTIVITY ONLY: ${distinctTs.size} status ticks; complete physical/release/recovery/UI acceptance remains required`
-    : `INCOMPLETE: need >=${need} distinct airside status timestamps with engine 4 and at least one write`,
+    : `INCOMPLETE: need >=${need} distinct airside status timestamps, a ready BOPTEST session that advances, and at least one write`,
 };
 fs.writeFileSync(out, JSON.stringify({ summary, samples }, null, 2));
 console.log(JSON.stringify(summary, null, 2));

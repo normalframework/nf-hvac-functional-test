@@ -20,14 +20,19 @@ NF owns hooks, graph-driven job workflow and dashboards; the BOPTEST SDK owns th
 worker adapters and reproducible model builds. Promote the working single-zone Spawn lab there; retain
 native EnergyPlus compatibility until equivalent coverage is demonstrated. One product need not mean one process.
 
-The latest audit ran 37 focused tests and offline adversarial probes. It reproduced stale readings on missing
-observations, swallowed command rejections and an empty physics run marked passing. Runtime fixes have not
-been made by this review. Fix these before expanding acceptance claims. Retained real NF evidence now shows
-33 distinct timestamps and hook activity across 32 minutes; it does not prove valid physics, confirmed release,
-fault recovery or UI correctness. This review made no fresh station/BACnet writes. Earlier blanket blocked
-statements must be read alongside that narrower retained evidence, not treated as current full acceptance.
+The December 1 audit ran 37 focused tests and offline adversarial probes. It reproduced stale readings on missing
+observations, swallowed command rejections and an empty physics run marked passing in the then-current path.
+NF PR #57 (merged December 3 at d09af27b8e8f5bd579a57cda262dcf145ec7d5df) subsequently added model-scoped
+catalogs, missing-observation quality handling, fail-closed command/cadence/version checks, checkpointed
+advance intent and a physics-coverage gate; the merged regression suite covers those changes. The audit's
+pre-merge findings are historical and should not be read as the current implementation status. Remaining
+acceptance gates are still open: actual isolated NF hook/transport/dashboard operation, broader CDL source
+conformance, and site-model qualification. Retained real NF evidence shows 33 distinct timestamps and hook
+activity across 32 minutes; it does not prove valid physics, confirmed release, fault recovery or UI correctness.
+The review made no fresh station/BACnet writes. Earlier blanket blocked statements must be read alongside that
+narrower retained evidence, not treated as current full acceptance.
 
-Updated December 1, 2026 (Phase 1 execution). Read root AGENTS.md first. The immediate follow-up task remains [NEXT_AGENT_TASK.md](NEXT_AGENT_TASK.md) for any remaining BLOCKED items. Phase 1 scorecard: [PHASE1_COMPARISON_REPORT.md](PHASE1_COMPARISON_REPORT.md). Build pins: [BUILD_IDENTITY_2026-12-01.md](BUILD_IDENTITY_2026-12-01.md).
+Updated December 3, 2026. Read root AGENTS.md first. The immediate follow-up task remains [NEXT_AGENT_TASK.md](NEXT_AGENT_TASK.md) for any remaining BLOCKED items. Phase 1 scorecard: [PHASE1_COMPARISON_REPORT.md](PHASE1_COMPARISON_REPORT.md). Build pins: [BUILD_IDENTITY_2026-12-01.md](BUILD_IDENTITY_2026-12-01.md).
 
 ## Product objective
 

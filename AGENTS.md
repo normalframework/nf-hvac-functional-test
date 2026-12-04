@@ -46,6 +46,10 @@ visual reference only; do not import its site-specific data or JavaScript plant 
 - Browser JavaScript renders returned results and sends bounded commands; it does not invent the plant response.
   Display model time separately from wall time, verify each requested step advances 60 simulated seconds, permit
   one advance in flight, and never blindly retry an ambiguous advance. Stop must clean up the owned session.
+- The standalone SDK controls are Start, Step 1 minute, Run and Stop. Run repeats verified one-minute advances
+  with a one-second wall-time gap; Stop cancels scheduling, waits for any in-flight advance, then cleans up the
+  owned session. Its 60 dots repeat per simulated hour: teal marks the latest confirmed minute and amber marks
+  a pending request. They indicate progress, not a finite horizon or controller trace.
 - Distinguish requested commands, accepted echoes and physical observations. Missing/stale/fault values stay visibly
   unavailable, never plausible zeroes. Show actual connection errors inline; keep detailed qualification notes in docs.
 - Validate the actual NF JS hooks, including OBC-generated CDL algorithms, against the chosen physics backend.

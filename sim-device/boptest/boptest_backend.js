@@ -126,7 +126,7 @@ class BoptestBackend {
     try {
       sel = await this.call('POST', `testcases/${encodeURIComponent(this.model.testcase)}/select-async`, {}, this.selectTimeoutMs);
     } catch (error) {
-      throw new BoptestError('select_unknown', `select-async failed before returning a test ID; allocation outcome is unknown and must not be retried automatically (${error.message || error})`);
+      throw new BoptestError('select_unknown', `select-async failed before returning a test ID; allocation outcome is unknown and must not be retried automatically (${error instanceof Error ? error.message : String(error)})`);
     }
     if (!sel || typeof sel.testid !== 'string' || sel.testid.length === 0) {
       throw new BoptestError('select_unknown', 'select-async returned no test ID; allocation outcome is unknown and must not be retried automatically');

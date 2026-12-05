@@ -19,6 +19,7 @@ Generated Guideline 36 hooks count as qualified only after these pass.
 - [#67](https://github.com/normalframework/nf-hvac-functional-test/issues/67) Strict handling of algebraic loops
 - [#68](https://github.com/normalframework/nf-hvac-functional-test/issues/68) Timing comparator and reference-trace qualification
 - [#69](https://github.com/normalframework/nf-hvac-functional-test/issues/69) Known translation gaps and parity floors (conditionals, Ramp, SupplyFan)
+- [#77](https://github.com/normalframework/nf-hvac-functional-test/issues/77) PID previous-step error regresses the MZ economizer trace
 
 ## 3. Optional simulation end to end
 

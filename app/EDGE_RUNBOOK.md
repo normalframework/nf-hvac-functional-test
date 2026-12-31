@@ -40,6 +40,7 @@ Limits of the deployer:
 | --- | --- | --- |
 | Look | `python edge_release.py look --out <kept>/before --package <kept>/<old-version>` | no |
 | Preflight | `python rehearse_deploy.py preflight facts.json` | no |
+| Plan | `python edge_release.py plan --package <kept>/<new-version> --before <kept>/before` | no |
 | Approve | a person writes `approval.json`, see below | no |
 | Install | `python edge_release.py install --package <kept>/<new-version> --before <kept>/before --facts facts.json --approval approval.json --memory-command "..."` | yes |
 | Check | `python edge_release.py check --package <kept>/<new-version> --before <kept>/before` | no |
@@ -48,15 +49,17 @@ Limits of the deployer:
 
 ~~~json
 {"by": "<name>", "device": "http://<edge-host>:8090", "package": "<what edge_release.py number --package <kept>/<new-version> prints>",
- "look": "<printed by look>", "recovery": "<printed by look>",
+ "look": "<printed by look>", "recovery": "<printed by look>", "removes": ["<printed by plan>"],
  "physical_outputs": false, "session_stop": true, "valid_until": "<date and time with zone>"}
 ~~~
 
-`look` prints the last lines for the approval. `look` stands for everything that was found on the device: files by content, registered hooks, settings, keys and other apps. `recovery` is the package of the way back. For an imported old installation it also prints `legacy`, see below; copy it whole.
+`look` prints the last lines for the approval. `look` stands for everything that was found on the device: every file of the app by content, also those of nobody, the list of an earlier release, registered hooks, settings, keys and other apps. `recovery` is the package of the way back. For an imported old installation it also prints `legacy`, see below; copy it whole.
 
-Build the new package with the settings that the device has now, or add `"settings_change": true`. The look holds for one hour, and the edge service must be in shadow mode. Install reads everything again right before the first change and refuses when anything differs.
+Build the new package with the settings that the device has now, or add `"settings_change": true`. `plan` prints the files that the install deletes, for `removes`. These are only files of the kept package with its bytes that the new package does not have. A name in a list on the device or an old name of a release never deletes a file. The plan also names the files that stay because they are of nobody we know: they are compared again after the install and after the way back. The install is refused when the list of an earlier release (`static/owned_files.json`) names a file that is not of the kept package, or when the new package would replace such a file. Then a person finds out whose file it is. To keep it, remove only that list in the console, and look again.
 
-The check compares every file by content, hook files too, the registered hooks with the manifest, the other apps, and the settings of the edge service. It does not know whether the schedule works: `--watch-minutes 60` follows the stored status of the service and reports a minute that is missing, came twice, or was not in shadow mode. For a package without a schedule it reports any minute that is still worked.
+The look holds for one hour, and the edge service must be in shadow mode. Install reads everything again right before the first change and refuses when anything differs.
+
+The check compares every file by content, hook files too, the registered hooks with the manifest, the other apps, and the settings of the edge service. It does not know whether the schedule works: `--watch-minutes 60` follows the stored status of the service until it saw 60 completed minutes one after the other. The first may take 3 minutes. Each has to be of now, in shadow mode, from a package that only watches and with `refused` 0; the platform may list no command of this app; and the service may count no missed and no second decision. The clock of your computer has to be right, because the times are compared with it. The watch says what it did not compare: whether the platform would deny a command, and the receipts of the twin server. When the twin server takes readings, compare point and time of each with its receipts by themselves. The watch fails when live predictions are on without a measured outdoor temperature and equipment state. For a package without a schedule it reports any minute that is still worked.
 
 ### A package that only watches
 
@@ -66,7 +69,7 @@ python deploy_nf.py --package-only --shadow-only --out <kept>/<new-version> --tw
 
 ~~~json
 {"bindings": [{"id": "zone_temp", "real_point": "<name>", "real_unit": "F",
-  "pin": {"uuid": "<uuid on this platform>", "object": "ai.301", "device": {"id": "<device instance>", "mac": "<address>"}, "unit": "DEG_F"}}]}
+  "pin": {"uuid": "<uuid on this platform>", "object": "ai.301", "device": {"id": "<device instance>", "mac": "<address>"}, "unit": "<unit as the platform writes it>"}}]}
 ~~~
 
 Settings alone do not make a package safe: the page of an ordinary package can arm outputs that its settings or its address name, and that path does not look at `FIELD_OUTPUTS`. `--shadow-only` leaves the code out:
@@ -74,7 +77,8 @@ Settings alone do not make a package safe: the page of an ordinary package can a
 - The page is built without the relay controller. Its address and older settings can name no output and no other sensor.
 - The hook has no `nf_outputs.js`. It reads the platform, writes only its own records under `energyplus-twin/edge/`, and counts what it refused (`refused` in its status, which has to stay 0). Mode and points come from the package. A stored configuration keeps its setpoints and its schedule; `enable`, other modes and other points are refused.
 - It also gives nothing back. A command that another version left is shown, and the platform ends it with its lease.
-- Every point needs its whole `pin`. Another UUID, object, device or unit gives no decision, and neither does a reading that is missing, older than 5 minutes or marked by the platform as stale, dead or broken.
+- A temperature is converted once, for the decision and for the twin server, by the rule of the core (`edge/units.js`) that the page uses too. `unit` is what the platform shows, for example `DEGREES_FAHRENHEIT`, and `real_unit` has to say the same. When the platform shows `UNITS_UNKNOWN` or `NO_UNITS`, `real_unit` is needed. Two units, none or an unknown one stop the build, and on the device they stop the reading. So does a value that a sensor can not measure. `left_out` in the status of the twin says what was not sent and why.
+- Every point needs its whole `pin`, and the device in it needs its number and its address. Another UUID, object, device or unit gives no decision, and neither does a reading that is missing, older than 5 minutes or marked by the platform as stale, dead or broken.
 
 Without a measured outdoor temperature and without a measured state of the equipment, the status says **Comparison: not possible** and what is missing. The calls are then only what the thermostat would ask for. Do not switch on live predictions of the twin server before both are there.
 
@@ -95,7 +99,22 @@ Normal Framework 3.10 has no read-only scope that also writes keys, and its [doc
 
 ### When an install breaks off
 
-Nothing has to be known by heart. `install` writes `<kept>/before/operation.jsonl`: first both packages, the device, the look and the approval, then every step before it is taken. Keep that folder. Run the same `back` command, on any computer that has the folders. It goes on only when everything on the device is explained by these two packages: each file is the old one, the new one or not there (only a file that was being sent may be half), each hook is registered as in one of them, and other apps and stored settings are as before. Anything else is listed and nothing is sent. Then a person has to look.
+Nothing has to be known by heart. `install` writes `<kept>/before/operation.jsonl`: first both packages, the device, the look and the approval, then every step before it is taken. Keep that folder. Run the same `back` command, on any computer that has the folders. It goes on only when everything on the device is explained by these two packages: each file is the old one, the new one or not there (only a file that was being sent may be half), each hook is registered as in one of them, and other apps and stored settings are as before. The runtime and the shown rights of the app have to be as before. Anything else is listed and nothing is sent. Then a person has to look.
+
+Normal Framework keeps a file `hooks-update/<hook>.json` for each registered hook. It comes and goes with the hook and is in no package. Only the file of a hook of these packages, that is registered, and that says exactly what the manifest says, counts as one of the platform. Any other file in that folder is a file of nobody.
+
+#### When the hook can not confirm its stop
+
+A finished install can have a hook that does not work. Then `back` ends with *session stop was not confirmed* and sends no file, because a restart would leave a simulation on the twin server. The message ends with the number of this release.
+
+1. Look at the twin server: its list of runs, or its own page. When a run of `eplus-twin` still works, stop it there. This is a run of the simulator, no equipment.
+2. A second person reviews what was seen. Write `statement.json`:
+
+   ~~~json
+   {"by": "<name>", "seen": "<what the twin server shows>", "run_is_over": true, "release": "<number from the message>", "device": "http://<edge-host>:8090", "at": "<now, with time zone>"}
+   ~~~
+
+3. Run the same `back` with `--statement statement.json` within an hour. It still asks the hook to stop, and goes on without its answer. Every other check stays. The statement is written into `operation.jsonl`.
 
 `back` can break off too. Run it again. A second `install` is refused until the way back is complete. An approval that ran out meanwhile does not stop `back`: it was checked when the release began.
 
@@ -218,13 +237,13 @@ Also note the names of the other installed apps and that each one works.
 
    With a private twin address, the scan reports `static/twin_config.json: private address`. That is your setting. Any other finding stops the install. Do not share the folder.
 
-2. Install with `edge_release.py install` as in [the short way](#the-short-way). Only for a bench of your own, where nothing has to be kept, `deploy_nf.py` can send directly. It has none of the checks above and writes no record. It packages again, and builds the viewer with `npm ci` when its build is older than its sources.
+2. Install with `edge_release.py install` as in [the short way](#the-short-way). `deploy_nf.py` by itself only installs where the app is not there yet, and refuses to replace it. The exception is a test instance that nobody needs, on this computer and without a single BACnet point: say `--disposable-instance`. That has none of the checks above, writes no record, and is never an edge device, also not through a tunnel. It packages again, and builds the viewer with `npm ci` when its build is older than its sources.
 
    ~~~bash
-   NF_URL=http://<edge-host>:8090 python deploy_nf.py --twin http://<twin-host>:5010 --memory-command "ssh <edge-host> \"free -m | awk '/^Mem:/ {print \\$7}'\""
+   NF_URL=http://127.0.0.1:8080 python deploy_nf.py --twin http://127.0.0.1:<port> --disposable-instance
    ~~~
 
-   The memory command runs on your PC and only reads. It is asked before the first change, at most every 5 s during the upload and after the restart. Below 120 MB, or without an answer, the install stops; then roll back.
+   The memory command of `install`, for example `ssh <edge-host> "free -m | awk '/^Mem:/ {print \$7}'"`, runs on your PC and only reads. It is asked before the first change, at most every 5 s during the upload and after the restart. Below 120 MB, or without an answer, the install stops; then roll back.
 
 3. Keep `<kept>/<new-version>` and `<kept>/before`, also when the install failed.
 

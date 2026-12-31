@@ -19,7 +19,7 @@ node demo_local.js <new folder> --check          # goes through the main events 
 | `node demo_local.js <folder> --docker <image>` | a new container of an image that is already here: name and label of its own, a free port on `127.0.0.1`, nothing mounted, removed at the end | everything |
 | `node demo_local.js <folder> --twin http://127.0.0.1:<port> --disposable --port <port of the page>` | one that you started only for this, with `TWIN_CORS=http://127.0.0.1:<port of the page>` | all but one: that the server itself comes back after a stop. `--check` says `SKIP` for it |
 
-The third kind is used and never stopped, started again or reset. `simulator off` then cuts only the connection to it. Before anything starts the program reads what the server is and has. It refuses port 5010, another computer, a server without the needed calls, one that answers with a web page, and one that has any run or any live prediction: that one belongs to somebody.
+The third kind is used and never stopped, started again or reset. Live predictions that were started there stay on, and the program says so at the end: the server has no stop that holds for one session only. `simulator off` then cuts only the connection to it. Before anything starts the program reads what the server is and has. It refuses port 5010, another computer, a server without the needed calls, one that answers with a web page, and one that has any run or any live prediction: that one belongs to somebody.
 
 Never run the demonstration against the server that people use.
 

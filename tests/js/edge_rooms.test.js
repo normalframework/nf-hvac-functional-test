@@ -81,6 +81,22 @@ test('the whole loop on a simulated device: sensor, thermostat, relay write, rea
   assert.ok(last.heating_setpoint_c < 20);
 });
 
+test('the arrows of the page change the relays through the thermostat, and never at once', async () => {
+  const d = device();
+  await d.ready();
+  d.zone = 21.5; // 68 to 75 °F or so: nothing to do
+  await d.minute(12);
+  assert.deepEqual(d.on(), { heat: false, cool: false });
+  await d.edge.operate({ action: 'hold', by: 'site page', heat_c: '24', cool_c: '27', hours: '2' }); // as text, like the platform hands it on
+  assert.deepEqual(d.on(), { heat: false, cool: false }); // the arrows write nothing: the next minute of the thermostat does
+  await d.minute(12);
+  assert.deepEqual(d.on(), { heat: true, cool: false });
+  await d.edge.operate({ action: 'resume', by: 'site page' });
+  await d.minute(12);
+  assert.deepEqual(d.on(), { heat: false, cool: false });
+  await assert.rejects(d.edge.operate({ action: 'hold', by: 'site page', heat_c: '24', cool_c: '24' }), /below cooling/);
+});
+
 test('the twin server gets what the relay does, also when somebody else holds it, and nothing for a relay that can not be read', () => {
   const inputs = ports.createInputs(null, null);
   const relay = (present) => ({ present, array: Array(16).fill(null), at: START });

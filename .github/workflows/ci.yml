@@ -3,7 +3,11 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
-  package:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -13,7 +17,7 @@ jobs:
           python-version: '3.12'
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: ${{ matrix.node }}
       - name: Install pinned core requirements
         run: |
           python workspace.py "$RUNNER_TEMP/deps"

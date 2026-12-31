@@ -305,24 +305,70 @@ class RecoveryTests(unittest.TestCase):
 
 
 class WatchTests(unittest.TestCase):
-    def run_watch(self, ticks, scheduled=True, minutes=5, **status):
+    """Made minutes. `ticks` says for minute n of the clock which minute the stored status is of, None for no status."""
+
+    def run_watch(self, ticks, scheduled=True, minutes=5, commands=(), missed=lambda n: 0, extra=lambda n: 0, **status):
         import base64
-        clock = [0.0]
+        clock, self.said = [600.0], []
 
         class Double:
             def json(self, path):
-                n = int(clock[0] // 60)
-                doc = {"tick": ticks(n), "mode": "shadow", "field_outputs": False, **status}
-                return {"values": {er.STATUS_KEY: base64.b64encode(json.dumps(doc).encode()).decode()}} if doc["tick"] is not None else {"values": {}}
-        return er.watch(Double(), scheduled, minutes, clock=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + s))
+                if path == "/api/v2/command":
+                    return {} if commands is None else {"commands": list(commands)}
+                n = int((clock[0] - 600) // 60)
+                tick = ticks(n)
+                if tick is None:
+                    return {"values": {}}
+                doc = {"tick": tick, "tick_at": tick * 60000, "done_at": tick * 60000 + 900, "mode": "shadow", "field_outputs": False, "watch_only": True, "refused": 0,
+                       "counts": {"ticks": 500 + tick + extra(n), "missed": missed(n)}, "twin": {"sent": 0, "live": None, "note": "off"}, "comparison": {"state": "blocked"}, **status}
+                return {"values": {er.STATUS_KEY: base64.b64encode(json.dumps(doc).encode()).decode()}}
+        return er.watch(Double(), scheduled, minutes, clock=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + s), say=self.said.append)
 
-    def test_a_schedule_is_only_believed_when_it_works(self):
-        self.assertEqual(self.run_watch(lambda n: 100 + n), [])
-        self.assertTrue(self.run_watch(lambda n: 100), "stands still")
-        self.assertTrue(self.run_watch(lambda n: None), "never worked")
-        self.assertTrue(self.run_watch(lambda n: 100 + n + (n > 2)), "left one out")
-        self.assertTrue(self.run_watch(lambda n: 100 + n, mode="bench"))
-        self.assertTrue(self.run_watch(lambda n: 100 + n, field_outputs=True))
+    def assert_bad(self, found, word):
+        self.assertIn(word, "; ".join(found) or "nothing was found")
+
+    def test_as_many_completed_minutes_as_asked_for(self):
+        for minutes in (1, 5, 60):
+            self.assertEqual(self.run_watch(lambda n: 10 + n, minutes=minutes), [])
+            self.assertEqual(sum(s.startswith("minute ") for s in self.said), minutes)
+        self.assert_bad(self.run_watch(lambda n: min(59, 10 + n), minutes=60), "49 of 60 minutes")  # it stops shortly before the end
+        self.assert_bad(self.run_watch(lambda n: 10 + min(n, 59), minutes=60), "59 of 60 minutes")
+        self.assert_bad(self.run_watch(lambda n: 10), "none within 3 minutes")
+        self.assert_bad(self.run_watch(lambda n: None), "none within 3 minutes")
+
+    def test_the_first_minute_has_a_short_and_fixed_time(self):
+        self.assertEqual(self.run_watch(lambda n: 10 + n if n >= 2 else None), [])
+        self.assert_bad(self.run_watch(lambda n: 10 + n if n >= 4 else None), "0 of 5")
+
+    def test_a_minute_that_is_missing_or_was_decided_twice(self):
+        self.assert_bad(self.run_watch(lambda n: 10 + n + (n > 2)), "missing or came twice")
+        self.assert_bad(self.run_watch(lambda n: 10 + n, missed=lambda n: int(n > 2)), "counts 1 missed")
+        self.assert_bad(self.run_watch(lambda n: 10 + n, extra=lambda n: int(n > 2)), "decided 6 times in 5 minutes")
+        self.assert_bad(self.run_watch(lambda n: 10 + n, counts={}), "does not count")
+
+    def test_only_a_service_that_watches(self):
+        for change, word in (({"mode": "bench"}, "mode bench"), ({"field_outputs": True}, "real outputs True"), ({"watch_only": None}, "only watches"), ({"watch_only": False}, "only watches"),
+                             ({"refused": 1}, "1 commands were tried"), ({"refused": None}, "tried"), ({"commands": [{"name": "eplus-twin-output"}]}, "active command eplus-twin-output")):
+            with self.subTest(change):
+                self.assert_bad(self.run_watch(lambda n: 10 + n, **change), word)
+        self.assertEqual(self.run_watch(lambda n: 10 + n, commands=[{"name": "of somebody"}]), [])
+        with self.assertRaisesRegex(SystemExit, "does not list its active commands"):
+            self.run_watch(lambda n: 10 + n, commands=None)
+
+    def test_only_fresh_and_completed_minutes(self):
+        self.assert_bad(self.run_watch(lambda n: 5 + n), "from the clock of this computer")
+        self.assert_bad(self.run_watch(lambda n: 13 + n), "from the clock of this computer")
+        self.assert_bad(self.run_watch(lambda n: 10 + n, done_at=None), "not completed")
+        self.assert_bad(self.run_watch(lambda n: 10 + n, tick_at=1), "not completed")
+
+    def test_what_was_not_compared_is_said(self):
+        self.assertEqual(self.run_watch(lambda n: 10 + n), [])
+        self.assertIn("nothing was compared there (off)", " ".join(self.said))
+        self.assertIn("is not shown here", " ".join(self.said))
+        on = {"sent": 1, "live": {"state": "running"}}
+        self.assert_bad(self.run_watch(lambda n: 10 + n, twin=on), "Switch them off")
+        self.assertEqual(self.run_watch(lambda n: 10 + n, twin=on, comparison={"state": "ready"}), [])
+        self.assertIn("took 5 readings. Compare their point and time", " ".join(self.said))
 
     def test_after_a_way_back_nothing_may_move(self):
         self.assertEqual(self.run_watch(lambda n: 100, scheduled=False), [])

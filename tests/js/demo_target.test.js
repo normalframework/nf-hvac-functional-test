@@ -53,7 +53,7 @@ test('an empty one is taken, one that was used or lacks something is not, and as
   }
 });
 
-test('an outage of a server of somebody else is a cut connection, and only what was switched on is switched off', async (t) => {
+test('an outage of a server of somebody else is a cut connection, and nothing is switched off there', async (t) => {
   const far = await made(t);
   const near = await targets.attached({ address: far.url, disposable: true, origin: PAGE });
   assert.equal(near.owned, false);
@@ -69,8 +69,45 @@ test('an outage of a server of somebody else is a cut connection, and only what 
   const again = await targets.attached({ address: far.url, disposable: true, origin: PAGE });
   await again.on();
   await fetch(again.url + '/api/live/start', { method: 'POST', body: '{}' });
-  await again.end();
-  assert.equal(far.asked.filter((a) => a === 'POST /api/live/stop').length, 1);
+  assert.match(await again.end(), /were started on .* left as they are/);
+  assert.ok(!far.asked.includes('POST /api/live/stop'));
+});
+
+test('a server that is only attached is never told to stop, whatever came of the start', async (t) => {
+  const { createServer } = require('node:http');
+  let state = { on: false, segment: null, stored_bytes: 0 };
+  let begin = () => [200, {}];
+  const stops = [];
+  const far = createServer((req, res) => {
+    if (req.url === '/api/live/stop') stops.push(state.segment);
+    const [code, doc] = req.url === '/api/live/start' ? begin() : [200, req.url === '/api/live' ? state : EMPTY[req.url] ?? {}];
+    if (!code) return undefined; // never an answer
+    res.writeHead(code, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': PAGE });
+    return res.end(JSON.stringify(doc));
+  });
+  await new Promise((done) => far.listen(0, '127.0.0.1', done));
+  t.after(() => { far.closeAllConnections(); far.close(); });
+  const url = 'http://127.0.0.1:' + far.address().port;
+  const run = async (answer, more = {}) => {
+    state = { on: false, segment: null, stored_bytes: 0 };
+    begin = answer;
+    const near = await targets.attached({ address: url, disposable: true, origin: PAGE });
+    await near.on();
+    const status = await fetch(near.url + '/api/live/start', { method: 'POST', body: '{}', signal: AbortSignal.timeout(400) }).then((r) => r.status, () => 'none');
+    if (more.after) more.after();
+    return [status, await near.end()];
+  };
+  const theirs = { on: true, segment: 'of somebody else', stored_bytes: 5 };
+  const rejected = await run(() => { state = theirs; return [409, {}]; });
+  assert.deepEqual(rejected, [409, '']);
+  assert.deepEqual((await run(() => { state = theirs; return [200, theirs]; }))[0], 200); // it was on already, and the server says yes again
+  const silent = await run(() => [0]);
+  assert.equal(silent[0], 'none');
+  assert.match(silent[1], /perhaps started/);
+  const taken = await run(() => { state = { on: true, segment: 'ours', stored_bytes: 1 }; return [200, state]; }, { after: () => { state = theirs; } });
+  assert.match(taken[1], /can not prove that they are still its own/);
+  assert.deepEqual(stops, []);
+  assert.equal(state.on, true);
 });
 
 test('a container is made, stopped and removed by its id and its mark, with nothing mounted and nothing downloaded', async () => {

@@ -19,6 +19,7 @@ import argparse
 import base64
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -581,27 +582,89 @@ def back(device: Device, package: Path, before: dict, replaces: Path, approval: 
     return bad
 
 
+GRACE_MINUTES = 3  # so long may the first minute of the schedule take
+LATE_S, AHEAD_S = 90, 30  # a status is that of now when it is not older, and not further ahead of the clock of this computer
+
+
+def minute_problems(doc: dict, now: float) -> list[str]:
+    """What is wrong with the stored status of one minute."""
+    bad, at, done = [], doc.get("tick_at"), doc.get("done_at")
+    if doc.get("mode") != "shadow" or doc.get("field_outputs") is not False:
+        bad.append(f"mode {doc.get('mode')}, real outputs {doc.get('field_outputs')}")
+    if doc.get("watch_only") is not True:
+        bad.append("the service does not say that it only watches")
+    if doc.get("refused") != 0:
+        bad.append(f"{doc.get('refused')} commands were tried and refused in the package")
+    if not all(isinstance(t, (int, float)) for t in (at, done)) or done < at or at // 60000 != doc.get("tick"):
+        bad.append("the minute was not completed, or its times do not fit")
+    elif not -AHEAD_S <= now - done / 1000 <= LATE_S:
+        bad.append(f"its time is {now - done / 1000:.0f} s from the clock of this computer")
+    return bad
+
+
 def watch(device: Device, scheduled: bool, minutes: float, clock=time.time, sleep=time.sleep, say=lambda text: None) -> list[str]:
-    """Whether the schedule works, from the status that the edge service stores each minute. Without a scheduled hook nothing may move."""
+    """Whether the schedule works, from the status that the edge service stores each minute: as many completed minutes as asked for, one after the
+    other, each fresh, only watching, and not one missed or decided twice. The first may take GRACE_MINUTES. Without a scheduled hook nothing may
+    move. What this can not compare it says."""
     def status() -> dict:
         raw = device.json("/api/v1/point/configkeys?" + urllib.parse.urlencode({"keys": STATUS_KEY})).get("values", {}).get(STATUS_KEY)
         return json.loads(base64.b64decode(raw)) if raw else {}
-    first, seen, bad, end = status().get("tick"), [], [], clock() + minutes * 60 + 5
-    while clock() < end:
+    want, first, seen, bad = max(1, math.ceil(minutes)), status().get("tick"), {}, []
+    end = clock() + (GRACE_MINUTES * 60 if scheduled else want * 60 + 5)
+    while clock() < end and not (scheduled and len(seen) == want):
         sleep(10)
         doc = status()
-        if (tick := doc.get("tick")) is None or tick == first or (seen and tick == seen[-1]):
+        tick = doc.get("tick")
+        if tick is None or tick == first:
             continue
-        seen.append(tick)
-        if doc.get("mode") != "shadow" or doc.get("field_outputs") is not False:
-            bad.append(f"minute {tick}: mode {doc.get('mode')}, real outputs {doc.get('field_outputs')}")
-        say(f"minute {tick}")
+        if tick not in seen:
+            if scheduled:
+                bad += [f"minute {tick}: {why}" for why in minute_problems(doc, clock())]
+                if ours := [c.get("name") for c in active_commands(device) if str(c.get("name", "")).startswith("eplus-twin")]:
+                    bad.append(f"minute {tick}: the platform has an active command {ours[0]}")
+                if not seen:
+                    end = clock() + (want - 1) * 60 + 25
+            say(f"minute {tick}, {len(seen) + 1} of {want}" if scheduled else f"minute {tick}")
+        seen[tick] = doc  # the newest one: what was sent to the twin server is stored a moment later
     if not scheduled:
         return [f"the edge service still works: {len(seen)} minutes"] if seen else []
-    gaps = [b - a - 1 for a, b in zip(seen, seen[1:]) if b != a + 1]
-    if len(seen) < max(1, int(minutes) - 1):
-        bad.append(f"{len(seen)} minutes were worked in {minutes:g} minutes")
-    return bad + ([f"minutes are missing or came twice: {gaps}"] if gaps else [])
+    ticks = list(seen)
+    if len(seen) < want:
+        bad.append(f"{len(seen)} of {want} minutes were completed" + ("" if seen else f"; none within {GRACE_MINUTES} minutes"))
+    if gaps := [b - a - 1 for a, b in zip(ticks, ticks[1:]) if b != a + 1]:
+        bad.append(f"minutes are missing or came twice: {gaps}")
+    if len(ticks) > 1:
+        a, b = seen[ticks[0]].get("counts") or {}, seen[ticks[-1]].get("counts") or {}
+        if any(not isinstance(c.get(k), int) for c in (a, b) for k in ("ticks", "missed")):
+            bad.append("the service does not count its minutes")
+        else:
+            if b["missed"] != a["missed"]:
+                bad.append(f"the service counts {b['missed'] - a['missed']} missed minutes")
+            if b["ticks"] - a["ticks"] != ticks[-1] - ticks[0]:
+                bad.append(f"the service decided {b['ticks'] - a['ticks'] + 1} times in {ticks[-1] - ticks[0] + 1} minutes")
+    if seen:
+        bad += told_apart(list(seen.values()), say)
+    return bad
+
+
+def active_commands(device: Device) -> list[dict]:
+    rows = device.json("/api/v2/command").get("commands")
+    if not isinstance(rows, list):
+        raise SystemExit("FAIL: the platform does not list its active commands")
+    return rows
+
+
+def told_apart(docs: list[dict], say) -> list[str]:
+    """What the watch says about the twin server and about commands, and what it leaves open."""
+    twin = [d.get("twin") or {} for d in docs]
+    sent, on = sum(t.get("sent") or 0 for t in twin), [t for t in twin if t.get("live")]
+    say("commands: the package tried none, and the platform lists none of it. That the platform or the gateway would deny one is not shown here: it is a fact of the preflight")
+    if not on:
+        say("twin server: no readings were taken, so nothing was compared there" + (f" ({twin[-1]['note']})" if twin[-1].get("note") else ""))
+        return []
+    say(f"twin server: took {sent} readings. Compare their point and time with its receipts by themselves; this watch did not")
+    short = [d for d in docs if (d.get("comparison") or {}).get("state") != "ready"]
+    return ["live predictions are on, and the service says that a comparison is not possible. Switch them off"] if short else []
 
 
 def main(argv: list[str] | None = None) -> int:

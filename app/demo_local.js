@@ -51,7 +51,7 @@ async function main() {
   } catch (e) { page.close(); fs.rmSync(home, { recursive: true, force: true }); throw e; }
   try { await Promise.race([demonstrate(page, url, server, run), stop]); } finally {
     page.close();
-    try { await server.end(); } finally { fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } // the folder that this run made
+    try { const left = await server.end(); if (left) console.log('NOTE ' + left); } finally { fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } // the folder that this run made
     process.stdin.destroy();
   }
 }

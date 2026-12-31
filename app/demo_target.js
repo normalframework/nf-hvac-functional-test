@@ -14,7 +14,7 @@ const path = require('node:path');
 const { execFile, spawn } = require('node:child_process');
 
 const SHARED_PORT = 5010; // where a twin server that people use is
-const NEEDS = [['get', '/api/runs'], ['get', '/api/live'], ['post', '/api/live/start'], ['post', '/api/live/stop'], ['post', '/api/live/readings']];
+const NEEDS = [['get', '/api/runs'], ['get', '/api/live'], ['post', '/api/live/start'], ['post', '/api/live/readings']];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const freePort = () => new Promise((done) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => done(port)); }); });
 
@@ -125,14 +125,14 @@ async function attached({ address, disposable, origin }) {
   const to = new URL(address);
   const port = await freePort();
   let server = null;
-  let began = false;
-  const call = (p) => fetch(to.origin + p, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'demo-' + Date.now() }, body: JSON.stringify({ by: 'demonstration' }) });
+  let started = ''; // what is known about a start that went through here
   return {
     kind: 'attached', url: 'http://127.0.0.1:' + port, owned: false,
     on: () => (server ? undefined : new Promise((done, fail) => {
       server = http.createServer((req, res) => {
-        if (req.method === 'POST' && req.url === '/api/live/start') began = true;
-        const out = http.request({ hostname: to.hostname.replace(/[[\]]/g, ''), port: to.port || 80, method: req.method, path: req.url, headers: { ...req.headers, host: to.host } }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });
+        const start = req.method === 'POST' && req.url === '/api/live/start';
+        if (start) started = 'were perhaps started, nobody knows,';
+        const out = http.request({ hostname: to.hostname.replace(/[[\]]/g, ''), port: to.port || 80, method: req.method, path: req.url, headers: { ...req.headers, host: to.host } }, (r) => { if (start) started = r.statusCode < 300 ? 'were started' : ''; res.writeHead(r.statusCode, r.headers); r.pipe(res); });
         out.on('error', () => { res.destroy(); });
         res.on('close', () => out.destroy());
         req.pipe(out);
@@ -141,7 +141,8 @@ async function attached({ address, disposable, origin }) {
     off: async () => { const was = server; server = null; if (was) await new Promise((done) => { was.close(done); was.closeAllConnections(); }); },
     ready: () => waitFor('http://127.0.0.1:' + port),
     log: async () => '',
-    async end() { await this.off(); if (began) await call('/api/live/stop').catch(() => undefined); }, // only what this program switched on
+    /** Nothing is stopped there. The server has no stop that holds for one session only, so between a look and a stop somebody else can have begun. */
+    async end() { await this.off(); return started ? `live predictions ${started} on ${to.origin} and are left as they are: this program can not prove that they are still its own. Look at the server and stop them there` : ''; },
   };
 }
 

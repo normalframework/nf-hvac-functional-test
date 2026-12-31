@@ -12,6 +12,8 @@ const LAYER = 'default';
 const PAGE = 200;
 const PERCENT = /^(%|percent|pct)$/i;
 const AT_ONCE = 50; // points in one address of a request
+const MOST_IN_ONE = 1000; // readings that the twin server takes in one request, MAX_POLL_ROWS in twin_server/inbox.py; a test compares them
+const PUSH_MS = 20000; // of a minute, for sending what waits
 const LIST_MS = 3600000;
 const SETTLE_READS = 8;
 const SETTLE_MS = 700;
@@ -97,6 +99,21 @@ function createPoints(http, clock) {
     known.set(uuid, { p, at: clock.now() });
     return p;
   }
+  /** Reviewed points of a big building in few requests, so that find() has them at hand. What does not come is asked for one by one. */
+  async function ahead(bindings) {
+    const wanted = [...new Set(bindings.filter((b) => b && b.pin && b.pin.uuid).map((b) => b.pin.uuid))].filter((uuid) => { const had = known.get(uuid); return !(had && clock.now() - had.at < FRESH_MS && clock.now() >= had.at); });
+    for (let i = 0; wanted.length > 1 && i < wanted.length; i += AT_ONCE) {
+      const q = new URLSearchParams({ layer: LAYER });
+      wanted.slice(i, i + AT_ONCE).forEach((uuid) => q.append('uuids', uuid));
+      let data;
+      try { ({ data } = await http.get('/api/v1/point/points-id?' + q)); } catch (e) {
+        if ([400, 404, 405, 501].includes(e && e.response && e.response.status)) return;
+        throw e;
+      }
+      if (!data || typeof data !== 'object') return;
+      for (const p of data.points || []) known.set(p.uuid, { p, at: clock.now() });
+    }
+  }
   /** One point. A reviewed one is found by its UUID and has to be the same as then. A name or object that fits several is refused. */
   async function find(binding, what) {
     if (!binding) throw fault('point_missing', 'no ' + what + ' is set');
@@ -131,7 +148,7 @@ function createPoints(http, clock) {
     }
     return out;
   }
-  return { all, find, newest };
+  return { all, ahead, find, newest };
 }
 
 /** A temperature in °C, for the decision and for what is sent on: there is no other conversion. Throws when it is not sure what the number means. */
@@ -187,8 +204,12 @@ function createInputs(http, points) {
       else leave('zone_temp', seen.zone.error);
       const wanted = [];
       const more = new Set(config.sensors || []); // rooms, coils, valves and running states
-      for (const b of [...(config.weather || []), ...more]) {
+      const listed = [...(config.weather || []), ...more];
+      let gone = null;
+      try { await points.ahead(listed); } catch (e) { gone = e; } // no answer: not asked again five hundred times
+      for (const b of listed) {
         try {
+          if (gone) throw gone;
           wholeReview(b);
           wanted.push({ b, p: await points.find(b, b.id) });
         } catch (e) { leave(b.id, e.message || e); }
@@ -324,10 +345,10 @@ function watchRefuses(given) {
 }
 
 /** Whether what was measured is enough to compare the simulation with the building. What is missing is named and never made up. */
-function comparison(rows, twin) {
+function comparison(rows, twin, rooms = []) {
   const missing = [];
   if (!twin) missing.push('the twin server');
-  if (!rows.some((r) => r.point === 'zone_temp')) missing.push('the zone temperature');
+  if (!rows.some((r) => r.point === 'zone_temp' || rooms.includes(r.point))) missing.push('the zone temperature');
   if (!rows.some((r) => r.point === 'outdoor_temp')) missing.push('the outdoor temperature');
   if (!rows.some((r) => r.point === 'heating_setpoint_c')) missing.push('what the equipment does');
   return missing.length ? { state: 'blocked', missing, text: 'Not possible, not known: ' + missing.join(', ') + '. The calls say what the thermostat would ask for, not what the equipment did' }
@@ -345,7 +366,7 @@ function twinAddress(given) {
 }
 
 /** The twin server: readings go out, the newest prediction and its score come back. */
-function createTwin(fetcher, url, token, timeoutMs = 5000) {
+function createTwin(fetcher, url, token, timeoutMs = 5000, now = () => Date.now()) {
   let base = null; // looked at when it is used, so that a wrong address is a silent simulator and not a failed minute
   const call = async (method, path, body) => {
     base = base || twinAddress(url);
@@ -354,24 +375,35 @@ function createTwin(fetcher, url, token, timeoutMs = 5000) {
     if (!r.ok) throw Object.assign(new Error('twin server: ' + (answer.detail || answer.error || 'HTTP ' + r.status)), { status: r.status });
     return answer;
   };
-  let waiting = []; // what was not taken yet, at most an hour of it
+  let waiting = []; // what was not taken yet, at most an hour of it. A restart loses it
+  let discarded = 0; // too old to wait any longer
+  let rejected = 0; // refused by the twin server as it is, so it is not sent again
+  const lost = () => ({ ...(discarded ? { discarded } : {}), ...(rejected ? { rejected } : {}) });
   return {
     call,
     push: async (readings) => {
       const left_out = readings.left_out && readings.left_out.length ? { left_out: readings.left_out } : {};
-      waiting = [...waiting, ...readings].slice(-Math.max(600, readings.length * 60));
+      const all = [...waiting, ...readings];
+      waiting = all.slice(-Math.max(600, readings.length * 60));
+      discarded += all.length - waiting.length;
       if (!waiting.length) return { sent: 0, ...left_out };
-      const sending = waiting.slice(0, Math.max(200, readings.length * 3)); // more than comes in a minute, so that it catches up
-      let answer;
-      try {
-        answer = await call('POST', '/api/live/readings', { readings: sending, sent_at: new Date().toISOString() });
-      } catch (e) {
-        if (e.status !== 409) throw e;
-        // It answers and takes nothing now. That is no fault, and the readings wait as they do when it is gone.
-        return { sent: 0, waiting: waiting.length, live: null, note: 'the twin server answers, and its live predictions are off', ...left_out };
+      const began = now();
+      let sent = 0;
+      let live = null;
+      while (waiting.length && (!sent || now() - began < PUSH_MS)) { // oldest first, one accepted batch after the other
+        const sending = waiting.slice(0, MOST_IN_ONE);
+        try {
+          ({ live = null } = await call('POST', '/api/live/readings', { readings: sending, sent_at: new Date().toISOString() }));
+        } catch (e) {
+          // 409: it answers and takes nothing now, or only its practice readings. That is no fault, and the readings wait as they do when it is gone.
+          if (e.status === 409) return { sent, waiting: waiting.length, live: null, note: 'the twin server answers, and its live predictions are off or not for these readings (' + e.message + ')', ...lost(), ...left_out };
+          if ([400, 413, 422].includes(e.status)) { rejected += sending.length; waiting = waiting.slice(sending.length); }
+          throw Object.assign(e, { counts: { sent, waiting: waiting.length, ...lost() } });
+        }
+        waiting = waiting.slice(sending.length);
+        sent += sending.length;
       }
-      waiting = waiting.slice(sending.length);
-      return { sent: sending.length, waiting: waiting.length, live: answer.live || null, ...left_out };
+      return { sent, waiting: waiting.length, live, ...lost(), ...left_out };
     },
   };
 }
@@ -399,4 +431,4 @@ function createBench(twin, clock, startAt = 'now') {
   };
 }
 
-module.exports = { COMMAND_NAME, LAYER, UNREADABLE, fault, createStore, createPoints, createInputs, createOutputReads, createNoOutputs, NO_RELAYS, watchOnly, watchConfig, watchRefuses, comparison, createTwin, createBench, deviceOf, deviceText, pinProblem };
+module.exports = { COMMAND_NAME, LAYER, MOST_IN_ONE, UNREADABLE, fault, createStore, createPoints, createInputs, createOutputReads, createNoOutputs, NO_RELAYS, watchOnly, watchConfig, watchRefuses, comparison, createTwin, createBench, deviceOf, deviceText, pinProblem };

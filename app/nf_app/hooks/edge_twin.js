@@ -44,7 +44,7 @@ function storeOf(http, comparing) {
   if (!SHADOW_ONLY) return store;
   return {
     get: async (key) => (key === service.KEYS.config ? nf.watchConfig(await store.get(key), DEFAULT_CONFIG) : store.get(key)),
-    set: (key, value) => store.set(key, key === service.KEYS.status ? { ...value, watch_only: true, refused: http.refused, comparison: nf.comparison(sent, comparing) } : value),
+    set: (key, value) => store.set(key, key === service.KEYS.status ? { ...value, watch_only: true, refused: http.refused, comparison: nf.comparison(sent, comparing, (DEFAULT_CONFIG.sensors || []).filter((s) => s.room).map((s) => s.id)) } : value),
   };
 }
 

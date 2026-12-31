@@ -165,8 +165,8 @@ def shadow_problems(settings: dict | None) -> list[str]:
     rows, no = (settings or {}).get("bindings", []), []
     if named := [r["id"] for r in rows if r.get("id") in OUTPUT_IDS] + [k for k in ("heatRelay", "coolRelay") if (settings or {}).get(k)]:
         no.append(f"it names an output: {', '.join(named)}")
-    if not any(r.get("id") == "zone_temp" for r in rows):
-        no.append("it names no zone temperature (zone_temp)")
+    if not any(r.get("id") == "zone_temp" or str(r.get("id")).startswith("room:") for r in rows):
+        no.append("it names no zone temperature (zone_temp, or room:<name> in a building with several)")
     for row in rows:
         pin = row.get("pin") or {}
         if lost := [k for k in PIN if k not in pin or (k != "unit" and not pin[k])]:
@@ -334,8 +334,15 @@ def _claim(out: Path) -> None:
     print(f"note: the package before is in {kept}")
 
 
-def add_site(out: Path, building: Path, twin: str) -> None:
-    """The page of one building, with the building package from the office beside it. It reads from the twin server and sends nothing."""
+def unknown_points(settings: dict | None, doc: dict) -> list[str]:
+    """Points of the settings that the live link of this building does not know: the twin server would leave them out without a word. Weather and outputs have rules of their own."""
+    if "points" not in doc:  # a building package from before the list was in it
+        return []
+    return [r["id"] for r in (settings or {}).get("bindings", []) if r["id"] not in doc["points"] and (r["id"] == "zone_temp" or r["id"].startswith(("room:", "temp:", "damper:", "valve:", "status:")))]
+
+
+def add_site(out: Path, building: Path, settings: dict | None) -> None:
+    """The page of one building, with the building package from the office beside it. Its one order is the hold of the thermostat, through the hook eplus-twin."""
     try:
         doc = json.loads(building.read_text(encoding="utf-8"))
         good = doc["format"] == "building-package/v1" and doc["model"]["sha256"] == doc["model_sha256"] and doc["model"]["zones"] and all(doc["days"][s]["series"] for s in ("winter", "summer"))
@@ -343,6 +350,8 @@ def add_site(out: Path, building: Path, twin: str) -> None:
         good = False
     if not good:
         raise SystemExit(f"FAIL: {building} is no building package. Download it from the office app")
+    if no := unknown_points(settings, doc):
+        raise SystemExit(f"FAIL: {building} has no such points: {', '.join(no[:10])}. Use the point list of the same building from the office app")
     npm = shutil.which("npm")
     if not npm:
         raise SystemExit("FAIL: Node.js and npm are needed to build the page of the building")
@@ -354,7 +363,7 @@ def add_site(out: Path, building: Path, twin: str) -> None:
         raise SystemExit("FAIL: the page of the building does not say where its data is")
     (out / "index.html").write_text(page.replace(SITE_SERVER, SITE_SERVER.replace("server", "packed")), encoding="utf-8", newline="\n")
     (out / "building.json").write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8", newline="\n")
-    (out / "site.json").write_text(json.dumps({"twin": twin}) + "\n", encoding="utf-8", newline="\n")
+    (out / "site.json").write_text(json.dumps({"twin": (settings or {}).get("twin") or ""}) + "\n", encoding="utf-8", newline="\n")
 
 
 def package(out: Path | None = None, engine: str = "energyplus", settings: dict | None = None, shadow_only: bool = False, building: Path | None = None) -> list[Path]:
@@ -372,7 +381,7 @@ def package(out: Path | None = None, engine: str = "energyplus", settings: dict 
     try:
         _build(work / "package", engine, settings, shadow_only)
         if building:
-            add_site(work / "package" / "static" / "site", building, (settings or {}).get("twin") or "")
+            add_site(work / "package" / "static" / "site", building, settings)
             if shadow_only and (found := output_code(work / "package")):
                 raise SystemExit(f"FAIL: the package that only watches has code that commands an output: {'; '.join(found)}")
         _claim(out)

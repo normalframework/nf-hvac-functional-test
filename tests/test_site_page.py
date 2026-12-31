@@ -26,7 +26,7 @@ class SitePageTests(unittest.TestCase):
 
     def test_the_page_has_its_building_and_nothing_of_the_office(self):
         (self.root / "shed.building").write_text(json.dumps(SHED), encoding="utf-8")
-        deploy_nf.add_site(self.root / "site", self.root / "shed.building", "http://twin.example:5010")
+        deploy_nf.add_site(self.root / "site", self.root / "shed.building", {"twin": "http://twin.example:5010"})
         names = {p.relative_to(self.root / "site").as_posix() for p in (self.root / "site").rglob("*") if p.is_file()}
         self.assertLessEqual({"index.html", "building.json", "site.json"}, names)
         self.assertEqual([n for n in names if "office" in n], [])
@@ -42,8 +42,24 @@ class SitePageTests(unittest.TestCase):
             path = self.root / f"{number}.building"
             path.write_text("no json" if wrong is None else json.dumps(wrong), encoding="utf-8")
             with self.assertRaises(SystemExit):
-                deploy_nf.add_site(self.root / "site", path, "")
+                deploy_nf.add_site(self.root / "site", path, None)
             self.assertFalse((self.root / "site").exists())
+
+    def test_the_list_of_the_office_makes_a_package_that_only_watches(self):
+        """Filled in and reviewed as it comes, for one room and for many, without a point of an output."""
+        def review(name, number, unit):
+            return {"id": name, "real_point": f"MADE {number}", "real_unit": unit, "pin": {"uuid": f"u-{number}", "object": f"ai.{number}", "device": {"id": "11", "mac": "0b0b011"}, "unit": unit}}
+        house, many = ["zone_temp", "outdoor_temp", "supply_air_temp"], ["outdoor_temp", "room:a", "room:b", "temp:cc.outlet_temp_c", "damper:a.damper_fraction", "valve:cc", "status:sf"]
+        for points in (house, many):
+            settings = {"twin": "http://twin.example:5010", "bindings": [review(n, i, "PERCENT" if n.startswith(("valve", "damper")) else "" if n.startswith("status") else "DEG_F") for i, n in enumerate(points)]}
+            self.assertEqual(deploy_nf.shadow_problems(settings), [])
+            self.assertEqual(deploy_nf.unknown_points(settings, {**SHED, "points": points}), [])
+        self.assertEqual(deploy_nf.unknown_points(settings, {**SHED, "points": house}), many[1:])  # the list of another building
+        (self.root / "shed.building").write_text(json.dumps({**SHED, "points": house}), encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "no such points: room:a"):
+            deploy_nf.add_site(self.root / "site", self.root / "shed.building", settings)
+        self.assertFalse((self.root / "site").exists())
+        self.assertTrue(any("no zone temperature" in p for p in deploy_nf.shadow_problems({"bindings": [review("outdoor_temp", 1, "DEG_F")]})))
 
     def test_rooms_become_points_of_the_edge_service(self):
         room = {"id": "room:lobby", "real_point": "MADE LOBBY", "real_unit": "F"}

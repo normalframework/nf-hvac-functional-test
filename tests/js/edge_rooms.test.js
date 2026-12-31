@@ -9,8 +9,9 @@ const ports = require('../../energyplus-twin/edge/nf_ports.js');
 
 const clock = { now: () => START };
 const ROOMS = 120;
+const fs = require('node:fs');
 
-function building() {
+function building(ROOMS = 120) {
   const nf = createDouble({ clock });
   const like = nf.points.find((p) => p.uuid === 'u-zone');
   for (let i = 0; i < ROOMS; i++) {
@@ -46,6 +47,72 @@ test('a lost twin server is caught up with, and no room is dropped', async () =>
   for (let i = 0; i < 12; i++) last = await twin.push(await read({ sensors: rooms }));
   assert.equal(last.waiting, 0);
   assert.equal(got.length, 32 * ROOMS);
+});
+
+/** A twin server as strict as the real one: more than its limit in one request is refused whole. */
+function strict(limit = ports.MOST_IN_ONE) {
+  const server = { up: true, got: [], sizes: [], status: 0 };
+  server.fetch = async (url, { body }) => {
+    if (!server.up) throw new Error('gone');
+    const rows = JSON.parse(body).readings;
+    server.sizes.push(rows.length);
+    const status = server.status || (rows.length > limit ? 422 : 202);
+    if (status === 202) server.got.push(...rows);
+    return { ok: status === 202, status, json: async () => ({ live: {}, detail: 'no' }) };
+  };
+  return server;
+}
+
+test('500 rooms after an outage: every request fits, the oldest come first, and it is caught up in one minute', async () => {
+  const inbox = fs.readFileSync(path.resolve(__dirname, '../../energyplus-twin/twin_server/inbox.py'), 'utf8');
+  assert.match(inbox, new RegExp('MAX_POLL_ROWS[^=]*= [0-9_]+, ' + ports.MOST_IN_ONE + ','), 'the limit is that of the twin server');
+  const { rooms, read } = building(500);
+  const server = strict();
+  const twin = ports.createTwin(server.fetch, 'http://made', '');
+  server.up = false;
+  for (let i = 0; i < 9; i++) await assert.rejects(twin.push((await read({ sensors: rooms })).map((r) => ({ ...r, minute: i }))));
+  server.up = true;
+  const last = await twin.push((await read({ sensors: rooms })).map((r) => ({ ...r, minute: 9 })));
+  assert.deepEqual([last.sent, last.waiting, last.rejected, last.discarded], [5000, 0, undefined, undefined]);
+  assert.ok(Math.max(...server.sizes) <= ports.MOST_IN_ONE);
+  assert.deepEqual([...new Set(server.got.map((r) => r.minute))], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+});
+
+test('sending ends within its part of the minute, and what is lost is counted', async () => {
+  let at = 0;
+  const server = strict();
+  const slow = ports.createTwin((...of) => { at += 9000; return server.fetch(...of); }, 'http://made', '', 5000, () => at);
+  const many = (n) => Array.from({ length: n }, (_, i) => ({ point: 'p' + i, value: 1 }));
+  assert.deepEqual(await slow.push(many(5000)).then(({ sent, waiting }) => [sent, waiting]), [3000, 2000]);
+  const twin = ports.createTwin(server.fetch, 'http://made', '');
+  server.up = false;
+  for (let i = 0; i < 61; i++) await twin.push(many(20)).catch((e) => { if (i === 60) assert.deepEqual(e.counts, { sent: 0, waiting: 1200, discarded: 20 }); });
+  server.up = true;
+  server.status = 422; // refused as it is: sending it again would stop everything behind it for good
+  await assert.rejects(twin.push(many(20)), (e) => e.counts.rejected === 1000 && e.counts.waiting === 200);
+  server.status = 0;
+  assert.equal((await twin.push(many(20))).waiting, 0);
+});
+
+test('500 reviewed rooms are asked for in few requests, and each is still checked on its own', async () => {
+  for (const [n, most] of [[50, 2], [500, 20]]) {
+    const { nf, rooms, read } = building(n);
+    nf.points.find((p) => p.uuid === 'u-room-3').hpldata = { deviceAddress: { deviceId: 99, mac: '0b0b099' } }; // the same UUID, now on another device
+    nf.log.length = 0;
+    const rows = await read({ sensors: rooms });
+    assert.equal(rows.length, n - 1);
+    assert.match(rows.left_out.find((r) => r.point === 'room_3').why, /device 99/);
+    assert.ok(nf.log.length <= most, n + ' rooms took ' + nf.log.length + ' requests');
+  }
+});
+
+test('a platform that does not answer is not asked once for each room', async () => {
+  const { nf, rooms, read } = building(500);
+  nf.faults['points-id'] = 503;
+  nf.log.length = 0;
+  const rows = await read({ sensors: rooms });
+  assert.deepEqual([rows.length, rows.left_out.length], [0, 501]);
+  assert.ok(nf.log.length < 5);
 });
 
 test('coils, valves and running states of a bigger system, each with its own rule', async () => {
@@ -122,6 +189,14 @@ test('the page asks the hook that takes calls, and only the setpoints reach the 
   await assert.rejects(ask({ action: 'hold', heat_c: '20', cool_c: '24', hours: '25' }), /at most 24/);
   await assert.rejects(ask({ action: 'hold', heat_c: '20', cool_c: '24', by: '' }), /who asks/);
   assert.equal(kept().heat_c, 23);
+  await ask({ action: 'hold', heat_c: '22', cool_c: '25', hold_id: 'mine' });
+  assert.equal(kept().id, 'mine'); // by this the page finds its order again
+  nf.faults['GET /api/v1/point/configkeys'] = 503; // the order is stored, and its line in the list can not be written
+  said.length = 0;
+  assert.deepEqual(await ask({ action: 'hold', heat_c: '21', cool_c: '25', hold_id: 'mine too' }).then((r) => [r.ok, r.audited]), [true, false]);
+  assert.equal(JSON.parse(said[0].data).ok, true);
+  nf.faults = {};
+  assert.deepEqual([kept().id, kept().heat_c], ['mine too', 21]);
   await ask({ action: 'resume' });
   assert.equal(kept().until, undefined);
   for (const action of ['enable', 'configure', 'disable', 'reset']) await assert.rejects(ask({ action }), /unknown action/);

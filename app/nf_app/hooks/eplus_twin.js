@@ -285,21 +285,25 @@ async function holdThermostat(http, action, args) {
   if (!by) throw new Error('by is required: who asks for this?');
   const now = Date.now();
   const row = { at: now, what: action, by };
-  let hold = {};
+  const id = String(args.hold_id || args.request_id || '').slice(0, 80); // the page finds its own order again by this, also when no answer reaches it
+  let hold = { id, by };
   if (action === 'hold') {
     const [heat, cool, hours] = [args.heat_c, args.cool_c, args.hours === undefined ? 2 : args.hours].map((v) => (String(v === undefined || v === null ? '' : v).trim() === '' ? NaN : Number(v)));
     if (!(heat >= LIMITS_C.low && cool <= LIMITS_C.high && cool - heat >= LIMITS_C.gap - 1e-6)) throw new Error('setpoints must stay from ' + LIMITS_C.low + ' to ' + LIMITS_C.high + ' °C, heating at least ' + LIMITS_C.gap + ' K below cooling');
     if (!(hours > 0 && hours <= 24)) throw new Error('hours must be more than 0 and at most 24');
-    hold = { heat_c: heat, cool_c: cool, until: now + hours * 3600000, by };
+    hold = { heat_c: heat, cool_c: cool, until: now + hours * 3600000, by, id };
     row.why = heat + ' / ' + cool + ' °C';
   }
   const url = '/api/v1/point/configkeys';
   const set = (key, value) => http.post(url, { key, value: Buffer.from(JSON.stringify(value)).toString('base64') });
   await set(EDGE_HOLD, hold);
-  const { data } = await http.get(url, { params: { keys: EDGE_AUDIT } });
-  const raw = data && data.values && data.values[EDGE_AUDIT];
-  await set(EDGE_AUDIT, [...(raw ? JSON.parse(Buffer.from(raw, 'base64').toString()) : []), row].slice(-200));
-  return { ok: true, action, hold };
+  let audited = true;
+  try { // the order is in force from here on: a missing line in the list does not make it fail
+    const { data } = await http.get(url, { params: { keys: EDGE_AUDIT } });
+    const raw = data && data.values && data.values[EDGE_AUDIT];
+    await set(EDGE_AUDIT, [...(raw ? JSON.parse(Buffer.from(raw, 'base64').toString()) : []), row].slice(-200));
+  } catch { audited = false; }
+  return { ok: true, action, hold, audited };
 }
 
 /** Normal Framework drops return values, so the answer travels as log events of the run (same as boptest_twin.js). */

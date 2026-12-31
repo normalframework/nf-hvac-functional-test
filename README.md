@@ -42,9 +42,17 @@ The office app of Open Building Twin ends with a building package. This puts its
 python deploy_nf.py --package-only --shadow-only --twin http://<twin-host>:5010 --bindings points.json --building my.building --out ../../../package
 ```
 
-`points.json` is the point list of the office app with the real points filled in and reviewed. A room has the id `room:<name>`, a coil or loop temperature `temp:<name>`, a valve `valve:<name>` and a damper `damper:<name>` (both percent) and a running state `status:<name>` (0 or 1). The page has one drawing for each kind of system, with every reading beside the value of EnergyPlus. Its thermostat has arrows: they call the hook `eplus-twin` with `hold`, which hands it to the edge service, the CDL thermostat decides at its next minute, and `resume` ends it. The page itself writes no relay.
+`points.json` is the point list of the office app with the real points filled in and reviewed. It names no relay, and a point that the building package does not know is refused. A room has the id `room:<name>`, a coil or loop temperature `temp:<name>`, a valve `valve:<name>` and a damper `damper:<name>` (both percent) and a running state `status:<name>` (0 or 1). The page has one drawing for each kind of system, with every reading beside the value of EnergyPlus. Its thermostat has arrows: they call the hook `eplus-twin` with `hold`, which hands it to the edge service, the CDL thermostat decides at its next minute, and `resume` ends it. The page itself writes no relay. `site/` is the one address for operators; the page beside it is for engineering and commissioning.
 
-The edge service reads those points once a minute and sends them to the twin server, which may be a container beside it or another computer. With `--shadow-only` it sends no command and reads no relay. The ordinary package also reads back the two relays of the thermostat and sends their state, so that EnergyPlus does what they do; writing them stays off in the code until a person changes that after a review. A building package holds the shape and the names of the rooms: keep it and the built package out of Git.
+The edge service reads those points once a minute and sends them to the twin server, which may be a container beside it or another computer. With `--shadow-only` it sends no command and reads no relay. After an outage it sends what waited, oldest first and at most 1,000 readings in a request, for up to 20 seconds of each minute. What waited longer than an hour or was refused is counted in the status. The ordinary package also reads back the two relays of the thermostat and sends their state, so that EnergyPlus does what they do; writing them stays off in the code until a person changes that after a review.
+
+Before anybody lets it write a relay, a person has to show on the real controller, with a feedback that does not come from the command:
+
+- nobody else writes that output at the same priority, and what happens when somebody does;
+- the output is released when the device, the network or the platform is gone, and how long that takes;
+- the page keeps what was asked, what stands in the priority slot and what the equipment does apart.
+
+A building package holds the shape and the names of the rooms: keep it and the built package out of Git.
 
 ## How the two repositories fit
 

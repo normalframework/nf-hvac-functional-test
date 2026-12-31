@@ -25,6 +25,8 @@ const {
 } = require('../../../../../energyplus-twin/controller/thermostat_core.js');
 // SHARED_CONTROLLER_END
 const ANSWER_CHARS = 6000;
+const EDGE_HOLD = 'energyplus-twin/edge/hold'; // the records of the edge service; a test compares the names
+const EDGE_AUDIT = 'energyplus-twin/edge/orders-audit';
 
 const fresh = () => ({
   url: null, runId: null, clock: null, owner: null, status: 'idle', heatSpC: 20, coolSpC: 22, fan: 'auto',
@@ -246,9 +248,7 @@ const snapshot = () => ({
 async function runHook({ sdk, globalVariables, args } = {}) {
   args = args || {};
   const action = String(args.action || 'status');
-  // The arrows of the site page. The edge service runs on a schedule and the platform promises a direct call only for a hook like this one.
-  // Its own code checks the setpoints and stores them; its next minute decides. Nothing else is passed on.
-  if (action === 'hold' || action === 'resume') return require('./edge_twin.js')({ sdk, args });
+  if (action === 'hold' || action === 'resume') return holdThermostat(sdk.http, action, args);
   if (action === 'status') return { ok: true, action, ...snapshot() };
   if (busy) throw new Error('another action is still running (' + busy + ')');
   const owner = args.owner ? String(args.owner) : null;
@@ -273,6 +273,33 @@ async function runHook({ sdk, globalVariables, args } = {}) {
   } finally {
     busy = null;
   }
+}
+
+/**
+ * The arrows of the site page. The edge service runs on a schedule, and the platform promises a direct call only for a hook like this one.
+ * This stores the setpoints where the edge service reads them (the same record as its own action hold, see energyplus-twin/edge/service.js).
+ * It switches nothing: the thermostat there checks them again and decides at its next minute.
+ */
+async function holdThermostat(http, action, args) {
+  const by = String(args.by || '').trim().slice(0, 80);
+  if (!by) throw new Error('by is required: who asks for this?');
+  const now = Date.now();
+  const row = { at: now, what: action, by };
+  let hold = {};
+  if (action === 'hold') {
+    const [heat, cool, hours] = [args.heat_c, args.cool_c, args.hours === undefined ? 2 : args.hours].map((v) => (String(v === undefined || v === null ? '' : v).trim() === '' ? NaN : Number(v)));
+    if (!(heat >= LIMITS_C.low && cool <= LIMITS_C.high && cool - heat >= LIMITS_C.gap - 1e-6)) throw new Error('setpoints must stay from ' + LIMITS_C.low + ' to ' + LIMITS_C.high + ' °C, heating at least ' + LIMITS_C.gap + ' K below cooling');
+    if (!(hours > 0 && hours <= 24)) throw new Error('hours must be more than 0 and at most 24');
+    hold = { heat_c: heat, cool_c: cool, until: now + hours * 3600000, by };
+    row.why = heat + ' / ' + cool + ' °C';
+  }
+  const url = '/api/v1/point/configkeys';
+  const set = (key, value) => http.post(url, { key, value: Buffer.from(JSON.stringify(value)).toString('base64') });
+  await set(EDGE_HOLD, hold);
+  const { data } = await http.get(url, { params: { keys: EDGE_AUDIT } });
+  const raw = data && data.values && data.values[EDGE_AUDIT];
+  await set(EDGE_AUDIT, [...(raw ? JSON.parse(Buffer.from(raw, 'base64').toString()) : []), row].slice(-200));
+  return { ok: true, action, hold };
 }
 
 /** Normal Framework drops return values, so the answer travels as log events of the run (same as boptest_twin.js). */

@@ -118,10 +118,22 @@ test('the page asks the hook that takes calls, and only the setpoints reach the 
   await ask({ action: 'hold', heat_c: '23', cool_c: '26', hours: '2' });
   assert.deepEqual([kept().heat_c, kept().cool_c, kept().by], [23, 26, 'site page']);
   assert.ok(said.some((m) => m.twin_answer === 'r1'), 'the page gets an answer');
-  await assert.rejects(ask({ action: 'hold', heat_c: '26', cool_c: '23' }), /below cooling/);
+  for (const bad of [{ heat_c: '26', cool_c: '23' }, { heat_c: '', cool_c: '23' }, { heat_c: '5', cool_c: '23' }, { heat_c: 'x', cool_c: '23' }]) await assert.rejects(ask({ action: 'hold', ...bad }), /below cooling/);
+  await assert.rejects(ask({ action: 'hold', heat_c: '20', cool_c: '24', hours: '25' }), /at most 24/);
+  await assert.rejects(ask({ action: 'hold', heat_c: '20', cool_c: '24', by: '' }), /who asks/);
   assert.equal(kept().heat_c, 23);
   await ask({ action: 'resume' });
   assert.equal(kept().until, undefined);
   for (const action of ['enable', 'configure', 'disable', 'reset']) await assert.rejects(ask({ action }), /unknown action/);
   assert.equal(nf.writes().length, 0); // no command went to the platform
+
+  const d = device(); // and the edge service finds it: same records, same form
+  await d.ready();
+  d.zone = 21.5;
+  await d.minute(12);
+  assert.equal(d.on().heat, false);
+  await hook({ sdk: { http: d.nf.http }, args: { action: 'hold', by: 'site page', heat_c: '24', cool_c: '27' } });
+  await d.minute(12);
+  assert.deepEqual(d.on(), { heat: true, cool: false });
+  assert.ok((await d.edge.operate({ action: 'status' })).audit.some((r) => r.what === 'hold' && r.by === 'site page' && r.why === '24 / 27 °C'));
 });

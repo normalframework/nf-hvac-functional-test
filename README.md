@@ -31,7 +31,7 @@ For the full automated check after installing dependencies, run `python workspac
 - [Local demonstration with real EnergyPlus and simulated I/O](app/EDGE_DEMO.md)
 - [Release, verification and recovery](app/EDGE_RUNBOOK.md)
 - [Lesson 10, functional testing and the legacy BOPTEST example](app/README.md)
-- [Platform adapter](platform/energyplus-twin/edge/nf_ports.js) and [hooks](app/nf_app/hooks)
+- [Platform adapter](platform/energyplus-twin/edge/nf_ports.js), its [output commands](platform/energyplus-twin/edge/nf_outputs.js), which a package that only watches leaves out, and [hooks](app/nf_app/hooks)
 - [Open Building Twin](https://github.com/bbartling/open-building-twin) owns the physics server, shared React viewer, portable control logic and engineering tools.
 
 ## How the two repositories fit

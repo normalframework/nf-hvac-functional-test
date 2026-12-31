@@ -29,10 +29,17 @@ from test_rehearse_deploy import GOOD  # noqa: E402
 CONFIG = base64.b64encode(json.dumps({"mode": "shadow", "zone": {"name": "MADE ZONE"}}).encode()).decode()
 
 
+ZONE = {"id": "zone_temp", "real_point": "MADE ZONE TEMP", "real_unit": "F", "pin": {"uuid": "u-zone", "object": "ai.301", "device": {"id": "11"}, "unit": "DEG_F"}}
+
+
+def settings(twin: str = "http://made:1", *more: dict) -> str:
+    return json.dumps({"twin": twin, "bindings": [ZONE, *more]}) + "\n"
+
+
 def package(root: Path, text: str, outputs: str = "false") -> Path:
     for rel, body in {"app.json": (deploy_nf.APP_DIR / "app.json").read_text(encoding="utf-8"),
-                      "hooks/eplus_twin.js": f"// {text}\n", "hooks/edge_twin.js": f"'use strict';\nconst FIELD_OUTPUTS = {outputs};\n",
-                      "static/index.html": f"<p>{text}</p>\n", "static/twin_config.json": '{"twin": "http://made:1"}\n', f"static/{text}.js": f"// {text}\n"}.items():
+                      "hooks/eplus_twin.js": f"// {text}\n", "hooks/edge_twin.js": f"'use strict';\nconst FIELD_OUTPUTS = {outputs};\nconst SHADOW_ONLY = true;\n", "static/build.json": '{"read_only": true}\n',
+                      "static/index.html": f"<p>{text}</p>\n", "static/twin_config.json": settings(), f"static/{text}.js": f"// {text}\n"}.items():
         p = root / text / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(body, encoding="utf-8", newline="\n")
@@ -125,13 +132,32 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(self.nf.writes(), [])
         self.assertTrue(er.refusals(self.device, self.new, self.before, GOOD, self.approval, now=later))
 
+    def test_only_a_package_that_can_not_command_an_output_is_sent(self):
+        output = {"id": "heat_call", "real_point": "MADE HEAT", "pin": {**ZONE["pin"], "object": "bo.401"}}
+        cases = {
+            "SHADOW_ONLY": ("hooks/edge_twin.js", "'use strict';\nconst FIELD_OUTPUTS = false;\nconst SHADOW_ONLY = false;\n"),
+            "build.json": ("static/build.json", '{"read_only": false}'), "names an output: heat_call": ("static/twin_config.json", settings("http://made:1", output)),
+            "no zone temperature": ("static/twin_config.json", '{"twin": "http://made:1"}'),
+            "no reviewed uuid, object, device, unit": ("static/twin_config.json", json.dumps({"bindings": [{k: v for k, v in ZONE.items() if k != "pin"}]})),
+            "command/": ("static/new.js", "fetch('/api/v2/command/write', {method: 'POST'})"), "writeproperty": ("hooks/eplus_twin.js", "http.post('/api/v1/bacnet/writeproperty')"),
+            r"\.delete": ("hooks/eplus_twin.js", "sdk.http.delete('/api/v2/command' + id)"),
+        }
+        for n, (words, (rel, text)) in enumerate(cases.items()):
+            bad = package(self.root / f"bad{n}", "new")
+            (bad / rel).write_text(text, encoding="utf-8")
+            with self.subTest(words), self.assertRaises(SystemExit) as stopped:
+                self.install(package=bad, approval={**self.approval, "package": er.list_sha(bad), "settings_change": True})
+            self.assertIn("can do more than watch", str(stopped.exception))
+            self.assertIn(words, str(stopped.exception))
+        self.assertEqual(self.nf.writes(), [])
+
     def test_a_reviewed_folder_that_changed_is_another_package(self):
         (self.new / "static" / "new.js").write_text("// changed after the review\n", encoding="utf-8")
         with self.assertRaisesRegex(SystemExit, "does not name this package"):
             self.install()
 
     def test_other_settings_need_a_word_in_the_approval(self):
-        (self.new / "static" / "twin_config.json").write_text('{"twin": "http://made:2"}\n', encoding="utf-8")
+        (self.new / "static" / "twin_config.json").write_text(settings("http://made:2"), encoding="utf-8")
         approval = {**self.approval, "package": er.list_sha(self.new)}
         with self.assertRaisesRegex(SystemExit, "settings_change"):
             self.install(approval=approval)

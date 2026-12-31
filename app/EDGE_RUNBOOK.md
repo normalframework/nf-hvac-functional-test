@@ -34,7 +34,7 @@ Limits of the deployer:
 
 ## The short way
 
-[`edge_release.py`](edge_release.py) does the steps below and refuses when one is missing. It sends the reviewed folder byte for byte and refuses a package whose edge hook could switch a real output. On an existing app the deployer requests a simulator session stop before uploading. The stop can publish virtual point samples, including a final sample from an active simulator. It does not issue a physical relay command. A stop without confirmed success prevents package uploads. Obtain explicit approval for this stop and its virtual point effects.
+[`edge_release.py`](edge_release.py) does the steps below and refuses when one is missing. It sends the reviewed folder byte for byte and takes only [a package that only watches](#a-package-that-only-watches). On an existing app the deployer requests a simulator session stop before uploading. The stop can publish virtual point samples, including a final sample from an active simulator. It does not issue a physical relay command. A stop without confirmed success prevents package uploads. Obtain explicit approval for this stop and its virtual point effects.
 
 | Step | Command | Writes to the device |
 | --- | --- | --- |
@@ -57,6 +57,41 @@ Limits of the deployer:
 Build the new package with the settings that the device has now, or add `"settings_change": true`. The look holds for one hour, and the edge service must be in shadow mode. Install reads everything again right before the first change and refuses when anything differs.
 
 The check compares every file by content, hook files too, the registered hooks with the manifest, the other apps, and the settings of the edge service. It does not know whether the schedule works: `--watch-minutes 60` follows the stored status of the service and reports a minute that is missing, came twice, or was not in shadow mode. For a package without a schedule it reports any minute that is still worked.
+
+### A package that only watches
+
+~~~bash
+python deploy_nf.py --package-only --shadow-only --out <kept>/<new-version> --twin http://<twin-host>:5010 --bindings reviewed.json
+~~~
+
+~~~json
+{"bindings": [{"id": "zone_temp", "real_point": "<name>", "real_unit": "F",
+  "pin": {"uuid": "<uuid on this platform>", "object": "ai.301", "device": {"id": "<device instance>", "mac": "<address>"}, "unit": "DEG_F"}}]}
+~~~
+
+Settings alone do not make a package safe: the page of an ordinary package can arm outputs that its settings or its address name, and that path does not look at `FIELD_OUTPUTS`. `--shadow-only` leaves the code out:
+
+- The page is built without the relay controller. Its address and older settings can name no output and no other sensor.
+- The hook has no `nf_outputs.js`. It reads the platform, writes only its own records under `energyplus-twin/edge/`, and counts what it refused (`refused` in its status, which has to stay 0). Mode and points come from the package. A stored configuration keeps its setpoints and its schedule; `enable`, other modes and other points are refused.
+- It also gives nothing back. A command that another version left is shown, and the platform ends it with its lease.
+- Every point needs its whole `pin`. Another UUID, object, device or unit gives no decision, and neither does a reading that is missing, older than 5 minutes or marked by the platform as stale, dead or broken.
+
+Without a measured outdoor temperature and without a measured state of the equipment, the status says **Comparison: not possible** and what is missing. The calls are then only what the thermostat would ask for. Do not switch on live predictions of the twin server before both are there.
+
+`install` searches every script of the package again and refuses one that can do more. `tests/js/edge_watch_only.test.js` runs the packaged hook for two hours of made time, `check-watch-only.mjs` runs the packaged page in a browser. Both count every try to change something on a made platform. This does not show what the real platform permits.
+
+#### Rights on Normal Framework
+
+The package can not command an output. The platform should not permit it either, so give the application and the people who look at it no more than this:
+
+| Who | Needs | Does not need |
+| --- | --- | --- |
+| Hook `edge-twin` | read `/api/v1/point/points`, `/point/data`, `/point/configkeys`; write `/point/configkeys` | `/api/v2/command` other than reading the list, any BACnet write |
+| Hook `eplus-twin` (simulated house) | write samples of its own `ept_` points with `/api/v1/point/data` | the same |
+| Browser of an operator | read the files of the app, points, values, keys, and the list `/api/v2/command`; start the hook `eplus-twin` | the same |
+| Who installs | change this one application | points, commands, BACnet |
+
+Normal Framework 3.10 has no read-only scope that also writes keys, and its [documentation](https://docs.normal.dev/howto/auth/) says that scopes in a token are not checked when access is given. So before the first install the administrator has to find out what applies here, only by reading: `GET /api/v1/auth/scopes`, the rights of the application in `GET /api/v1/apps`, and `GET /api/v2/command/guardrails`. When the platform can not deny commands to this application, that is an open risk and a person has to accept it by name. Do not try a command to see whether it is refused.
 
 ### When an install breaks off
 
@@ -95,7 +130,7 @@ Get each in writing from the person who owns it:
 | Traffic from the device and from browsers to the twin server, and its origin in `TWIN_CORS` | network owner and twin server operator |
 | A time window, and who decides to roll back | building operator |
 
-This procedure commands no equipment. Do not give `--heat-relay` or `--cool-relay`, and do not press **Arm relays**. A redeploy keeps the saved settings, so read `twin_config.json` first: if it names relay points, stop and ask.
+This procedure commands no equipment. A package that only watches takes no `--heat-relay` or `--cool-relay` and has no **Arm relays**. When the installed page has one, do not press it. When the installed `twin_config.json` names relay points, tell the owner that they go away with this package.
 
 When the twin server changes too, first run the [paired rehearsal](https://github.com/bbartling/open-building-twin/blob/main/energyplus-twin/OPERATIONS.md#upgrade-from-020-together-with-the-page-on-an-edge-device).
 
@@ -176,9 +211,9 @@ Also note the names of the other installed apps and that each one works.
 1. Build and check the package without touching the device:
 
    ~~~bash
-   python deploy_nf.py --package-only --twin http://<twin-host>:5010
-   python rehearse_deploy.py scan results/nf_app
-   python rehearse_deploy.py hashes results/nf_app
+   python deploy_nf.py --package-only --shadow-only --out <kept>/<new-version> --twin http://<twin-host>:5010 --bindings reviewed.json
+   python rehearse_deploy.py scan <kept>/<new-version>
+   python rehearse_deploy.py hashes <kept>/<new-version>
    ~~~
 
    With a private twin address, the scan reports `static/twin_config.json: private address`. That is your setting. Any other finding stops the install. Do not share the folder.
@@ -191,7 +226,7 @@ Also note the names of the other installed apps and that each one works.
 
    The memory command runs on your PC and only reads. It is asked before the first change, at most every 5 s during the upload and after the restart. Below 120 MB, or without an answer, the install stops; then roll back.
 
-3. Copy `results/nf_app` to `<kept>/<new-version>` at once, also when the install failed.
+3. Keep `<kept>/<new-version>` and `<kept>/before`, also when the install failed.
 
 ## Checks after the install
 

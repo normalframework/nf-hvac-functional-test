@@ -10,6 +10,7 @@
 'use strict';
 
 const FIELD_OUTPUTS = false;
+const SHADOW_ONLY = false; // deploy_nf.py --shadow-only sets this in the package and leaves out nf_outputs.js and fake_outputs.js
 // EDGE_MODULES_BEGIN: deploy_nf.py bundles these files into this place when it packages the app.
 const load = (name) => require('../../../../../energyplus-twin/' + name);
 // EDGE_MODULES_END
@@ -17,37 +18,64 @@ const DEFAULT_CONFIG = {}; // deploy_nf.py fills in the points of the page: name
 
 const service = load('edge/service.js');
 const nf = load('edge/nf_ports.js');
-const { createFakeOutputs } = load('edge/fake_outputs.js');
+const real = SHADOW_ONLY ? null : load('edge/nf_outputs.js');
+const fake = SHADOW_ONLY ? null : load('edge/fake_outputs.js');
 const { createHealth } = load('edge/health.js');
 const clock = { now: () => Date.now() };
-const fakeOutputs = createFakeOutputs({ clock }); // lives as long as this process, like the instance
+const fakeOutputs = fake ? fake.createFakeOutputs({ clock }) : nf.NO_RELAYS; // lives as long as this process, like the instance
 const instance = Math.random().toString(36).slice(2, 12);
 const health = createHealth({ clock });
 let twin = null;
 let twinFor = '';
 let points = null;
 let running = null;
+let platform = null; // the http client of the hook, for a package that only watches behind a gate
+let sent = []; // the readings of the newest minute
+
+function clientOf(sdk) {
+  if (!SHADOW_ONLY) return sdk.http;
+  if (!platform || platform.of !== sdk.http) platform = { of: sdk.http, gate: Object.assign(nf.watchOnly(sdk.http), platform ? { refused: platform.gate.refused } : {}) };
+  return platform.gate;
+}
+
+/** The records of the service. A package that only watches reads its own points and mode whatever was stored, and says what it is in its status. */
+function storeOf(http, comparing) {
+  const store = nf.createStore(http);
+  if (!SHADOW_ONLY) return store;
+  return {
+    get: async (key) => (key === service.KEYS.config ? nf.watchConfig(await store.get(key), DEFAULT_CONFIG) : store.get(key)),
+    set: (key, value) => store.set(key, key === service.KEYS.status ? { ...value, watch_only: true, refused: http.refused, comparison: nf.comparison(sent, comparing) } : value),
+  };
+}
 
 function build(sdk, config) {
-  const http = sdk.http;
+  const http = clientOf(sdk);
   points = points || nf.createPoints(http, clock);
   const url = String(config.twin_url || '').replace(/\/+$/, '');
   if (url + config.twin_token !== twinFor) {
     twin = url ? nf.createTwin(fetch, url, config.twin_token || '') : null;
     twinFor = url + config.twin_token;
   }
+  const inputs = nf.createInputs(http, points);
+  const { telemetry } = inputs;
+  inputs.telemetry = async (...of) => (sent = await telemetry(...of));
   const none = { read: async () => { throw new Error('twin_url is not set'); }, write: async () => {} };
   return service.create({
-    clock, instance, fakeOutputs, twin, health, fieldOutputs: FIELD_OUTPUTS, store: nf.createStore(http), defaults: DEFAULT_CONFIG,
-    inputs: nf.createInputs(http, points), bench: twin ? nf.createBench(twin, clock, config.bench_start || 'now') : none,
-    outputs: (c) => nf.createOutputs(http, points, c, { allowed: FIELD_OUTPUTS }),
+    clock, instance, fakeOutputs, twin, health, fieldOutputs: FIELD_OUTPUTS, store: storeOf(http, !!twin), defaults: DEFAULT_CONFIG,
+    inputs, bench: twin && !SHADOW_ONLY ? nf.createBench(twin, clock, config.bench_start || 'now') : none,
+    outputs: (c) => (SHADOW_ONLY ? nf.createNoOutputs(http, points, c) : real.createOutputs(http, points, c, { allowed: FIELD_OUTPUTS })),
     log: (event) => { if (typeof sdk.logEvent === 'function') sdk.logEvent(JSON.stringify(event)); },
   });
 }
 
 async function main({ sdk, args } = {}) {
   const action = args && args.action ? String(args.action) : '';
-  const config = { ...DEFAULT_CONFIG, ...((await nf.createStore(sdk.http).get(service.KEYS.config)) || {}) };
+  const config = { ...DEFAULT_CONFIG, ...((await storeOf(clientOf(sdk), false).get(service.KEYS.config)) || {}) };
+  if (SHADOW_ONLY && action === 'enable') throw new Error('this package only watches: there is nothing to switch on');
+  if (SHADOW_ONLY && action === 'configure') {
+    const why = nf.watchRefuses(typeof args.config === 'string' ? JSON.parse(args.config) : args.config);
+    if (why) throw new Error(why);
+  }
   const edge = build(sdk, config);
   if (action) {
     const answer = await edge.operate({ ...args, action });
@@ -59,4 +87,4 @@ async function main({ sdk, args } = {}) {
   try { return await running; } finally { running = null; }
 }
 
-module.exports = Object.assign(main, { FIELD_OUTPUTS, instance });
+module.exports = Object.assign(main, { FIELD_OUTPUTS, SHADOW_ONLY, instance });

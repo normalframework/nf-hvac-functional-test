@@ -264,6 +264,25 @@ def output_code(package: Path) -> str:
     return "" if said == ["false"] else f"the edge service of this package has real outputs: FIELD_OUTPUTS = {said}"
 
 
+def shadow_refusals(package: Path) -> list[str]:
+    """Why this package could do more than watch. Its own word is not enough: every script of it is searched for what commands an output."""
+    no, hook, build, config = [], package / "hooks" / "edge_twin.js", package / "static" / "build.json", package / "static" / "twin_config.json"
+    said = re.findall(r"^const SHADOW_ONLY = (.*?);", hook.read_text(encoding="utf-8"), re.M) if hook.is_file() else []
+    if said != ["true"]:
+        no.append(f"its edge service is not built to watch only: SHADOW_ONLY = {said}")
+    try:
+        if json.loads(build.read_text(encoding="utf-8")).get("read_only") is not True:
+            no.append("its page is not the one that only watches (build.json)")
+    except (OSError, ValueError, AttributeError):
+        no.append("its page does not say how it was built (build.json)")
+    try:
+        no += deploy_nf.shadow_problems(json.loads(config.read_text(encoding="utf-8")))
+    except (OSError, ValueError, AttributeError):
+        no.append("its settings can not be read (twin_config.json)")
+    no += [f"code that commands an output, {found}" for found in deploy_nf.output_code(package)]
+    return [f"the package can do more than watch: {n}" for n in no]
+
+
 def refusals(device: Device, package: Path, before: dict, facts: dict, approval: dict, now: float | None = None) -> list[str]:
     """Every reason against this install. An empty list is the only yes."""
     now = time.time() if now is None else now
@@ -271,6 +290,7 @@ def refusals(device: Device, package: Path, before: dict, facts: dict, approval:
     if not (package / "app.json").is_file():
         return [*no, f"{package} is not a package folder"]
     no.extend(scope(package))
+    no += shadow_refusals(package)
     no += [f"package scan: {f}" for f in rehearse_deploy.scan_package(package) if f != "static/twin_config.json: private address"]
     if before.get("device") != device.url:
         no.append("the look belongs to another device")

@@ -12,11 +12,14 @@ const PAGE = 200;
 const LIST_MS = 3600000;
 const SETTLE_READS = 8;
 const SETTLE_MS = 700;
+const FLAGS_MS = 600000; // a point with a bad mark is looked at again after this time, not only after LIST_MS
+/** Marks of the platform that make a temperature useless. Others, such as noisy, are for people. */
+const BAD = { NEVER_REPORTED: 'never had a value', STALE: 'does not report any more', DEAD: 'does not report any more', SENTINEL_VALUE: 'shows the value of a broken sensor', OUT_OF_RANGE_HARD: 'is outside every possible range', RAILED_HIGH: 'stands at the end of its range', RAILED_LOW: 'stands at the end of its range' };
+const qualityProblem = (p) => { const bad = (p.quality_flags || p.qualityFlags || []).map((f) => String(f).replace('QUALITY_FLAG_', '')).find((f) => BAD[f]); return bad ? 'the platform marks it ' + bad + ': it ' + BAD[bad] : ''; };
 const F = /^(deg_?f|degrees?_?fahrenheit|°f|f)$/i;
 const C = /^(deg_?c|degrees?_?celsius|°c|c)$/i;
 
 const fault = (code, text) => Object.assign(new Error(text), { code });
-const status = (e) => e && e.response && e.response.status;
 const encode = (value) => Buffer.from(JSON.stringify(value), 'utf8').toString('base64');
 const decode = (raw) => JSON.parse(Buffer.from(raw, 'base64').toString('utf8'));
 
@@ -51,14 +54,16 @@ function pinProblem(p, pin) {
     if (String(is[key]) !== String(pin.device[key])) return 'it is on ' + deviceText(is) + ', reviewed was ' + deviceText({ id: '', net: 0, mac: '', adr: '', ...pin.device });
     compared += key === 'net' ? 0 : 1;
   }
+  if (compared && pin.unit !== undefined && String(p.units || '') !== String(pin.unit)) return 'its unit is ' + (p.units || 'not set') + ', reviewed was ' + (pin.unit || 'not set');
   return compared ? '' : 'the review did not record the device';
 }
 
 function createPoints(http, clock) {
   let list = null;
   let readAt = 0;
+  let marked = false; // the last point that was asked for had a bad mark
   async function all() {
-    if (list && clock.now() - readAt < LIST_MS && clock.now() >= readAt) return list;
+    if (list && clock.now() - readAt < (marked ? FLAGS_MS : LIST_MS) && clock.now() >= readAt) return list;
     const found = new Map();
     for (let page = 0; page < 200; page++) {
       const { data } = await http.get('/api/v1/point/points', { params: { layer: LAYER, page_size: PAGE, page_offset: page * PAGE } });
@@ -105,7 +110,8 @@ function createPoints(http, clock) {
     }
     return out;
   }
-  return { all, find, newest };
+  const quality = (p) => { const why = qualityProblem(p); marked = !!why; return why; };
+  return { all, find, newest, quality };
 }
 
 function toC(value, unit) {
@@ -124,6 +130,8 @@ function createInputs(http, points) {
       const p = await points.find(config.zone, 'zone temperature sensor');
       const seen = (await points.newest([p])).get(p.uuid);
       const out = { source: 'measured', name: p.name, object: p.protocolId, device: deviceText(deviceOf(p)) };
+      const bad = points.quality(p);
+      if (bad) return { ...out, error: bad, code: 'sensor_quality' };
       if (!seen) return { ...out, error: 'no value in the last 15 minutes', code: 'sensor_missing' };
       return { ...out, value_c: toC(seen.value, config.zone.real_unit || p.units), at: seen.at };
     },
@@ -148,9 +156,9 @@ function createInputs(http, points) {
       const values = wanted.length ? await points.newest(wanted.map((w) => w.p)) : new Map();
       for (const { b, p } of wanted) {
         const v = values.get(p.uuid);
-        if (v) add(b.id, b.id === 'outdoor_temp' ? toC(v.value, b.real_unit || p.units) : v.value, v.at);
+        if (v && !qualityProblem(p)) add(b.id, b.id === 'outdoor_temp' ? toC(v.value, b.real_unit || p.units) : v.value, v.at);
       }
-      const on = (role) => { const r = seen.relays && seen.relays[role]; return r && !r.problem && (r.present === 0 || r.present === 1) ? r.present === 1 : null; };
+      const on = (role) => { const r = seen.relays && seen.relays[role]; return r && !r.problem && Array.isArray(r.array) && r.array.length === 16 && (r.present === 0 || r.present === 1) ? r.present === 1 : null; };
       const heating = on('heat');
       const cooling = on('cool');
       if (heating !== null && cooling !== null && !(heating && cooling)) { // the same translation as for the thermostat of the simulated house
@@ -190,28 +198,15 @@ async function readRelay(http, p) {
   return { name: p.name, object: p.protocolId, device: deviceText(deviceOf(p)), array, slot: at < 0 ? null : at + 1, present, at: Date.now() };
 }
 
-/** Real outputs. `allowed` is set by the program that is built, never by a setting: see hooks/edge_twin.js. */
-function createOutputs(http, points, config, { allowed, slot = 12, pause = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+/** What can be seen of the outputs. It reads, and it has nothing to write with: that is in nf_outputs.js, which a package that only watches leaves out. */
+function createOutputReads(http, points, config, { slot = 12, pause = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   const point = async (role) => {
     if (!config[role] || !config[role].pin) throw fault('not_approved', 'the ' + role + ' output is not reviewed');
     return points.find(config[role], role + ' output');
   };
-  const guard = () => { if (!allowed) throw fault('field_disabled', 'real outputs are switched off in this version'); };
   const read = async (role) => readRelay(http, await point(role));
   return {
-    kind: 'BACnet output', slot, allowed, read,
-    async start(seconds) {
-      guard();
-      try {
-        const { data } = await http.post('/api/v2/command', { name: COMMAND_NAME, duration: seconds + 's' });
-        return String(data.id);
-      } catch (e) { if (status(e) === 409) return null; throw e; }
-    },
-    async extend(id, until) {
-      guard();
-      try { await http.post('/api/v2/command/' + id, { new_expiration: new Date(until).toISOString() }); return true; } catch (e) { if (status(e) === 404) return false; throw e; }
-    },
-    async cancel(id) { try { await http.delete('/api/v2/command/' + id); } catch (e) { if (status(e) !== 404) throw e; } }, // giving back is always allowed
+    kind: 'BACnet output', slot, point, read,
     /** The active commands with our name, whoever started them: at most one, because the platform gives the name once. */
     async holders() {
       const found = [];
@@ -223,17 +218,6 @@ function createOutputs(http, points, config, { allowed, slot = 12, pause = (ms) 
       }
       return found;
     },
-    async write(id, role) {
-      guard();
-      const p = await point(role);
-      const { data } = await http.post('/api/v2/command/write', { command_id: id, cancel_on_conflict: true, cancel_on_error: true, writes: [{ point: { uuid: p.uuid, layer: LAYER }, value: { real: 1 } }] });
-      if (!data || (data.errors && data.errors.length) || !(data.writes && data.writes.length)) throw fault('write_refused', p.name + ' did not take the command: ' + String((data && data.errors && data.errors[0] && data.errors[0].error && data.errors[0].error.message) || 'no confirmation'));
-    },
-    async clear(id, role) {
-      const p = await point(role);
-      const { data } = await http.post('/api/v2/command/clear', { command_id: id, clears: [{ point: { uuid: p.uuid, layer: LAYER } }] });
-      if (data && data.errors && data.errors.length) throw fault('release_refused', p.name + ' was not released');
-    },
     async settle(role, on) {
       let seen = null;
       for (let i = 0; i < SETTLE_READS; i++) {
@@ -244,6 +228,53 @@ function createOutputs(http, points, config, { allowed, slot = 12, pause = (ms) 
       return seen;
     },
   };
+}
+
+/** The outputs of a package that only watches. What another version left behind is looked at. Nothing is ended here either: its lease ends it. */
+function createNoOutputs(http, points, config, options) {
+  const never = async () => { throw fault('watch_only', 'this package only watches and sends no command, also none that gives back'); };
+  return { ...createOutputReads(http, points, config, options), allowed: false, start: never, extend: never, cancel: never, write: never, clear: never };
+}
+
+/** For simulated relays that another version had in its own memory: they ended with it. */
+const NO_RELAYS = { kind: 'none', slot: 12, allowed: false, cancel: async () => {}, holders: async () => [], settle: async () => ({ present: 0, slot: null, array: Array(16).fill(null) }) };
+
+/** The platform for a hook that only watches: everything can be read, and only the records of this service can be written. `refused` counts the rest. */
+function watchOnly(http, may = (path, body) => path === '/api/v1/point/configkeys' && String(body && body.key).startsWith('energyplus-twin/edge/')) {
+  const gate = {
+    refused: 0,
+    get: (path, options) => http.get(path, options),
+    async post(path, body) {
+      if (!may(path, body)) { gate.refused++; throw fault('watch_only', 'this package only watches: POST ' + path + ' was not sent'); }
+      return http.post(path, body);
+    },
+  };
+  return gate;
+}
+
+const POINTS = ['zone', 'heat', 'cool', 'weather', 'approval', 'twin_url', 'bench_start'];
+/** A stored configuration as a package that only watches uses it: times and setpoints count, the points and the mode are those of the package. */
+function watchConfig(stored, own) {
+  const kept = Object.fromEntries(Object.entries(stored || {}).filter(([k]) => !POINTS.includes(k)));
+  const { heat, cool, approval, ...points } = own; // a package that names an output is refused where it is built, and once more here
+  return { ...kept, ...points, mode: 'shadow' };
+}
+/** Why a package that only watches does not take this configuration; empty when it does. */
+function watchRefuses(given) {
+  const named = POINTS.filter((k) => given && given[k] !== undefined);
+  if (given && given.mode !== undefined && given.mode !== 'shadow') return 'this package only watches: the mode ' + given.mode + ' is not in it';
+  return named.length ? 'this package only watches: ' + named.join(', ') + ' come with the package and are not set here' : '';
+}
+
+/** Whether what was measured is enough to compare the simulation with the building. What is missing is named and never made up. */
+function comparison(rows, twin) {
+  const missing = [];
+  if (!twin) missing.push('the twin server');
+  if (!rows.some((r) => r.point === 'zone_temp')) missing.push('the zone temperature');
+  if (!rows.some((r) => r.point === 'outdoor_temp')) missing.push('the outdoor temperature');
+  if (!rows.some((r) => r.point === 'heating_setpoint_c')) missing.push('what the equipment does');
+  return missing.length ? { state: 'blocked', missing, text: 'Not possible, not known: ' + missing.join(', ') + '. The calls say what the thermostat would ask for, not what the equipment did' }
+    : { state: 'ready', missing, text: 'Possible: weather, zone and equipment are measured' };
 }
 
 /** The twin server: readings go out, the newest prediction and its score come back. */
@@ -291,4 +322,4 @@ function createBench(twin, clock, startAt = 'now') {
   };
 }
 
-module.exports = { COMMAND_NAME, UNREADABLE, createStore, createPoints, createInputs, createOutputs, createTwin, createBench, deviceOf, deviceText, pinProblem, toC };
+module.exports = { COMMAND_NAME, LAYER, UNREADABLE, fault, createStore, createPoints, createInputs, createOutputReads, createNoOutputs, NO_RELAYS, watchOnly, watchConfig, watchRefuses, comparison, createTwin, createBench, deviceOf, deviceText, pinProblem, toC };

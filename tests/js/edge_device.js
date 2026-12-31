@@ -4,6 +4,7 @@ const path = require('node:path');
 const edge = path.resolve(__dirname, '..', '..', 'energyplus-twin', 'edge');
 const service = require(path.join(edge, 'service.js'));
 const nfPorts = require(path.join(edge, 'nf_ports.js'));
+const { createOutputs } = require(path.join(edge, 'nf_outputs.js'));
 const { createFakeOutputs } = require(path.join(edge, 'fake_outputs.js'));
 const { createDouble } = require('./nf_edge_double.js');
 
@@ -29,7 +30,7 @@ function device({ config = REVIEWED, allowed = true } = {}) {
   const store = nfPorts.createStore(nf.http);
   d.instance = (more = {}) => service.create({
     clock, store, instance: 'i' + (++d.made), fakeOutputs: d.fake, inputs: nfPorts.createInputs(nf.http, points), twin: d.twin, bench: d.bench,
-    outputs: (c) => nfPorts.createOutputs(nf.http, points, c, { allowed, pause: async () => {} }), log: (e) => d.logs.push(e), ...more,
+    outputs: (c) => createOutputs(nf.http, points, c, { allowed, pause: async () => {} }), log: (e) => d.logs.push(e), ...more,
   });
   d.edge = d.instance();
   d.see = (at = clock.t) => nf.see('u-zone', toF(d.zone), at);

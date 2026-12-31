@@ -111,7 +111,9 @@ def bundle_controller(hook: Path, controller: Path | None = None) -> None:
     hook.write_text(source[:start] + bundled + source[stop:], encoding="utf-8", newline="\n")
 
 
-EDGE_FILES = ("controller/thermostat_core.js", "edge/sequence_core.js", "edge/service.js", "edge/fake_outputs.js", "edge/health.js", "edge/nf_ports.js")
+EDGE_FILES = ("controller/thermostat_core.js", "edge/sequence_core.js", "edge/service.js", "edge/fake_outputs.js", "edge/health.js", "edge/nf_ports.js", "edge/nf_outputs.js")
+OUTPUT_FILES = {"edge/nf_outputs.js", "edge/fake_outputs.js"}  # a package that only watches is built without them
+SHADOW_LINE = "const SHADOW_ONLY = false;"
 EDGE_BEGIN, EDGE_END = "// EDGE_MODULES_BEGIN", "// EDGE_MODULES_END"
 EDGE_DEFAULTS = "const DEFAULT_CONFIG = {};"
 
@@ -125,18 +127,47 @@ def edge_defaults(settings: dict | None) -> dict:
     return {**out, **({"weather": weather} if weather else {}), **({"twin_url": settings["twin"]} if (settings or {}).get("twin") else {})}
 
 
-def bundle_edge(hook: Path, settings: dict | None = None) -> None:
+OUTPUT_IDS = ("heat_call", "cool_call")
+PIN = ("uuid", "object", "device", "unit")
+OUTPUT_CODE = (r"/api/v2/command/", r"new_expiration", r"cancel_on_conflict", r"command_id", r"(?i)writeproperty", r"\.delete\s*\(\s*['\"`]/api/", r"/api/v2/command['\"`]\s*,\s*\{\s*name")
+
+
+def shadow_problems(settings: dict | None) -> list[str]:
+    """Why these settings do not fit a package that only watches. The points have to be known exactly: a name can move to another device."""
+    rows, no = (settings or {}).get("bindings", []), []
+    if named := [r["id"] for r in rows if r.get("id") in OUTPUT_IDS] + [k for k in ("heatRelay", "coolRelay") if (settings or {}).get(k)]:
+        no.append(f"it names an output: {', '.join(named)}")
+    if not any(r.get("id") == "zone_temp" for r in rows):
+        no.append("it names no zone temperature (zone_temp)")
+    for row in rows:
+        pin = row.get("pin") or {}
+        if lost := [k for k in PIN if k not in pin or (k != "unit" and not pin[k])]:
+            no.append(f"{row.get('id')} has no reviewed {', '.join(lost)} (pin)")
+    return no
+
+
+def output_code(root: Path) -> list[str]:
+    """Every place in the scripts and pages of a package that could command an output. To list the active commands is a read."""
+    texts = {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8", errors="replace") for p in sorted(root.rglob("*")) if p.is_file() and p.suffix in (".js", ".mjs", ".html")}
+    return [f"{rel}: {pattern}" for rel, text in texts.items() for pattern in OUTPUT_CODE if re.search(pattern, text)]
+
+
+def bundle_edge(hook: Path, settings: dict | None = None, shadow_only: bool = False) -> None:
     """Put the files of the edge service into the packaged hook, each as it is, so that the device gets one self-contained file."""
     source = hook.read_text(encoding="utf-8").replace("\r\n", "\n")
     if any(source.count(mark) != 1 for mark in (EDGE_BEGIN, EDGE_END, EDGE_DEFAULTS)):
         raise SystemExit("FAIL: edge_twin.js has no edge markers")
     start, stop = source.index(EDGE_BEGIN), source.index(EDGE_END) + len(EDGE_END)
-    files = "".join(f"  {json.dumps(name)}: function (module, require) {{\n{(REPO / 'energyplus-twin' / name).read_text(encoding='utf-8').rstrip()}\n  }},\n" for name in EDGE_FILES)
+    files = "".join(f"  {json.dumps(name)}: function (module, require) {{\n{(REPO / 'energyplus-twin' / name).read_text(encoding='utf-8').rstrip()}\n  }},\n" for name in EDGE_FILES if not (shadow_only and name in OUTPUT_FILES))
     bundled = (f"{EDGE_BEGIN}: bundled from energyplus-twin by deploy_nf.py. Do not edit here.\nconst files = {{\n{files}}};\nconst loaded = {{}};\n"
                "function load(name) {\n  if (!loaded[name]) {\n    const module = { exports: {} };\n    loaded[name] = module;\n"
                "    files[name](module, (path) => path.startsWith('node:') ? require(path) : load(path.startsWith('./') ? name.replace(/[^/]*$/, '') + path.slice(2) : path.replace('../', '')));\n  }\n"
                f"  return loaded[name].exports;\n}}\n{EDGE_END}")
     source = source[:start] + bundled + source[stop:]
+    if shadow_only:
+        if source.count(SHADOW_LINE) != 1:
+            raise SystemExit("FAIL: edge_twin.js has no line for a package that only watches")
+        source = source.replace(SHADOW_LINE, SHADOW_LINE.replace("false", "true"))
     hook.write_text(source.replace(EDGE_DEFAULTS, f"const DEFAULT_CONFIG = {json.dumps(edge_defaults(settings), ensure_ascii=True)};"), encoding="utf-8", newline="\n")
 
 
@@ -222,26 +253,26 @@ def _build_alone(wait_s: float = 900):
                 msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
-def ensure_twin_built() -> Path:
-    """Build energyplus-twin/viewer when dist/ is missing or older than sources. Whoever comes second uses the build of the first."""
-    if not twin_viewer_dist_stale():
-        return TWIN / "dist"
+def ensure_twin_built(read_only: bool = False) -> Path:
+    """Build energyplus-twin/viewer when its folder is missing or older than sources. Whoever comes second uses the build of the first."""
+    dist = TWIN / ("dist-read-only" if read_only else "dist")
+    if not twin_viewer_dist_stale(dist):
+        return dist
     with _build_alone():
-        return _build_viewer()
+        return _build_viewer(dist)
 
 
-def _build_viewer() -> Path:
-    dist = TWIN / "dist"
+def _build_viewer(dist: Path) -> Path:
     if not twin_viewer_dist_stale(dist):
         return dist
     stale = (dist / "index.html").is_file()
     node = shutil.which("node") or (shutil.which("node.exe") if os.name == "nt" else None)
     if not node:
-        reason = "dist/ is older than viewer sources" if stale else "dist/ is missing"
+        reason = f"{dist.name}/ is older than viewer sources" if stale else f"{dist.name}/ is missing"
         raise SystemExit(f"FAIL: node required to build energyplus-twin/viewer ({reason}; run npm run build in that folder)")
     if stale:
-        print("energyplus-twin/viewer: dist/ is older than sources — rebuilding…", flush=True)
-    subprocess.run([node, str(TWIN / "scripts" / "build.mjs")], check=True)
+        print(f"energyplus-twin/viewer: {dist.name}/ is older than sources — rebuilding…", flush=True)
+    subprocess.run([node, str(TWIN / "scripts" / "build.mjs"), *(["--read-only"] if dist.name == "dist-read-only" else [])], check=True)
     if not (dist / "index.html").is_file():
         raise SystemExit(f"FAIL: twin viewer build did not produce {dist / 'index.html'}")
     if twin_viewer_dist_stale(dist):
@@ -270,17 +301,20 @@ def _claim(out: Path) -> None:
     print(f"note: the package before is in {kept}")
 
 
-def package(out: Path | None = None, engine: str = "energyplus", settings: dict | None = None) -> list[Path]:
+def package(out: Path | None = None, engine: str = "energyplus", settings: dict | None = None, shadow_only: bool = False) -> list[Path]:
     """Build a package in a fresh folder and give it its name when it is whole. A folder with other files is refused, for every caller.
 
-    A build that fails changes nothing. Default is EnergyPlus only; legacy-boptest adds BOPTEST + Unity (Lesson 10 teaching)."""
+    A build that fails changes nothing. Default is EnergyPlus only; legacy-boptest adds BOPTEST + Unity (Lesson 10 teaching).
+    shadow_only builds a package that only watches: no code in it commands an output, and only reviewed points are read."""
+    if shadow_only and (engine != "energyplus" or (no := shadow_problems(settings))):
+        raise SystemExit("FAIL: a package that only watches is not built: " + ("; ".join(no) if engine == "energyplus" else "it has no BOPTEST pages"))
     out = Path(out or folder_of(engine))
     if out.is_dir() and any(out.iterdir()) and out.resolve() not in {p.resolve() for p in (OUT, LEGACY_OUT)}:
         raise SystemExit(f"FAIL: {out} is not empty. Nothing was changed; name a new or an empty folder")
     out.parent.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=".package-", dir=out.parent))
     try:
-        _build(work / "package", engine, settings)
+        _build(work / "package", engine, settings, shadow_only)
         _claim(out)
         os.rename(work / "package", out)  # fails when a folder with files came there in between
     finally:
@@ -288,14 +322,14 @@ def package(out: Path | None = None, engine: str = "energyplus", settings: dict 
     return sorted(p for p in out.rglob("*") if p.is_file())
 
 
-def _build(out: Path, engine: str, settings: dict | None) -> None:
+def _build(out: Path, engine: str, settings: dict | None, shadow_only: bool = False) -> None:
     if engine == "legacy-boptest" and not (WEBGL / "index.html").is_file():
         raise SystemExit(f"FAIL: Lesson 5 viewer missing at {WEBGL}")
-    twin_dist = ensure_twin_built()
+    twin_dist = ensure_twin_built(shadow_only)
     shutil.copytree(APP_DIR / "hooks", out / "hooks")
     bundle_controller(out / "hooks" / "eplus_twin.js")
     if engine == "energyplus":
-        bundle_edge(out / "hooks" / "edge_twin.js", settings)
+        bundle_edge(out / "hooks" / "edge_twin.js", settings, shadow_only)
     else:
         (out / "hooks" / "edge_twin.js").unlink()
     # embed/ is the viewer as a library for other host pages; this page never asks for it, so the device does not get it.
@@ -308,6 +342,8 @@ def _build(out: Path, engine: str, settings: dict | None) -> None:
     if engine == "energyplus":
         shutil.copy2(APP_DIR / "app.json", out / "app.json")
         (out / "hooks" / "boptest_twin.js").unlink(missing_ok=True)
+        if shadow_only and (found := output_code(out)):
+            raise SystemExit(f"FAIL: the package that only watches has code that commands an output: {'; '.join(found)}")
         return
     unity_root = out / "static" / UNITY_DIR
     shutil.copytree(WEBGL, unity_root)
@@ -634,6 +670,7 @@ def main() -> int:
     ap.add_argument("--from-package", type=Path, help="send this retained package as it is (rollback)")
     ap.add_argument("--replaces", type=Path, help="with --from-package: the package whose install failed; its extra files are removed")
     ap.add_argument("--memory-command", help=f"command that prints the free memory of the device in MB; the install stops below {MIN_MEMORY_MB}")
+    ap.add_argument("--shadow-only", action="store_true", help="with --package-only: a package without any code that commands an output. This is the one that edge_release.py takes")
     args = ap.parse_args()
     if args.replaces and not (args.from_package and args.replaces.is_dir()):
         raise SystemExit("FAIL: --replaces needs --from-package and an existing folder")
@@ -641,11 +678,13 @@ def main() -> int:
         raise SystemExit("FAIL: --from-package sends a package; --package-only builds one")
     settings = {k: getattr(args, k) for k in ("twin", *POINT_FLAGS) if getattr(args, k) is not None}
     bindings = json.loads(args.bindings.read_text(encoding="utf-8")) if args.bindings else None
+    if args.shadow_only and not args.package_only:
+        raise SystemExit("FAIL: --shadow-only builds a package; edge_release.py brings it to a device")
     if args.out and not args.package_only:
         raise SystemExit("FAIL: --out needs --package-only")
     if args.package_only:
         out = args.out or folder_of(args.engine)
-        files = package(out, engine=args.engine, settings=point_settings({}, settings, bindings))
+        files = package(out, engine=args.engine, settings=point_settings({}, settings, bindings), shadow_only=args.shadow_only)
         size = sum(p.stat().st_size for p in files)
         print(f"PASS: packaged {len(files)} files ({size / 1e6:.1f} MB) into {out}")
         return 0

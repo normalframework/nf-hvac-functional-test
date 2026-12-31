@@ -6,6 +6,7 @@ const path = require('node:path');
 const { device, enable, REVIEWED } = require('./edge_device.js');
 const edge = path.resolve(__dirname, '..', '..', 'energyplus-twin', 'edge');
 const nfPorts = require(path.join(edge, 'nf_ports.js'));
+const { createOutputs } = require(path.join(edge, 'nf_outputs.js'));
 const { KEYS } = require(path.join(edge, 'service.js'));
 
 /** A store that runs `then` once, just before the first write (of `key`, when given) lands. */
@@ -119,7 +120,7 @@ test('a slot that can not be read is not empty: the release is not confirmed', a
     await cold(d);
     const http = { ...d.nf.http, get: async (p, o) => { const r = await d.nf.http.get(p, o); if (r.data.value && r.data.value.array) change(r.data.value.array); return r; } };
     const points = nfPorts.createPoints(http, d.clock);
-    const a = d.instance({ outputs: (c) => nfPorts.createOutputs(http, points, c, { allowed: true, pause: async () => {} }) });
+    const a = d.instance({ outputs: (c) => createOutputs(http, points, c, { allowed: true, pause: async () => {} }) });
     const got = await a.operate({ action: 'disable', by: 'Ann' });
     assert.deepEqual([got.ok, got.release.state], [false, 'unknown'], name);
   }

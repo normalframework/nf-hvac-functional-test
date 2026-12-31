@@ -207,7 +207,7 @@ def build_package(out: Path, viewer_dist: Path | None = None) -> Path:
     dist = viewer_dist or deploy_nf.TWIN / "dist"
     if not (dist / "index.html").is_file() or (viewer_dist is None and deploy_nf.twin_viewer_dist_stale(dist)):
         raise SystemExit("FAIL: no current viewer build; run npm run build in energyplus-twin/viewer, or give --viewer-dist")
-    with mock.patch.object(deploy_nf, "ensure_twin_built", lambda: dist):
+    with mock.patch.object(deploy_nf, "ensure_twin_built", lambda read_only=False: dist):
         deploy_nf.package(out, settings=deploy_nf.point_settings({}, {"twin": "http://twin.example:5010"}))
     return out
 

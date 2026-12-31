@@ -24,6 +24,7 @@ const OUT = path.resolve(arg('out', ''));
 const PY = arg('python', '') || findPython();
 const service = require(path.join(twinRoot, 'edge', 'service.js'));
 const ports = require(path.join(twinRoot, 'edge', 'nf_ports.js'));
+const { createOutputs } = require(path.join(twinRoot, 'edge', 'nf_outputs.js'));
 const clock = { now: () => Date.now() };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const toF = (c) => (c * 9) / 5 + 32;
@@ -90,7 +91,7 @@ async function main() {
     // Device A
     const a = { nf: createDouble(), ticks: [], n: 0 };
     const points = ports.createPoints(a.nf.http, clock);
-    const makeA = () => service.create({ clock, store: ports.createStore(a.nf.http), fakeOutputs: null, inputs: ports.createInputs(a.nf.http, points), twin: ports.createTwin(fetch, twinUrl, ''), outputs: (c) => ports.createOutputs(a.nf.http, points, c, { allowed: true }) });
+    const makeA = () => service.create({ clock, store: ports.createStore(a.nf.http), fakeOutputs: null, inputs: ports.createInputs(a.nf.http, points), twin: ports.createTwin(fetch, twinUrl, ''), outputs: (c) => createOutputs(a.nf.http, points, c, { allowed: true }) });
     a.edge = makeA();
     const building = new Building(houseUrl, a.nf);
     await building.start();

@@ -2,6 +2,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const { createDouble } = require('./nf_edge_double.js');
 const { START, pin, device } = require('./edge_device.js');
 const ports = require('../../energyplus-twin/edge/nf_ports.js');
@@ -105,4 +106,22 @@ test('the twin server gets what the relay does, also when somebody else holds it
     assert.deepEqual(both.slice(0, 2).map((r) => [r.point, r.value]), [['heat_relay', 1], ['cool_relay', 0]]);
     assert.deepEqual(one.map((r) => [r.point, r.value]), [['heat_relay', 0]]);
   });
+});
+
+test('the page asks the hook that takes calls, and only the setpoints reach the edge service', async () => {
+  const hooks = path.resolve(__dirname, '..', '..', 'demystifying-modelica-boptest-cdl', 'labs', 'tutorial10', 'nf_app', 'hooks');
+  const hook = require(path.join(hooks, 'eplus_twin.js'));
+  const nf = createDouble({ clock: { now: () => Date.now() } });
+  const said = [];
+  const ask = (args) => hook({ sdk: { http: nf.http, logEvent: (m) => said.push(JSON.parse(m)) }, args: { request_id: 'r1', by: 'site page', ...args } });
+  const kept = () => { const raw = nf.keys.get('energyplus-twin/edge/hold'); return raw ? JSON.parse(Buffer.from(raw, 'base64').toString()) : null; };
+  await ask({ action: 'hold', heat_c: '23', cool_c: '26', hours: '2' });
+  assert.deepEqual([kept().heat_c, kept().cool_c, kept().by], [23, 26, 'site page']);
+  assert.ok(said.some((m) => m.twin_answer === 'r1'), 'the page gets an answer');
+  await assert.rejects(ask({ action: 'hold', heat_c: '26', cool_c: '23' }), /below cooling/);
+  assert.equal(kept().heat_c, 23);
+  await ask({ action: 'resume' });
+  assert.equal(kept().until, undefined);
+  for (const action of ['enable', 'configure', 'disable', 'reset']) await assert.rejects(ask({ action }), /unknown action/);
+  assert.equal(nf.writes().length, 0); // no command went to the platform
 });

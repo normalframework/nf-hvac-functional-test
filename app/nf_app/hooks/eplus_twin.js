@@ -246,6 +246,9 @@ const snapshot = () => ({
 async function runHook({ sdk, globalVariables, args } = {}) {
   args = args || {};
   const action = String(args.action || 'status');
+  // The arrows of the site page. The edge service runs on a schedule and the platform promises a direct call only for a hook like this one.
+  // Its own code checks the setpoints and stores them; its next minute decides. Nothing else is passed on.
+  if (action === 'hold' || action === 'resume') return require('./edge_twin.js')({ sdk, args });
   if (action === 'status') return { ok: true, action, ...snapshot() };
   if (busy) throw new Error('another action is still running (' + busy + ')');
   const owner = args.owner ? String(args.owner) : null;

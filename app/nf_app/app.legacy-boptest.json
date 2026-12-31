@@ -1,0 +1,95 @@
+{
+  "id": "boptest-twin",
+  "name": "boptest-twin",
+  "description": "EnergyPlus digital twin of the little house: 3D view, HVAC schematic and Guideline 14 check. The CDL thermostat runs here in Normal Framework, the EnergyPlus model on a separate twin server. Real BACnet points are shown beside the simulated ones.",
+  "runtime": "RUNTIME_NODE_JS",
+  "auth": {
+    "apiKey": {
+      "scopes": [
+        "normalgw.hpl.v1.readwrite",
+        "normalgw.hpl.v2.readwrite"
+      ]
+    }
+  },
+  "files": {
+    "/hooks/boptest_twin.js": "hooks/boptest_twin.js",
+    "/hooks/eplus_twin.js": "hooks/eplus_twin.js",
+    "/static/twin_points.js": "static/twin_points.js",
+    "/static/twin_ui.js": "static/twin_ui.js",
+    "/static/twin_bar.js": "static/twin_bar.js",
+    "/static/unity_bridge.js": "static/unity_bridge.js"
+  },
+  "hooks": [
+    {
+      "id": "boptest-twin",
+      "name": "boptest-twin",
+      "entryPoint": "/hooks/boptest_twin.js",
+      "mode": "MODE_ON_REQUEST",
+      "invokeTimeout": "900s",
+      "status": "HOOK_STATUS_STARTED",
+      "runtimeConfig": {
+        "memoryLimit": 128,
+        "cpuLimit": 0,
+        "maxRequestsPerLifetime": 0,
+        "minInstances": 1,
+        "maxInstances": 1
+      },
+      "points": {
+        "noPoints": true,
+        "globalVariables": [
+          { "label": "bop_zone_temp_c", "attrs": { "description": "BOPTEST zone operative temperature", "units": "degC", "source": "boptest-twin" } },
+          { "label": "bop_outdoor_temp_c", "attrs": { "description": "BOPTEST outdoor dry-bulb temperature", "units": "degC", "source": "boptest-twin" } },
+          { "label": "bop_supply_water_c", "attrs": { "description": "BOPTEST radiant floor supply water temperature", "units": "degC", "source": "boptest-twin" } },
+          { "label": "bop_hp_power_w", "attrs": { "description": "BOPTEST heat pump electrical power", "units": "W", "source": "boptest-twin" } },
+          { "label": "bop_floor_heat_w", "attrs": { "description": "BOPTEST floor heating thermal power to the zone", "units": "W", "source": "boptest-twin" } },
+          { "label": "bop_setpoint_c", "attrs": { "description": "BOPTEST zone setpoint at the output of the overwrite block", "units": "degC", "source": "boptest-twin" } },
+          { "label": "bop_override_active", "attrs": { "description": "BOPTEST setpoint overwrite active (0/1)", "source": "boptest-twin" } },
+          { "label": "bop_baseline_setpoint_c", "attrs": { "description": "BOPTEST baseline heating setpoint schedule", "units": "degC", "source": "boptest-twin" } },
+          { "label": "bop_cdl_heating", "attrs": { "description": "Lesson 2 CDL heating call applied during the last interval (0/1); advisory unless bop_mode is 1", "source": "boptest-twin" } },
+          { "label": "bop_cdl_cooling", "attrs": { "description": "Lesson 2 CDL cooling call during the last interval (0/1); always advisory, the plant only heats", "source": "boptest-twin" } },
+          { "label": "bop_next_heating", "attrs": { "description": "Lesson 2 CDL heating decision for the next interval (0/1)", "source": "boptest-twin" } },
+          { "label": "bop_next_cooling", "attrs": { "description": "Lesson 2 CDL cooling decision for the next interval (0/1), advisory", "source": "boptest-twin" } },
+          { "label": "bop_mode", "attrs": { "description": "Supervisor mode: 0 baseline, 1 CDL thermostat, 2 setback", "source": "boptest-twin" } },
+          { "label": "bop_heat_setpoint_c", "attrs": { "description": "CDL heating setpoint used by the supervisor", "units": "degC", "source": "boptest-twin" } },
+          { "label": "bop_sim_time_h", "attrs": { "description": "BOPTEST model time since start of year", "units": "h", "source": "boptest-twin" } },
+          { "label": "bop_step_s", "attrs": { "description": "BOPTEST communication step", "units": "s", "source": "boptest-twin" } },
+          { "label": "bop_running", "attrs": { "description": "BOPTEST session running (0/1)", "source": "boptest-twin" } },
+          { "label": "bop_seq", "attrs": { "description": "Sample id, written last and only after every other point of the sample was acknowledged", "source": "boptest-twin" } }
+        ]
+      }
+    },
+    {
+      "id": "eplus-twin",
+      "name": "eplus-twin",
+      "entryPoint": "/hooks/eplus_twin.js",
+      "mode": "MODE_ON_REQUEST",
+      "invokeTimeout": "900s",
+      "status": "HOOK_STATUS_STARTED",
+      "runtimeConfig": {
+        "memoryLimit": 128,
+        "cpuLimit": 0,
+        "maxRequestsPerLifetime": 0,
+        "minInstances": 1,
+        "maxInstances": 1
+      },
+      "points": {
+        "noPoints": true,
+        "globalVariables": [
+          { "label": "ept_zone_temp_c", "attrs": { "description": "EnergyPlus twin zone air temperature", "units": "degC", "source": "eplus-twin" } },
+          { "label": "ept_outdoor_temp_c", "attrs": { "description": "EnergyPlus twin outdoor air temperature (typical-year weather)", "units": "degC", "source": "eplus-twin" } },
+          { "label": "ept_supply_temp_c", "attrs": { "description": "EnergyPlus twin supply air temperature", "units": "degC", "source": "eplus-twin" } },
+          { "label": "ept_heating_w", "attrs": { "description": "EnergyPlus twin heating power, compressor and backup heater", "units": "W", "source": "eplus-twin" } },
+          { "label": "ept_cooling_w", "attrs": { "description": "EnergyPlus twin cooling power", "units": "W", "source": "eplus-twin" } },
+          { "label": "ept_fan_w", "attrs": { "description": "EnergyPlus twin fan power", "units": "W", "source": "eplus-twin" } },
+          { "label": "ept_heat_setpoint_c", "attrs": { "description": "Heating setpoint of the CDL thermostat", "units": "degC", "source": "eplus-twin" } },
+          { "label": "ept_cool_setpoint_c", "attrs": { "description": "Cooling setpoint of the CDL thermostat", "units": "degC", "source": "eplus-twin" } },
+          { "label": "ept_cdl_heating", "attrs": { "description": "CDL heating call (0/1)", "source": "eplus-twin" } },
+          { "label": "ept_cdl_cooling", "attrs": { "description": "CDL cooling call (0/1)", "source": "eplus-twin" } },
+          { "label": "ept_unit_check", "attrs": { "description": "Functional check: the unit answers the call (1 yes, 0 no)", "source": "eplus-twin" } },
+          { "label": "ept_running", "attrs": { "description": "EnergyPlus twin run active (0/1)", "source": "eplus-twin" } },
+          { "label": "ept_seq", "attrs": { "description": "Sample number, written after every other point of the sample", "source": "eplus-twin" } }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "id": "energyplus-twin",
+  "name": "energyplus-twin",
+  "description": "EnergyPlus digital twin of the little house: React 3D viewer, HVAC schematic and Guideline 14 check. The CDL thermostat runs in the eplus-twin hook on this Normal Framework device; EnergyPlus runs on a separate twin server over HTTP. Optional BACnet points appear beside BACnet-backed real values in the viewer.",
+  "runtime": "RUNTIME_NODE_JS",
+  "auth": {
+    "apiKey": {
+      "scopes": [
+        "normalgw.hpl.v1.readwrite",
+        "normalgw.hpl.v2.readwrite"
+      ]
+    }
+  },
+  "files": {
+    "/hooks/eplus_twin.js": "hooks/eplus_twin.js",
+    "/hooks/edge_twin.js": "hooks/edge_twin.js"
+  },
+  "hooks": [
+    {
+      "id": "eplus-twin",
+      "name": "eplus-twin",
+      "entryPoint": "/hooks/eplus_twin.js",
+      "mode": "MODE_ON_REQUEST",
+      "invokeTimeout": "900s",
+      "status": "HOOK_STATUS_STARTED",
+      "runtimeConfig": {
+        "memoryLimit": 128,
+        "cpuLimit": 0,
+        "maxRequestsPerLifetime": 0,
+        "minInstances": 1,
+        "maxInstances": 1
+      },
+      "points": {
+        "noPoints": true,
+        "globalVariables": [
+          { "label": "ept_zone_temp_c", "attrs": { "description": "EnergyPlus twin zone air temperature", "units": "degC", "source": "eplus-twin" } },
+          { "label": "ept_outdoor_temp_c", "attrs": { "description": "EnergyPlus twin outdoor air temperature (typical-year weather)", "units": "degC", "source": "eplus-twin" } },
+          { "label": "ept_supply_temp_c", "attrs": { "description": "EnergyPlus twin supply air temperature", "units": "degC", "source": "eplus-twin" } },
+          { "label": "ept_heating_w", "attrs": { "description": "EnergyPlus twin heating power, compressor and backup heater", "units": "W", "source": "eplus-twin" } },
+          { "label": "ept_cooling_w", "attrs": { "description": "EnergyPlus twin cooling power", "units": "W", "source": "eplus-twin" } },
+          { "label": "ept_fan_w", "attrs": { "description": "EnergyPlus twin fan power", "units": "W", "source": "eplus-twin" } },
+          { "label": "ept_heat_setpoint_c", "attrs": { "description": "Heating setpoint of the CDL thermostat", "units": "degC", "source": "eplus-twin" } },
+          { "label": "ept_cool_setpoint_c", "attrs": { "description": "Cooling setpoint of the CDL thermostat", "units": "degC", "source": "eplus-twin" } },
+          { "label": "ept_cdl_heating", "attrs": { "description": "CDL heating call (0/1)", "source": "eplus-twin" } },
+          { "label": "ept_cdl_cooling", "attrs": { "description": "CDL cooling call (0/1)", "source": "eplus-twin" } },
+          { "label": "ept_unit_check", "attrs": { "description": "Functional check: the unit answers the call (1 yes, 0 no)", "source": "eplus-twin" } },
+          { "label": "ept_running", "attrs": { "description": "EnergyPlus twin run active (0/1)", "source": "eplus-twin" } },
+          { "label": "ept_seq", "attrs": { "description": "Sample number, written after every other point of the sample", "source": "eplus-twin" } }
+        ]
+      }
+    },
+    {
+      "id": "edge-twin",
+      "name": "edge-twin",
+      "entryPoint": "/hooks/edge_twin.js",
+      "mode": "MODE_SCHEDULED",
+      "schedule": { "rrule": "DTSTART:20260101T000000Z\nRRULE:FREQ=MINUTELY;INTERVAL=1" },
+      "invokeTimeout": "50s",
+      "status": "HOOK_STATUS_STARTED",
+      "runtimeConfig": {
+        "memoryLimit": 96,
+        "cpuLimit": 0,
+        "maxRequestsPerLifetime": 0,
+        "minInstances": 1,
+        "maxInstances": 1
+      },
+      "points": { "noPoints": true }
+    }
+  ]
+}

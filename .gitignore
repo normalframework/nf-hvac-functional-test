@@ -1,12 +1,9 @@
 node_modules/
-coverage/
-local/
-*.log
-.env
-.DS_Store
-evidence/
-work/
-
-# EnergyPlus co-sim model inputs (prepared IDF, weather); rebuilt by sim-device/eplus/prepare_idf.py
-sim-device/eplus/models/*/
 __pycache__/
+*.py[cod]
+.venv/
+.env*
+results/
+package/
+work/
+*.log

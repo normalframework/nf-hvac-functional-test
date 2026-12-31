@@ -248,6 +248,7 @@ class MockNF(ThreadingHTTPServer):
         self.die_after = self.full_after = self.corrupt = self.keep = None
         self.uploads, self.dead, self.no_content, self.no_read, self.cut, self.changes = 0, False, False, False, None, 0
         self.url = f"http://127.0.0.1:{self.server_address[1]}"
+        self.gone = 404  # or 400, or "page"
 
     def add_app(self, app_id: str, files: dict) -> None:
         self.files[app_id] = dict(files)
@@ -281,6 +282,11 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
+
+    def missing(self, api=False):
+        """A file that is not there. Which of the three answers a platform gives is not known for every version."""
+        gone = self.server.gone
+        return self.answer(200, b"<!DOCTYPE html><html>console</html>") if gone == "page" and not api else self.answer(404 if gone == "page" else gone)
 
     def handle_any(self):
         nf, method, path = self.server, self.command, self.path.partition("?")[0]
@@ -322,7 +328,7 @@ class _Handler(BaseHTTPRequestHandler):
             body = nf.files.get(app_id, {}).get("static/" + rel)
             if body is not None and nf.no_content and method == "GET" and not rel.endswith("_files.json") and rel != deploy_nf.CONFIG:
                 return self.answer(405)
-            return self.answer(404) if body is None else self.answer(200, body)
+            return self.missing() if body is None else self.answer(200, body)
         app_id, _, rest = path.removeprefix("/api/v1/apps/").partition("/")
         if app_id not in nf.files:
             return self.answer(404)
@@ -332,11 +338,11 @@ class _Handler(BaseHTTPRequestHandler):
                 if nf.no_read:
                     return self.answer(200, b"<!DOCTYPE html><html></html>")  # what the platform says to a path that it does not know
                 body = nf.files[app_id].get(rel)
-                return self.answer(404) if body is None else self.answer(200, json.dumps({"data": base64.b64encode(body).decode(), "totalCount": str(len(body))}).encode())
+                return self.missing(api=True) if body is None else self.answer(200, json.dumps({"data": base64.b64encode(body).decode(), "totalCount": str(len(body))}).encode())
             if method == "DELETE":
                 if rel == nf.keep:
                     return self.answer(500)
-                return self.answer(200 if nf.files[app_id].pop(rel, None) is not None else 404)
+                return self.answer(200 if nf.files[app_id].pop(rel, None) is not None else 400 if nf.gone == 400 else 404)
             if nf.full_after is not None and nf.uploads >= nf.full_after:
                 return self.answer(507, b'{"error": "no space left on device"}')
             nf.uploads += 1

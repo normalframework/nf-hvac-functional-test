@@ -155,6 +155,21 @@ class RecoveryTests(unittest.TestCase):
                 self.assertEqual(self.back(folder), [])
                 self.assert_original(f"{n} {how}")
 
+    def test_every_way_to_say_that_a_file_is_not_there(self):
+        self.addCleanup(setattr, self.nf, "gone", 404)
+        for gone in (400, "page"):
+            self.nf.gone = gone
+            total = self.changes_of(lambda: self.install(self.fresh()))
+            for n in range(1, total + 1, 3):
+                with self.subTest(gone=gone, change=n):
+                    folder = self.fresh()
+                    self.nf.cut = (n, "before")
+                    with self.assertRaises(LINK):
+                        self.install(folder)
+                    self.nf.heal()
+                    self.assertEqual(self.back(folder), [])
+                    self.assert_original(f"{gone} {n}")
+
     def test_two_cuts_one_after_the_other(self):
         for first, second in ((6, 3), (9, 6), (12, 9), (14, 11)):
             folder = self.fresh()

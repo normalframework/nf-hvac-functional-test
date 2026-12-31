@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import sys
 import time
 import urllib.error
@@ -170,15 +171,18 @@ def retained(device: Device, before: dict) -> list[str]:
     return [] if (now["kept_sha"], now["receipt"]) == (before.get("kept_sha"), before.get("receipt")) else ["the retained package or its receipt changed since the look"]
 
 
+GONE = (400, 404)  # for a file of an app. For anything else 400 is an error
+
+
 class Device:
     def __init__(self, url: str, token: str = "", basic: str = ""):
         self.url, self.token, self.basic = url.rstrip("/"), token, basic
 
-    def get(self, path: str) -> bytes | None:
+    def get(self, path: str, absent: tuple[int, ...] = (404,)) -> bytes | None:
         try:
             return deploy_nf.request(self.url, "GET", path, None, self.token, self.basic)[1]
         except urllib.error.HTTPError as exc:
-            if exc.code == 404:
+            if exc.code in absent:
                 return None
             raise
 
@@ -194,14 +198,19 @@ class Device:
         return doc
 
     def static(self, rel: str) -> bytes | None:
-        return self.get(f"/api/v1/apps/static/{APP}/{rel.removeprefix('static/')}")
+        """A file of the page. The platform can say in three ways that it is not there: 404, 400, or 200 with a web page that it also gives for a made name."""
+        path = f"/api/v1/apps/static/{APP}/"
+        body = self.get(path + rel.removeprefix("static/"), GONE)
+        if body is not None and body.lstrip()[:1] == b"<" and body == self.get(path + "no-such-file-" + secrets.token_hex(8), GONE):
+            return None
+        return body
 
     def held(self, rel: str) -> str | None:
         """SHA-256 of a file of the app as the device has it now, hooks too. None: not there. Raises when nobody can tell."""
         if rel.startswith("static/"):
             body = self.static(rel)
         else:
-            raw = self.get(f"/api/v1/apps/{APP}/files/{urllib.parse.quote(rel)}")
+            raw = self.get(f"/api/v1/apps/{APP}/files/{urllib.parse.quote(rel)}", GONE)
             if raw is None:
                 return None
             try:

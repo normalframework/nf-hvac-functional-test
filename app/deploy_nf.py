@@ -111,7 +111,7 @@ def bundle_controller(hook: Path, controller: Path | None = None) -> None:
     hook.write_text(source[:start] + bundled + source[stop:], encoding="utf-8", newline="\n")
 
 
-EDGE_FILES = ("controller/thermostat_core.js", "edge/sequence_core.js", "edge/service.js", "edge/fake_outputs.js", "edge/health.js", "edge/nf_ports.js", "edge/nf_outputs.js")
+EDGE_FILES = ("controller/thermostat_core.js", "edge/sequence_core.js", "edge/service.js", "edge/fake_outputs.js", "edge/health.js", "edge/units.js", "edge/nf_ports.js", "edge/nf_outputs.js")
 OUTPUT_FILES = {"edge/nf_outputs.js", "edge/fake_outputs.js"}  # a package that only watches is built without them
 SHADOW_LINE = "const SHADOW_ONLY = false;"
 EDGE_BEGIN, EDGE_END = "// EDGE_MODULES_BEGIN", "// EDGE_MODULES_END"
@@ -135,6 +135,26 @@ OUTPUT_LIST = r"""(?x) \bhttp\.get\(\s*(['"`])/api/v2/command\1\s*,\s*\{\s*param
     | (?<![\w$.])(?!(?:post|put|patch|delete|write)\b)[\w$]+\(\s*(['"`])/api/v2/command\2\s*\)\s*,\s*(['"`])command\ list\3"""
 
 
+UNIT_NAMES = {"F": ("f", "degf", "fahr", "degfahr", "fahrenheit", "degfahrenheit", "degreef", "degreesf", "degreefahrenheit", "degreesfahrenheit"),
+              "C": ("c", "degc", "cel", "degcel", "celsius", "degcelsius", "degreec", "degreesc", "degreecelsius", "degreescelsius")}
+
+
+def unit_of(text) -> str:
+    """C, F or nothing. The same names as in edge/units.js; a test compares the two."""
+    plain = re.sub(r"[\s_.°º-]", "", str(text or "").lower())
+    return next((unit for unit, names in UNIT_NAMES.items() if plain in names), "")
+
+
+def unit_problem(row: dict) -> str:
+    """Why it is not sure what a number of this temperature means."""
+    named = {who: str(text) for who, text in (("the review", (row.get("pin") or {}).get("unit")), ("real_unit", row.get("real_unit"))) if str(text or "").strip()}
+    if not named:
+        return "has no unit"
+    if strange := [text for text in named.values() if not unit_of(text)]:
+        return f"has the unit {strange[0]}, which is no known unit of a temperature"
+    return "" if len({unit_of(text) for text in named.values()}) == 1 else "has two units: " + ", ".join(f"{who} says {text}" for who, text in named.items())
+
+
 def shadow_problems(settings: dict | None) -> list[str]:
     """Why these settings do not fit a package that only watches. The points have to be known exactly: a name can move to another device."""
     rows, no = (settings or {}).get("bindings", []), []
@@ -146,6 +166,10 @@ def shadow_problems(settings: dict | None) -> list[str]:
         pin = row.get("pin") or {}
         if lost := [k for k in PIN if k not in pin or (k != "unit" and not pin[k])]:
             no.append(f"{row.get('id')} has no reviewed {', '.join(lost)} (pin)")
+        elif not isinstance(pin["device"], dict) or not pin["device"].get("id") or not (pin["device"].get("mac") or pin["device"].get("adr")):
+            no.append(f"{row.get('id')} has no whole device in its review: its number (id) and its address (mac or adr)")
+        elif str(row.get("id")).endswith("_temp") and (why := unit_problem(row)):
+            no.append(f"{row['id']} {why}")
     return no
 
 

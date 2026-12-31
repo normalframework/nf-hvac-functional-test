@@ -5,6 +5,7 @@
 'use strict';
 
 const cdl = require('../controller/thermostat_core.js');
+const Units = require('./units.js');
 
 const COMMAND_NAME = 'eplus-twin-output'; // the same name as in the page, so that only one of them can hold the outputs
 const LAYER = 'default';
@@ -16,8 +17,12 @@ const FRESH_MS = 45000; // what the platform says of a point in use is asked aga
 /** Marks of the platform that make a temperature useless. Others, such as noisy, are for people. */
 const BAD = { NEVER_REPORTED: 'never had a value', STALE: 'does not report any more', DEAD: 'does not report any more', SENTINEL_VALUE: 'shows the value of a broken sensor', OUT_OF_RANGE_HARD: 'is outside every possible range', RAILED_HIGH: 'stands at the end of its range', RAILED_LOW: 'stands at the end of its range' };
 const qualityProblem = (p) => { const bad = (p.quality_flags || p.qualityFlags || []).map((f) => String(f).replace('QUALITY_FLAG_', '')).find((f) => BAD[f]); return bad ? 'the platform marks it ' + bad + ': it ' + BAD[bad] : ''; };
-const F = /^(deg_?f|degrees?_?fahrenheit|°f|f)$/i;
-const C = /^(deg_?c|degrees?_?celsius|°c|c)$/i;
+/** Other weather is not converted: it is sent in the unit that the twin server counts with, or not at all. */
+const WEATHER = {
+  outdoor_humidity: { unit: /^(%|%_?rh|percent(_?relative_?humidity)?)$/i, low: 0, high: 100 },
+  wind_speed: { unit: /^(m\/s|meters?_?per_?second)$/i, low: 0, high: 75 },
+  solar: { unit: /^(w\/m2|w\/m²|watts?_?per_?square_?met(er|re))$/i, low: 0, high: 1500 },
+};
 
 const fault = (code, text) => Object.assign(new Error(text), { code });
 const encode = (value) => Buffer.from(JSON.stringify(value), 'utf8').toString('base64');
@@ -127,10 +132,20 @@ function createPoints(http, clock) {
   return { all, find, newest };
 }
 
-function toC(value, unit) {
-  if (F.test(unit || '')) return ((value - 32) * 5) / 9;
-  if (C.test(unit || '')) return value;
-  throw fault('unit_unknown', 'the unit "' + (unit || 'none') + '" of the temperature is not known; set real_unit');
+/** A temperature in °C, for the decision and for what is sent on: there is no other conversion. Throws when it is not sure what the number means. */
+function temperature(id, value, binding, p) {
+  const { unit, problem } = Units.temperatureUnit({ device: p.units, reviewed: binding.pin && binding.pin.unit, binding: binding.real_unit });
+  if (problem) throw fault('unit_unknown', problem);
+  const value_c = Units.toC(value, unit);
+  const no = Units.valueProblem(id, value_c);
+  if (no) throw fault('sensor_range', no);
+  return value_c;
+}
+
+/** A review names the device by its number and its address. One of them alone can be on another device after a change. */
+function wholeReview(binding) {
+  const d = binding && binding.pin && binding.pin.device;
+  if (binding && binding.pin && !(d && typeof d === 'object' && d.id && (d.mac || d.adr))) throw fault('wrong_device', 'the review did not record the whole device: its number and its address');
 }
 
 function createInputs(http, points) {
@@ -140,13 +155,16 @@ function createInputs(http, points) {
   };
   return {
     async zone(config) {
+      wholeReview(config.zone);
       const p = await points.find(config.zone, 'zone temperature sensor');
       const seen = (await points.newest([p])).get(p.uuid);
       const out = { source: 'measured', name: p.name, object: p.protocolId, device: deviceText(deviceOf(p)) };
       const bad = qualityProblem(p);
       if (bad) return { ...out, error: bad, code: 'sensor_quality' };
       if (!seen) return { ...out, error: 'no value in the last 15 minutes', code: 'sensor_missing' };
-      return { ...out, value_c: toC(seen.value, config.zone.real_unit || p.units), at: seen.at };
+      try {
+        return { ...out, value_c: temperature('zone_temp', seen.value, config.zone, p), at: seen.at };
+      } catch (e) { return { ...out, error: e.message, code: e.code }; }
     },
     async relays(config) {
       const out = {};
@@ -155,21 +173,35 @@ function createInputs(http, points) {
       }
       return Object.keys(out).length ? out : null;
     },
-    /** What the twin gets: measured weather and sensors, and what the equipment was seen to do. A value that is not there is left out. */
+    /** What the twin gets: measured weather and sensors, and what the equipment was seen to do. A value that is not there or not sure is left
+     *  out, and `left_out` says which and why. */
     async telemetry(config, seen) {
       const rows = [];
       const add = (point, value, at, more) => { if (Number.isFinite(value) && Number.isFinite(at)) rows.push({ point, value, event: new Date(at).toISOString(), ...more }); };
       if (seen.mode === 'bench') return rows; // a simulated house is no measurement
+      rows.left_out = [];
+      const leave = (point, why) => rows.left_out.push({ point, why: String(why) });
       if (!seen.zone.error) add('zone_temp', seen.zone.value_c, seen.zone.at);
+      else leave('zone_temp', seen.zone.error);
       const wanted = [];
       for (const b of config.weather || []) {
-        const p = await points.find(b, b.id).catch(() => null);
-        if (p) wanted.push({ b, p });
+        try {
+          wholeReview(b);
+          wanted.push({ b, p: await points.find(b, b.id) });
+        } catch (e) { leave(b.id, e.message || e); }
       }
       const values = wanted.length ? await points.newest(wanted.map((w) => w.p)) : new Map();
       for (const { b, p } of wanted) {
         const v = values.get(p.uuid);
-        if (v && !qualityProblem(p)) add(b.id, b.id === 'outdoor_temp' ? toC(v.value, b.real_unit || p.units) : v.value, v.at);
+        const bad = v ? qualityProblem(p) : 'no value in the last 15 minutes';
+        const rule = WEATHER[b.id];
+        if (bad) leave(b.id, bad);
+        else if (b.id === 'outdoor_temp') {
+          try { add(b.id, temperature(b.id, v.value, b, p), v.at); } catch (e) { leave(b.id, e.message); }
+        } else if (!rule) leave(b.id, 'the twin server knows no such weather');
+        else if (![p.units, b.real_unit].filter(Boolean).length || ![p.units, b.real_unit].filter(Boolean).every((u) => rule.unit.test(u))) leave(b.id, 'its unit is ' + (b.real_unit || p.units || 'not set'));
+        else if (!(v.value >= rule.low && v.value <= rule.high)) leave(b.id, v.value + ' is no reading');
+        else add(b.id, v.value, v.at);
       }
       const on = (role) => { const r = seen.relays && seen.relays[role]; return r && !r.problem && Array.isArray(r.array) && r.array.length === 16 && (r.present === 0 || r.present === 1) ? r.present === 1 : null; };
       const heating = on('heat');
@@ -314,8 +346,9 @@ function createTwin(fetcher, url, token, timeoutMs = 5000) {
   return {
     call,
     push: async (readings) => {
+      const left_out = readings.left_out && readings.left_out.length ? { left_out: readings.left_out } : {};
       waiting = [...waiting, ...readings].slice(-600);
-      if (!waiting.length) return { sent: 0 };
+      if (!waiting.length) return { sent: 0, ...left_out };
       const sending = waiting.slice(0, 200);
       let answer;
       try {
@@ -323,10 +356,10 @@ function createTwin(fetcher, url, token, timeoutMs = 5000) {
       } catch (e) {
         if (e.status !== 409) throw e;
         // It answers and takes nothing now. That is no fault, and the readings wait as they do when it is gone.
-        return { sent: 0, waiting: waiting.length, live: null, note: 'the twin server answers, and its live predictions are off' };
+        return { sent: 0, waiting: waiting.length, live: null, note: 'the twin server answers, and its live predictions are off', ...left_out };
       }
       waiting = waiting.slice(sending.length);
-      return { sent: sending.length, waiting: waiting.length, live: answer.live || null };
+      return { sent: sending.length, waiting: waiting.length, live: answer.live || null, ...left_out };
     },
   };
 }
@@ -354,4 +387,4 @@ function createBench(twin, clock, startAt = 'now') {
   };
 }
 
-module.exports = { COMMAND_NAME, LAYER, UNREADABLE, fault, createStore, createPoints, createInputs, createOutputReads, createNoOutputs, NO_RELAYS, watchOnly, watchConfig, watchRefuses, comparison, createTwin, createBench, deviceOf, deviceText, pinProblem, toC };
+module.exports = { COMMAND_NAME, LAYER, UNREADABLE, fault, createStore, createPoints, createInputs, createOutputReads, createNoOutputs, NO_RELAYS, watchOnly, watchConfig, watchRefuses, comparison, createTwin, createBench, deviceOf, deviceText, pinProblem };

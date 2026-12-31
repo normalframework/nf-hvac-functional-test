@@ -29,7 +29,7 @@ from test_rehearse_deploy import GOOD  # noqa: E402
 CONFIG = base64.b64encode(json.dumps({"mode": "shadow", "zone": {"name": "MADE ZONE"}}).encode()).decode()
 
 
-ZONE = {"id": "zone_temp", "real_point": "MADE ZONE TEMP", "real_unit": "F", "pin": {"uuid": "u-zone", "object": "ai.301", "device": {"id": "11"}, "unit": "DEG_F"}}
+ZONE = {"id": "zone_temp", "real_point": "MADE ZONE TEMP", "real_unit": "F", "pin": {"uuid": "u-zone", "object": "ai.301", "device": {"id": "11", "mac": "0b0b011"}, "unit": "DEG_F"}}
 
 
 def settings(twin: str = "http://made:1", *more: dict) -> str:

@@ -61,7 +61,7 @@ for (const [size, name] of [[WIDE, 'desktop'], [PHONE, 'phone']]) {
   await page.waitForTimeout(3000);
   if (name === 'phone') await page.locator('[data-testid="status-panel"] > summary').click();
   await id(page, 'status-real').waitFor();
-  ok(/68\.2/.test(await id(page, 'status-real').innerText()) && /DEG_F/.test(await id(page, 'status-real').innerText()), `${name}: real sensor "${await id(page, 'status-real').innerText()}"`);
+  ok(/68\.2/.test(await id(page, 'status-real').innerText()) && /sensor unit F\b/.test(await id(page, 'status-real').innerText()), `${name}: real sensor "${await id(page, 'status-real').innerText()}"`);
   await shot(page, `edge-stopped-${name}`);
   await id(page, 'tab-schematic').click();
   await id(page, 'status-panel').waitFor();

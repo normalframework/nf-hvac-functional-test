@@ -23,6 +23,7 @@ sys.path.insert(0, str(LABS / "tutorial10"))
 import deploy_nf  # noqa: E402
 import edge_release as er  # noqa: E402
 import rehearse_deploy as rd  # noqa: E402
+from release_record import Record  # noqa: E402
 from test_rehearse_deploy import GOOD  # noqa: E402
 
 CONFIG = base64.b64encode(json.dumps({"mode": "shadow", "zone": {"name": "MADE ZONE"}}).encode()).decode()
@@ -51,20 +52,27 @@ class ReleaseTests(unittest.TestCase):
         self.nf.keys[er.CONFIG_KEYS[0]] = CONFIG
         self.device = er.Device(self.nf.url, self.nf.token)
         deploy_nf.deploy(self.nf.url, self.nf.token, from_dir=self.old)
-        self.before = {**self.device.look(), "kept": str(self.old)}
+        self.before = self.device.look()
+        self.assertEqual(er.keep(self.before, self.old), [])
+        self.records = self.root / "records"
+        self.records.mkdir()
         self.nf.log.clear()
-        self.approval = {"by": "a made reviewer", "device": self.nf.url, "package": er.list_sha(self.new), "physical_outputs": False, "session_stop": True,
+        self.approval = {"by": "a made reviewer", "device": self.nf.url, "package": er.list_sha(self.new), "recovery": er.list_sha(self.old),
+                         "look": er.evidence(self.before), "physical_outputs": False, "session_stop": True,
                          "valid_until": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()}
 
     def install(self, room=lambda last=False: None, **changes):
         given = {"package": self.new, "before": self.before, "facts": GOOD, "approval": self.approval, **changes}
-        return er.install(self.device, given["package"], given["before"], given["facts"], given["approval"], room)
+        return er.install(self.device, given["package"], given["before"], given["facts"], given["approval"], room, Record(self.records))
+
+    def back(self, package=None, before=None, approval=None, room=lambda last=False: None, device=None):
+        return er.back(device or self.device, package or self.old, before or self.before, self.new, approval or self.approval, room, Record(self.records))
 
     def test_install_check_and_way_back_leave_everything_else_alone(self):
         other = self.nf.snapshot(rd.OTHER_APP)
         self.assertEqual(self.install(), [])
         self.assertIsNone(self.device.static("static/old.js"))
-        deploy_nf.deploy(self.nf.url, self.nf.token, from_dir=self.old, replaces=self.new)
+        self.assertEqual(self.back(), [])
         self.assertEqual(er.findings(self.device, self.old, self.before), [])
         self.assertIsNone(self.device.static("static/new.js"))
         self.assertEqual(self.nf.snapshot(rd.OTHER_APP), other)
@@ -81,6 +89,8 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(er.main(["number", "--package", str(self.new)]), 0)
             self.assertIn(self.approval["package"], out.getvalue())
             (self.root / "facts.json").write_text(json.dumps(GOOD), encoding="utf-8")
+            asked = json.loads(next(line for line in out.getvalue().splitlines()[::-1] if line.startswith("for the approval: ")).partition(": ")[2])
+            self.assertEqual(asked, {k: self.approval[k] for k in ("look", "recovery")})
             (self.root / "approval.json").write_text(json.dumps(self.approval), encoding="utf-8")
             files = ["--url", self.nf.url, "--package", str(self.new), "--before", str(kept)]
             with mock.patch.object(deploy_nf, "MemoryGuard", lambda command: lambda last=False: None):
@@ -101,6 +111,9 @@ class ReleaseTests(unittest.TestCase):
             "memory": dict(facts={**GOOD, "mem_available_mb": 119}), "unknown fact": dict(facts={}),
             "no way back": dict(before={**self.before, "kept": None}), "old look": dict(before={**self.before, "at": time.time() - 7200}),
             "other device": dict(before={**self.before, "device": "http://other"}), "field mode": dict(before={**self.before, "keys": {er.CONFIG_KEYS[0]: field}}),
+            "bench mode": dict(before={**self.before, "keys": {er.CONFIG_KEYS[0]: base64.b64encode(b'{"mode": "bench"}').decode()}}),
+            "look of an older version": dict(before={k: v for k, v in self.before.items() if k != "format"}),
+            "another look": dict(approval={**self.approval, "look": "0" * 64}), "another way back": dict(approval={**self.approval, "recovery": "0" * 64}),
             "real outputs": dict(package=package(self.root / "bad", "live", "true")),
             **{f"approval without {k}": dict(approval={x: v for x, v in self.approval.items() if x != k}) for k in self.approval},
             "outputs approved": dict(approval={**self.approval, "physical_outputs": True}), "other package": dict(approval={**self.approval, "package": "0" * 64}),
@@ -140,7 +153,7 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "too little memory"):
             self.install(room=room)
         self.assertNotEqual(er.findings(self.device, self.new, self.before), [])
-        deploy_nf.deploy(self.nf.url, self.nf.token, from_dir=self.old, replaces=self.new, room=room)
+        self.assertEqual(self.back(room=lambda last=False: asked.append(last)), [])
         self.assertEqual(er.findings(self.device, self.old, self.before), [])
 
     def test_the_check_finds_what_is_wrong(self):
@@ -151,7 +164,8 @@ class ReleaseTests(unittest.TestCase):
         del app["static/index.html"]
         del self.nf.files[rd.OTHER_APP]
         self.nf.keys.clear()
-        self.assertEqual(len(er.findings(self.device, self.new, self.before)), 4)
+        self.assertEqual(er.findings(self.device, self.new, self.before), [
+            "static/index.html is missing", "static/new.js is different", f"another application is not as it was: {rd.OTHER_APP}", "the settings of the edge service changed"])
         self.nf.files = broken
 
     def test_missing_or_changed_kept_package_refuses_before_upload(self):
@@ -191,11 +205,11 @@ class ReleaseTests(unittest.TestCase):
         moved = self.old.with_name('moved')
         self.old.rename(moved)
         with self.assertRaises(SystemExit):
-            er.back(self.device, self.old, self.before, self.new, self.approval, lambda last=False: None)
+            self.back()
         moved.rename(self.old)
         (self.old / 'static/index.html').write_text('tampered', encoding='utf-8')
         with self.assertRaises(SystemExit):
-            er.back(self.device, self.old, self.before, self.new, self.approval, lambda last=False: None)
+            self.back()
         self.assertEqual(self.nf.writes(), [])
 
     def test_partial_inventory_cannot_skip_the_required_stop(self):
@@ -216,7 +230,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(self.install(), [])
         self.nf.log.clear()
         with mock.patch.object(deploy_nf, 'stop_session', return_value='no answer'), self.assertRaises(SystemExit):
-            er.back(self.device, self.old, self.before, self.new, self.approval, lambda last=False: None)
+            self.back()
         self.assertEqual(self.nf.writes(), [])
 
     def test_active_simulator_stop_is_authorized_and_precedes_upload(self):
@@ -234,23 +248,6 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(events, [])
             self.assertEqual(self.install(), [])
         self.assertEqual(len(events), 1)
-
-    def test_approved_legacy_rollback_does_not_accept_incomplete_new_bundle(self):
-        legacy = self.root / 'legacy'
-        shutil.copytree(self.old, legacy)
-        manifest = json.loads((legacy / 'app.json').read_text(encoding='utf-8'))
-        manifest['hooks'] = [h for h in manifest['hooks'] if h['id'] != deploy_nf.EDGE_HOOK]
-        manifest['files'].pop('/hooks/edge_twin.js')
-        (legacy / 'hooks/edge_twin.js').unlink()
-        (legacy / 'app.json').write_text(json.dumps(manifest), encoding='utf-8')
-        deploy_nf.deploy(self.nf.url, self.nf.token, from_dir=legacy)
-        before = {**self.device.look(), 'kept': str(legacy)}
-        self.nf.log.clear()
-        self.assertTrue(er.scope(legacy))
-        self.assertEqual(er.scope(legacy, legacy=True), [])
-        self.assertEqual(self.install(before=before), [])
-        self.assertEqual(er.back(self.device, legacy, before, self.new, self.approval, lambda last=False: None), [])
-
 
 if __name__ == "__main__":
     unittest.main()

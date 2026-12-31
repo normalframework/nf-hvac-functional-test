@@ -12,7 +12,7 @@ Credentials come from NF_TOKEN or NF_USER / NF_PASS; nothing is stored in the re
 A redeploy first stops the simulation of the running hooks, then uploads the files that changed or that Normal
 Framework no longer serves as packaged. Short errors are retried, every static file is compared by its SHA-256
 (by size only when the content is not handed out, and that is said), and files that an earlier version left
-behind are deleted, also after a deploy that stopped halfway. Hooks can not be read back, so they are not compared.
+behind are deleted, also after a deploy that stopped halfway. This script does not compare hooks; edge_release.py reads them back.
 
 Keep the folder of every package that was installed: --from-package sends one again as it is, every file, which is
 how to go back. See EDGE_RUNBOOK.md.
@@ -97,13 +97,13 @@ def script_version(unity_static: Path) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
 
-def bundle_controller(hook: Path) -> None:
+def bundle_controller(hook: Path, controller: Path | None = None) -> None:
     """Put thermostat_core.js into the packaged hook in place of its require, so Normal Framework gets one self-contained file."""
     source = hook.read_text(encoding="utf-8").replace("\r\n", "\n")
     if source.count(CONTROLLER_BEGIN) != 1 or source.count(CONTROLLER_END) != 1:
         raise SystemExit("FAIL: eplus_twin.js has no shared controller markers")
     start, stop = source.index(CONTROLLER_BEGIN), source.index(CONTROLLER_END) + len(CONTROLLER_END)
-    core = CONTROLLER.read_text(encoding="utf-8").replace("\r\n", "\n")
+    core = (controller or CONTROLLER).read_text(encoding="utf-8").replace("\r\n", "\n")
     bundled = (f"{CONTROLLER_BEGIN}: bundled from energyplus-twin/controller/thermostat_core.js by deploy_nf.py. Do not edit here.\n"
                "const {\n  BAND_K, MARGIN_K, LIMITS_C, MINUTES_TO_PROVE, POWER_ON_W, POWER_OFF_W, thermostat, commands, proveResponse,\n"
                "} = (function () {\n  const module = { exports: {} };\n" + core.rstrip("\n") + "\n  return module.exports;\n})();\n"
@@ -458,13 +458,15 @@ class MemoryGuard:
 
 def deploy(base: str, token: str = "", basic: str = "", engine: str = "all", settings: dict | None = None,
            bindings: dict | None = None, from_dir: Path | None = None, replaces: Path | None = None, room=lambda last=False: None,
-           way_back: bool = True, require_stop: bool = False) -> dict:
+           way_back: bool = True, require_stop: bool = False, record=lambda step, **more: None) -> dict:
     """With from_dir, send that retained package unchanged and in full, without trusting the server's file list.
 
     replaces names the package whose install did not finish, so that the files only it has are removed too.
     room is asked before the first change, before every file and after the restart; it ends the install when the device has too little memory.
     With from_dir it only warns, because a way back that is refused leaves the device with half a package. way_back=False is for a reviewed
     package that goes forward: then too little memory ends it.
+    record is told every step before it is taken. The file list is published last but for the restart: a device that shows the whole list has
+    every file and every hook of it.
     """
     if from_dir and (settings or bindings):
         raise SystemExit("FAIL: a retained package is sent as it is; it takes no new settings or bindings")
@@ -498,6 +500,7 @@ def deploy(base: str, token: str = "", basic: str = "", engine: str = "all", set
     static = f"/api/v1/apps/static/{app_id}/"
 
     def upload(rel: str, content: bytes) -> None:
+        record("send", file=rel)
         call("POST", f"/api/v1/apps/{app_id}/files/{rel}", base64.b64encode(content).decode("ascii"))
 
     by_size: list[str] = []
@@ -541,11 +544,13 @@ def deploy(base: str, token: str = "", basic: str = "", engine: str = "all", set
         hooks = [(TWIN_HOOK, "eplus_twin.js")]
         if engine == "legacy-boptest":
             hooks.insert(0, (BOPTEST_HOOK, "boptest_twin.js"))
+        record("stop")
         states = [stop_session(call, app_id, hook) for hook, file in hooks
                   if f"hooks/{file}" in before or (not before and hook in (BOPTEST_HOOK, TWIN_HOOK))]
         if require_stop and (not states or any(state != "STATE_SUCCESS" for state in states)):
             raise SystemExit(f"FAIL: session stop was not confirmed ({', '.join(states)}). No package files were sent")
         stopped = ", ".join(states)
+        record("stopped", ok=bool(states) and all(state == "STATE_SUCCESS" for state in states), states=states)
     else:
         if eplus:
             app_id, stopped = ensure_eplus_app(call, manifest)
@@ -577,8 +582,20 @@ def deploy(base: str, token: str = "", basic: str = "", engine: str = "all", set
                 raise SystemExit(f"FAIL: Normal Framework serves {rel} {problem}; run deploy_nf.py again")
     if by_size:
         print(f"note: Normal Framework did not hand out {len(by_size)} file(s); they were compared by size only")
+    for hook in manifest["hooks"]:
+        record("hook", hook=hook["id"])
+        call("POST", f"/api/v1/apps/{app_id}/hooks", hook)
+    if eplus:  # a hook of ours that this package does not have, for example the scheduled one after a rollback. Before its file goes
+        for old_hook in sorted({BOPTEST_HOOK, EDGE_HOOK} - {h["id"] for h in manifest["hooks"]}):
+            record("unhook", hook=old_hook)
+            try:
+                call("DELETE", f"/api/v1/apps/{app_id}/hooks/{old_hook}")
+            except urllib.error.HTTPError as exc:
+                if exc.code not in (400, 404):
+                    raise
     removed, left = [], []
     for rel in sorted(set(stale) | (set(LEFTOVERS) - set(local))):
+        record("delete", file=rel)
         try:
             call("DELETE", f"/api/v1/apps/{app_id}/files/{rel}")
             removed.append(rel)
@@ -591,16 +608,9 @@ def deploy(base: str, token: str = "", basic: str = "", engine: str = "all", set
         if left:
             upload(OWNED, json.dumps(sorted(set(local) | set(left))).encode("utf-8"))  # for the next deploy
         else:
+            record("delete", file=OWNED)
             call("DELETE", f"/api/v1/apps/{app_id}/files/{OWNED}")
-    for hook in manifest["hooks"]:
-        call("POST", f"/api/v1/apps/{app_id}/hooks", hook)
-    if eplus:  # a hook of ours that this package does not have, for example the scheduled one after a rollback
-        for old_hook in {BOPTEST_HOOK, EDGE_HOOK} - {h["id"] for h in manifest["hooks"]}:
-            try:
-                call("DELETE", f"/api/v1/apps/{app_id}/hooks/{old_hook}")
-            except urllib.error.HTTPError as exc:
-                if exc.code not in (400, 404):
-                    raise
+    record("restart")
     call("PATCH", f"/api/v1/apps/{app_id}/restart", {})
     room(True)
     return {"app_id": app_id, "session_stop": stopped, "files_uploaded": len(changed), "files_unchanged": len(local) - len(changed),
@@ -642,7 +652,7 @@ def main() -> int:
     user, pw = os.environ.get("NF_USER", ""), os.environ.get("NF_PASS", "")
     print(json.dumps(deploy(args.url, os.environ.get("NF_TOKEN", ""), f"{user}:{pw}" if user and pw else "",
                             args.engine, settings, bindings, args.from_package, args.replaces,
-                            MemoryGuard(args.memory_command) if args.memory_command else lambda: None), indent=2))
+                            MemoryGuard(args.memory_command) if args.memory_command else lambda last=False: None), indent=2))
     return 0
 
 

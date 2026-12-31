@@ -23,11 +23,11 @@ It proves, for `deploy_nf.py` as it is in this checkout:
 - After a lost connection, a full disk or a damaged file, the retained earlier package restores files, file list and hooks byte for byte. A wrong token changes nothing.
 - A second install of the same package changes no file. It still stops the hook's simulation and restarts the app.
 
-It does **not** prove anything about Normal Framework. The test double answers only the calls that `deploy_nf.py` makes, as that script expects them. It does not run the hook, draw the page, use the device's memory or disk, or enforce real permissions.
+It does **not** prove anything about Normal Framework. The test double answers only the calls that these scripts make, in the shape that the API definitions of Normal Framework 3.10 give. It does not run the hook, draw the page, use the device's memory or disk, or enforce real permissions.
 
 Limits of the deployer:
 
-- It can not read hooks back, so it does not compare them. It trusts its own list for them.
+- It does not compare hooks. It trusts its own list for them. `edge_release.py` reads hook files and registered hooks back and compares both.
 - If Normal Framework does not hand out a page file (HTTP 403, 405 or 501 on reading it), only its size is compared. The deployer says so, and lists the files in `checked_by_size_only`. Then a damaged file of the right size passes.
 - It writes files in place, one by one. An install that stops halfway leaves a mix of two versions. Roll back, or finish the install; do not leave it.
 - If your own page loads `embed/house-viewer.js` from this app, it will no longer be there.
@@ -43,15 +43,44 @@ Limits of the deployer:
 | Approve | a person writes `approval.json`, see below | no |
 | Install | `python edge_release.py install --package <kept>/<new-version> --before <kept>/before --facts facts.json --approval approval.json --memory-command "..."` | yes |
 | Check | `python edge_release.py check --package <kept>/<new-version> --before <kept>/before` | no |
+| Watch | `python edge_release.py check ... --watch-minutes 60` | no |
 | Go back | `python edge_release.py back --package <kept>/<old-version> --before <kept>/before --replaces <kept>/<new-version> --approval approval.json` | yes |
 
 ~~~json
-{"by": "<name>", "device": "http://<edge-host>:8090", "package": "<what edge_release.py number --package <kept>/<new-version> prints>", "physical_outputs": false, "session_stop": true, "valid_until": "<date and time with zone>"}
+{"by": "<name>", "device": "http://<edge-host>:8090", "package": "<what edge_release.py number --package <kept>/<new-version> prints>",
+ "look": "<printed by look>", "recovery": "<printed by look>",
+ "physical_outputs": false, "session_stop": true, "valid_until": "<date and time with zone>"}
 ~~~
 
-Build the new package with the settings that the device has now, or add `"settings_change": true`. The look holds for one hour. The check compares every page file by content, the other apps with the look, and the settings of the edge service. It can not read hook files back.
+`look` prints the last lines for the approval. `look` stands for everything that was found on the device: files by content, registered hooks, settings, keys and other apps. `recovery` is the package of the way back. For an imported old installation it also prints `legacy`, see below; copy it whole.
 
-The approval hash includes `app.json`. Install reopens the retained folder and compares its files with the original installed inventory for this device. Go back requires the same approval for the replacement package and verifies the original folder again. The new package must have both intended hooks and the output gate switched off. A retained legacy package may contain only the approved viewer hook. An incomplete or changed replacement inventory is refused by this command. If an upload was interrupted, preserve both folders and the device inventory for an operator-led recovery. Do not bypass the identity checks.
+Build the new package with the settings that the device has now, or add `"settings_change": true`. The look holds for one hour, and the edge service must be in shadow mode. Install reads everything again right before the first change and refuses when anything differs.
+
+The check compares every file by content, hook files too, the registered hooks with the manifest, the other apps, and the settings of the edge service. It does not know whether the schedule works: `--watch-minutes 60` follows the stored status of the service and reports a minute that is missing, came twice, or was not in shadow mode. For a package without a schedule it reports any minute that is still worked.
+
+### When an install breaks off
+
+Nothing has to be known by heart. `install` writes `<kept>/before/operation.jsonl`: first both packages, the device, the look and the approval, then every step before it is taken. Keep that folder. Run the same `back` command, on any computer that has the folders. It goes on only when everything on the device is explained by these two packages: each file is the old one, the new one or not there (only a file that was being sent may be half), each hook is registered as in one of them, and other apps and stored settings are as before. Anything else is listed and nothing is sent. Then a person has to look.
+
+`back` can break off too. Run it again. A second `install` is refused until the way back is complete. An approval that ran out meanwhile does not stop `back`: it was checked when the release began.
+
+What stays behind after a way back: the edge service stored its status and readings under `energyplus-twin/edge/` in the keys of the platform. Nothing reads them without the hook.
+
+### An old installation without a kept package
+
+An app from before this tool has no kept package. Its files can be copied from the device, but not everything about its hooks is in the files. Never write such an entry by hand, and do not take a package that has other bytes.
+
+~~~bash
+python edge_release.py look --out <kept>/before          # ends with 2: there is no way back yet
+python legacy_import.py --capture <kept>/raw.tar --sha256 <number of raw.tar> --before <kept>/before --core <checkout of open-building-twin with its history> --commit <full commit> --out <kept>/legacy
+python edge_release.py look --out <kept>/before-2 --package <kept>/legacy
+~~~
+
+`raw.tar` is the folder of the app as the platform keeps it: `app.json`, `app/app.json` and `app/` with the hook and the page. The import works without the device. It takes the manifest from the given commit, and only when the hook built from the same commit is the installed one byte for byte. It refuses links, unsafe or repeated paths, extra or missing files, other settings, and hooks that the device registered in another way. `raw.tar` stays as it is.
+
+The import ends with the fields that the device does not show. A reviewer has to accept these by name in `legacy`. Neither the upgrade nor the way back sends the runtime and the rights of the app. Both send the fields of the hook, so a value that somebody changed in the console, and that the device does not show, would be replaced by the one from the history.
+
+**This was tested only against the double.** Before the first real upgrade, rehearse install, a broken install and the way back on a separate Normal Framework with a license.
 
 The twin server keeps its models and runs on its own computer. This procedure does not touch them; back them up as in [OPERATIONS.md](https://github.com/bbartling/open-building-twin/blob/main/energyplus-twin/OPERATIONS.md) when that server changes too.
 
@@ -154,7 +183,7 @@ Also note the names of the other installed apps and that each one works.
 
    With a private twin address, the scan reports `static/twin_config.json: private address`. That is your setting. Any other finding stops the install. Do not share the folder.
 
-2. Install. `deploy_nf.py` packages again, and builds the viewer with `npm ci` when its build is older than its sources.
+2. Install with `edge_release.py install` as in [the short way](#the-short-way). Only for a bench of your own, where nothing has to be kept, `deploy_nf.py` can send directly. It has none of the checks above and writes no record. It packages again, and builds the viewer with `npm ci` when its build is older than its sources.
 
    ~~~bash
    NF_URL=http://<edge-host>:8090 python deploy_nf.py --twin http://<twin-host>:5010 --memory-command "ssh <edge-host> \"free -m | awk '/^Mem:/ {print \\$7}'\""
@@ -199,7 +228,7 @@ NF_URL=http://<edge-host>:8090 python edge_release.py back --package <kept>/<old
 
 With `--memory-command` a rollback only warns when memory is low, and goes on: half a package is worse. An install stops.
 
-Use the newer deployer for this: it also removes the scheduled hook `edge-twin`, which an earlier version does not know. It sends every file of the old package again, registers its hooks, removes the files that only the new one has, and restarts the app. It takes no new settings. Then do the checks above against `<old-version>`. If the failure was a full disk, free space first: the rollback must write too.
+Use the newer version of the tool for this: it also removes the scheduled hook `edge-twin`, which an earlier version does not know. It sends every file of the old package again, registers its hooks, removes the files that only the new one has, and restarts the app. It takes no new settings. Then do the checks above against `<old-version>`. If the failure was a full disk, free space first: the rollback must write too.
 
 After a **first** install there is no old version. A person removes the app in the Normal Framework console. That step was not rehearsed.
 
@@ -209,9 +238,9 @@ None of this can be settled on a desk:
 
 - Run every preflight command and confirm the architecture and data folder of Normal Framework.
 - Confirm that this Normal Framework release answers the API calls as the deployer expects: create, upload, delete, hooks, restart, and the error codes.
-- Find out whether it can export an app, hook file included. The static address serves only the page files.
+- Confirm that `GET /api/v1/apps` shows the hooks with their mode and entry point, and that `GET /api/v1/apps/energyplus-twin/files/hooks/eplus_twin.js` hands out the hook file. Without both, `edge_release.py` refuses.
 - Confirm that the hook starts, keeps within its memory limit and writes its points.
 - Open the page in the browsers that will be used; check 3D drawing and speed.
 - Watch memory, swap, heat and power while the page loads and runs, and after a reboot.
 - Check `TWIN_CORS`, tokens and TLS. The hook does not send a twin token: see [Who may do what](https://github.com/bbartling/open-building-twin/blob/main/energyplus-twin/OPERATIONS.md#who-may-do-what).
-- Rehearse the rollback once on a spare device before relying on it.
+- Rehearse the rollback, also after a broken install, once on a spare device or a licensed separate instance before relying on it.

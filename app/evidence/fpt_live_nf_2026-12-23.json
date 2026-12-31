@@ -1,0 +1,77 @@
+{
+  "date": "2026-12-23",
+  "time_ct": "about 12:31 PM",
+  "duration_s": 57.9,
+  "setup": {
+    "normal_framework": "real server on a 1 GB Raspberry Pi, plain HTTP",
+    "plant": "BOPTEST 0.9.0 bestest_hydronic_heat_pump in Docker on a Windows PC, same LAN",
+    "command": "python labs/tutorial10/fpt.py --boptest http://<windows-lan-ip>:5000"
+  },
+  "note": "Copied from results/fpt_report.json. Session and server ids were removed. The plant is a simulation; no equipment was commanded.",
+  "verdict": "PASS",
+  "error": null,
+  "evidence_tier": "live_nf",
+  "normal_framework": "live",
+  "boptest": "BOPTEST service",
+  "revisions": {
+    "profile": "bestest_hydronic_heat_pump.v1",
+    "hook_revision": "sha256:4197d106e89a",
+    "thermostat": {
+      "route": "hand port",
+      "source_model": "labs/tutorial02/models/HeatingThermostat.mo",
+      "parity_trace": "labs/tutorial02/models/thermostat_trace.json"
+    }
+  },
+  "checks": [
+    {
+      "check": "1 NF hook starts BOPTEST session",
+      "result": "PASS",
+      "detail": "t0=384.25 h zone=21.345 C"
+    },
+    {
+      "check": "2 applied CDL calls match independent replay",
+      "result": "PASS",
+      "detail": "24 intervals replayed, 15 with heating applied"
+    },
+    {
+      "check": "3 setpoint step response",
+      "result": "PASS",
+      "detail": "needs 1 K; after 6 h at the same model time: CDL zone 21.11 C vs setback zone 19.05 C"
+    },
+    {
+      "check": "1b all three runs start from the same state",
+      "result": "PASS",
+      "detail": "3 runs start at t=384.25 h, zone 21.345 C after one uncommanded 900 s step"
+    },
+    {
+      "check": "4a release requested and applied",
+      "result": "PASS",
+      "detail": "requested at t=1404900 s, applied 1404900-1405800 s, returned activate=0"
+    },
+    {
+      "check": "4b effective setpoint equals matched native run",
+      "result": "PASS",
+      "detail": "24 matched intervals, last 20.50 C vs native 20.50 C, largest difference 0.00 K"
+    },
+    {
+      "check": "4c physical recovery towards native run",
+      "result": "PASS",
+      "detail": "zone was 2.14 K below native at release and -0.50 K after 6 h; mean floor heat 0 W held, 8568 W released"
+    },
+    {
+      "check": "5 NF points match the sample (independent read)",
+      "result": "PASS",
+      "detail": "18 points of sample 18 match by UUID, value and timestamp"
+    },
+    {
+      "check": "6 BOPTEST KPIs finite",
+      "result": "PASS",
+      "detail": "native run KPI ener_tot=0.14852152333363208 kWh/m2 tdis_tot=0 Kh/zone"
+    },
+    {
+      "check": "7 BOPTEST sessions of this test confirmed stopped",
+      "result": "PASS",
+      "detail": "3 sessions stopped"
+    }
+  ]
+}

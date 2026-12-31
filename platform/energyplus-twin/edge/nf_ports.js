@@ -1,0 +1,294 @@
+// Normal Framework behind the ports of service.js. Only this file knows its paths. `http` is sdk.http, an axios client.
+//
+// Used from the API definitions of Normal Framework 3.10: config keys (kept in its Redis, no expiry), commands (the name of an active
+// command is unique, writes go back when it ends or expires, one point can be cleared), point lists by page, and BACnet property reads.
+'use strict';
+
+const cdl = require('../controller/thermostat_core.js');
+
+const COMMAND_NAME = 'eplus-twin-output'; // the same name as in the page, so that only one of them can hold the outputs
+const LAYER = 'default';
+const PAGE = 200;
+const LIST_MS = 3600000;
+const SETTLE_READS = 8;
+const SETTLE_MS = 700;
+const F = /^(deg_?f|degrees?_?fahrenheit|°f|f)$/i;
+const C = /^(deg_?c|degrees?_?celsius|°c|c)$/i;
+
+const fault = (code, text) => Object.assign(new Error(text), { code });
+const status = (e) => e && e.response && e.response.status;
+const encode = (value) => Buffer.from(JSON.stringify(value), 'utf8').toString('base64');
+const decode = (raw) => JSON.parse(Buffer.from(raw, 'base64').toString('utf8'));
+
+function createStore(http) {
+  return {
+    async get(key) {
+      const { data } = await http.get('/api/v1/point/configkeys', { params: { keys: key } });
+      const raw = data && data.values && data.values[key];
+      return raw ? decode(raw) : null;
+    },
+    async set(key, value) { await http.post('/api/v1/point/configkeys', { key, value: encode(value) }); },
+  };
+}
+
+/** Which device a point is on, as far as the platform says. `id` is the BACnet device instance. */
+function deviceOf(p) {
+  const a = (p.hpldata && p.hpldata.deviceAddress) || {};
+  const id = a.deviceId || (p.attrs && p.attrs.device_id) || '';
+  return { id: String(id), net: Number(a.net || 0), mac: a.mac || '', adr: a.adr || '' };
+}
+const deviceText = (d) => (d.id ? 'device ' + d.id : d.mac ? 'address ' + d.mac + (d.net ? ' on network ' + d.net : '') : 'unknown device');
+
+/** '' when the point is the approved one, else what differs. What nobody recorded can not be compared, and is said so. */
+function pinProblem(p, pin) {
+  if (!pin || !pin.uuid || !pin.object || !pin.device) return 'the review did not record which point and device this is';
+  if (p.uuid !== pin.uuid) return 'it is another point';
+  if (p.protocolId !== pin.object) return 'it is ' + (p.protocolId || 'no BACnet object') + ', reviewed was ' + pin.object;
+  const is = deviceOf(p);
+  let compared = 0;
+  for (const key of ['id', 'net', 'mac', 'adr']) {
+    if (pin.device[key] === undefined || pin.device[key] === '') continue;
+    if (String(is[key]) !== String(pin.device[key])) return 'it is on ' + deviceText(is) + ', reviewed was ' + deviceText({ id: '', net: 0, mac: '', adr: '', ...pin.device });
+    compared += key === 'net' ? 0 : 1;
+  }
+  return compared ? '' : 'the review did not record the device';
+}
+
+function createPoints(http, clock) {
+  let list = null;
+  let readAt = 0;
+  async function all() {
+    if (list && clock.now() - readAt < LIST_MS && clock.now() >= readAt) return list;
+    const found = new Map();
+    for (let page = 0; page < 200; page++) {
+      const { data } = await http.get('/api/v1/point/points', { params: { layer: LAYER, page_size: PAGE, page_offset: page * PAGE } });
+      const rows = (data && data.points) || [];
+      const before = found.size;
+      rows.forEach((p) => found.set(p.uuid, p));
+      const total = Number((data && data.totalCount) || 0);
+      if (!rows.length || found.size === before || (total ? found.size >= total : rows.length < PAGE)) break;
+    }
+    list = [...found.values()];
+    readAt = clock.now();
+    return list;
+  }
+  /** One point. A reviewed one is found by its UUID and has to be the same as then. A name or object that fits several is refused. */
+  async function find(binding, what) {
+    if (!binding) throw fault('point_missing', 'no ' + what + ' is set');
+    const rows = await all();
+    if (binding.pin) {
+      const p = rows.find((x) => x.uuid === binding.pin.uuid);
+      if (!p) throw fault('point_missing', 'the reviewed point is not on this platform any more');
+      const why = pinProblem(p, binding.pin);
+      if (why) throw fault('wrong_device', why);
+      return p;
+    }
+    const hits = rows.filter((p) => p.uuid === binding.name || p.name === binding.name || p.protocolId === binding.name);
+    if (hits.length > 1) throw fault('point_ambiguous', hits.length + ' points match "' + binding.name + '" (' + [...new Set(hits.map((p) => deviceText(deviceOf(p))))].slice(0, 4).join(', ') + ')');
+    if (!hits.length) throw fault('point_missing', 'no point matches "' + binding.name + '"');
+    return hits[0];
+  }
+  /** The newest value of each point, in one request. */
+  async function newest(points) {
+    const now = clock.now();
+    const q = new URLSearchParams({ from: new Date(now - 900000).toISOString(), to: new Date(now + 120000).toISOString(), count: '1', reverse: 'true' });
+    points.forEach((p) => q.append('uuids', p.uuid));
+    const { data } = await http.get('/api/v1/point/data?' + q);
+    const out = new Map();
+    for (const row of (data && data.data) || []) {
+      for (const v of row.values || []) {
+        const at = Date.parse(v.ts);
+        const raw = [v.real, v.double, v.unsigned, v.signed, v.enumerated, v.int, v.boolean].find((x) => x !== undefined && x !== null);
+        const old = out.get(row.uuid);
+        if (Number.isFinite(at) && raw !== undefined && (!old || at > old.at)) out.set(row.uuid, { value: Number(raw), at });
+      }
+    }
+    return out;
+  }
+  return { all, find, newest };
+}
+
+function toC(value, unit) {
+  if (F.test(unit || '')) return ((value - 32) * 5) / 9;
+  if (C.test(unit || '')) return value;
+  throw fault('unit_unknown', 'the unit "' + (unit || 'none') + '" of the temperature is not known; set real_unit');
+}
+
+function createInputs(http, points) {
+  const relayOf = async (binding, what) => {
+    const p = await points.find(binding, what);
+    return { p, state: await readRelay(http, p) };
+  };
+  return {
+    async zone(config) {
+      const p = await points.find(config.zone, 'zone temperature sensor');
+      const seen = (await points.newest([p])).get(p.uuid);
+      const out = { source: 'measured', name: p.name, object: p.protocolId, device: deviceText(deviceOf(p)) };
+      if (!seen) return { ...out, error: 'no value in the last 15 minutes', code: 'sensor_missing' };
+      return { ...out, value_c: toC(seen.value, config.zone.real_unit || p.units), at: seen.at };
+    },
+    async relays(config) {
+      const out = {};
+      for (const role of ['heat', 'cool']) {
+        if (config[role]) out[role] = await relayOf(config[role], role + ' output').then((r) => r.state).catch((e) => ({ name: config[role].name, problem: String(e.message || e), code: e.code || 'communication' }));
+      }
+      return Object.keys(out).length ? out : null;
+    },
+    /** What the twin gets: measured weather and sensors, and what the equipment was seen to do. A value that is not there is left out. */
+    async telemetry(config, seen) {
+      const rows = [];
+      const add = (point, value, at, more) => { if (Number.isFinite(value) && Number.isFinite(at)) rows.push({ point, value, event: new Date(at).toISOString(), ...more }); };
+      if (seen.mode === 'bench') return rows; // a simulated house is no measurement
+      if (!seen.zone.error) add('zone_temp', seen.zone.value_c, seen.zone.at);
+      const wanted = [];
+      for (const b of config.weather || []) {
+        const p = await points.find(b, b.id).catch(() => null);
+        if (p) wanted.push({ b, p });
+      }
+      const values = wanted.length ? await points.newest(wanted.map((w) => w.p)) : new Map();
+      for (const { b, p } of wanted) {
+        const v = values.get(p.uuid);
+        if (v) add(b.id, b.id === 'outdoor_temp' ? toC(v.value, b.real_unit || p.units) : v.value, v.at);
+      }
+      const on = (role) => { const r = seen.relays && seen.relays[role]; return r && !r.problem && (r.present === 0 || r.present === 1) ? r.present === 1 : null; };
+      const heating = on('heat');
+      const cooling = on('cool');
+      if (heating !== null && cooling !== null && !(heating && cooling)) { // the same translation as for the thermostat of the simulated house
+        const c = cdl.commands({ heating, cooling }, seen.setpoints.heat_c, seen.setpoints.cool_c, 'auto');
+        for (const [name, value] of Object.entries(c)) if (value !== null) add(name, value, seen.now);
+      }
+      return rows;
+    },
+  };
+}
+
+const scalar = (v) => { const x = [v.enumerated, v.unsigned, v.real, v.boolean].find((y) => y !== undefined && y !== null); return x === undefined || !Number.isFinite(Number(x)) ? null : Number(x); };
+/** One slot of a priority array: null only when the device says that it is empty. What can not be read is not empty. */
+const UNREADABLE = 'unreadable';
+const slotValue = (v) => (v && v.null === true ? null : v && typeof v === 'object' && scalar(v) !== null ? scalar(v) : UNREADABLE);
+
+async function readRelay(http, p) {
+  const object = /^bo\.(\d+)$/.exec(p.protocolId || '');
+  if (!object) throw fault('point_type', p.name + ' is no BACnet binary output');
+  const a = (p.hpldata && p.hpldata.deviceAddress) || {};
+  if (!a.mac) throw fault('point_address', p.name + ' has no BACnet address, so it can not be read back');
+  const params = { 'object_id.object_type': 'OBJECT_BINARY_OUTPUT', 'object_id.instance': object[1], array_index: '4294967295', 'device_address.mac': a.mac, 'device_address.port_id': String(a.portId || 1), ...(a.net ? { 'device_address.net': String(a.net) } : {}), ...(a.adr ? { 'device_address.adr': a.adr } : {}) };
+  const property = async (id) => {
+    let why = '';
+    for (let i = 0; i < 2; i++) { // a busy trunk loses a read now and then
+      try {
+        const { data } = await http.get('/api/v1/bacnet/readproperty', { params: { ...params, property_id: id } });
+        if (data && data.value) return data.value;
+        why = 'no value';
+      } catch (e) { why = String(e.message || e); }
+    }
+    throw fault('communication', p.name + ' could not be read: ' + why);
+  };
+  const array = ((await property('PROP_PRIORITY_ARRAY')).array || []).map(slotValue);
+  const present = scalar(await property('PROP_PRESENT_VALUE'));
+  const at = array.findIndex((v) => v !== null);
+  return { name: p.name, object: p.protocolId, device: deviceText(deviceOf(p)), array, slot: at < 0 ? null : at + 1, present, at: Date.now() };
+}
+
+/** Real outputs. `allowed` is set by the program that is built, never by a setting: see hooks/edge_twin.js. */
+function createOutputs(http, points, config, { allowed, slot = 12, pause = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  const point = async (role) => {
+    if (!config[role] || !config[role].pin) throw fault('not_approved', 'the ' + role + ' output is not reviewed');
+    return points.find(config[role], role + ' output');
+  };
+  const guard = () => { if (!allowed) throw fault('field_disabled', 'real outputs are switched off in this version'); };
+  const read = async (role) => readRelay(http, await point(role));
+  return {
+    kind: 'BACnet output', slot, allowed, read,
+    async start(seconds) {
+      guard();
+      try {
+        const { data } = await http.post('/api/v2/command', { name: COMMAND_NAME, duration: seconds + 's' });
+        return String(data.id);
+      } catch (e) { if (status(e) === 409) return null; throw e; }
+    },
+    async extend(id, until) {
+      guard();
+      try { await http.post('/api/v2/command/' + id, { new_expiration: new Date(until).toISOString() }); return true; } catch (e) { if (status(e) === 404) return false; throw e; }
+    },
+    async cancel(id) { try { await http.delete('/api/v2/command/' + id); } catch (e) { if (status(e) !== 404) throw e; } }, // giving back is always allowed
+    /** The active commands with our name, whoever started them: at most one, because the platform gives the name once. */
+    async holders() {
+      const found = [];
+      for (let page = 0; page < 50; page++) {
+        const { data } = await http.get('/api/v2/command', { params: { page_size: PAGE, page_offset: page * PAGE } });
+        if (!data || !Array.isArray(data.commands)) { if (data && Number(data.total_count || data.totalCount || 0) === 0) break; throw fault('communication', 'the list of commands could not be read'); }
+        found.push(...data.commands.filter((c) => c.name === COMMAND_NAME).map((c) => String(c.id)));
+        if (data.commands.length < PAGE) break;
+      }
+      return found;
+    },
+    async write(id, role) {
+      guard();
+      const p = await point(role);
+      const { data } = await http.post('/api/v2/command/write', { command_id: id, cancel_on_conflict: true, cancel_on_error: true, writes: [{ point: { uuid: p.uuid, layer: LAYER }, value: { real: 1 } }] });
+      if (!data || (data.errors && data.errors.length) || !(data.writes && data.writes.length)) throw fault('write_refused', p.name + ' did not take the command: ' + String((data && data.errors && data.errors[0] && data.errors[0].error && data.errors[0].error.message) || 'no confirmation'));
+    },
+    async clear(id, role) {
+      const p = await point(role);
+      const { data } = await http.post('/api/v2/command/clear', { command_id: id, clears: [{ point: { uuid: p.uuid, layer: LAYER } }] });
+      if (data && data.errors && data.errors.length) throw fault('release_refused', p.name + ' was not released');
+    },
+    async settle(role, on) {
+      let seen = null;
+      for (let i = 0; i < SETTLE_READS; i++) {
+        if (i) await pause(SETTLE_MS);
+        seen = await read(role);
+        if (on ? seen.present === 1 && seen.slot === slot : seen.array[slot - 1] === null) break;
+      }
+      return seen;
+    },
+  };
+}
+
+/** The twin server: readings go out, the newest prediction and its score come back. */
+function createTwin(fetcher, url, token, timeoutMs = 5000) {
+  const call = async (method, path, body) => {
+    const r = await fetcher(url + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), 'X-Control-Owner': 'edge-service', 'Idempotency-Key': Date.now().toString(36) + Math.random().toString(36).slice(2) }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
+    const answer = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error('twin server: ' + (answer.detail || answer.error || 'HTTP ' + r.status)), { status: r.status });
+    return answer;
+  };
+  let waiting = []; // what was not taken yet, at most an hour of it
+  return {
+    call,
+    push: async (readings) => {
+      waiting = [...waiting, ...readings].slice(-600);
+      if (!waiting.length) return { sent: 0 };
+      const sending = waiting.slice(0, 200);
+      const answer = await call('POST', '/api/live/readings', { readings: sending, sent_at: new Date().toISOString() });
+      waiting = waiting.slice(sending.length);
+      return { sent: sending.length, waiting: waiting.length, live: answer.live || null };
+    },
+  };
+}
+
+/** The simulated house of bench mode: a live run of the twin server that belongs to this service. */
+function createBench(twin, clock, startAt = 'now') {
+  return {
+    async read(run) {
+      let doc = run ? await twin.call('GET', '/api/runs/' + run.id).catch((e) => { if (e.status === 404) return null; throw e; }) : null;
+      if (!doc || doc.finished || !['created', 'starting', 'ready', 'running'].includes(doc.status)) {
+        doc = await twin.call('POST', '/api/runs', { controller_id: 'cdl_edge_hook', clock_mode: 'realtime', step_seconds: 60, duration_s: 86400, control_owner: 'edge-service', config: { start_at: startAt } });
+        run = null;
+      }
+      const id = doc.run_id;
+      const rows = await twin.call('GET', '/api/runs/' + id + '/values?source=engine');
+      const zone = rows.find((r) => r.point_name === 'zone_temp_c');
+      if (!zone) return { run: { id, step: null, at: null }, error: 'the simulated house is starting' };
+      // A run that stands still gets old, like a sensor that stopped.
+      const at = run && run.step === zone.step_index ? run.at : clock.now();
+      return { run: { id, step: zone.step_index, at }, zone_c: zone.value, at };
+    },
+    async write(run, call, sp) {
+      await twin.call('POST', '/api/runs/' + run.id + '/inputs', { inputs: cdl.commands({ heating: call.heat, cooling: call.cool }, sp.heat_c, sp.cool_c, 'auto') });
+    },
+  };
+}
+
+module.exports = { COMMAND_NAME, UNREADABLE, createStore, createPoints, createInputs, createOutputs, createTwin, createBench, deviceOf, deviceText, pinProblem, toC };

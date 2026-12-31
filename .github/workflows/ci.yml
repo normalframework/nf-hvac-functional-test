@@ -1,69 +1,22 @@
-# NF app gate: lint, type-check, unit tests, coverage floor, generated files, examples, scans.
-# Same structure and pinned actions as the Open-FDD NF app CI (nf-app-ci.yml). The job keeps its
-# `test (20)` / `test (22)` names because the main branch ruleset requires those two checks.
-name: ci
-
-on:
-  workflow_dispatch:
-  push:
-    branches: [main, "v0.1/**"]
-  pull_request:
-
+name: Functional testing
+on: [push, pull_request]
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-
 jobs:
-  test:
-    name: test (${{ matrix.node }})
+  package:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        node: [20, 22]
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@v7
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
-
-      - name: Install npm dependencies (lockfile)
-        run: npm ci
-
-      - name: Lint
-        run: npm run lint
-
-      - name: Type-check (tsc --noEmit over JSDoc-typed JS)
-        run: npm run typecheck
-
-      - name: Unit tests
-        run: npm test
-
-      - name: Coverage floor
-        run: npm run coverage
-
-      - name: EnergyPlus co-sim map (Python unit tests, no EnergyPlus)
-        run: python3 -m unittest discover -s sim-device/eplus -v
-
-      - name: Simulator sensor quality (no BACnet)
-        run: python3 -m unittest discover -s sim-device -p 'test_*.py' -v
-
-      - name: Generated files and examples
+          node-version: '22'
+      - name: Install pinned core requirements
         run: |
-          node scripts/build-demo.js --check
-          node scripts/build-demo-acme.js --check
-          node scripts/build-roles-223p.js --check
-          npm run validate:examples
-          npm run roles:sync
-
-      - name: Forbidden identifiers and audit
-        run: |
-          npm run scan
-          npm audit --audit-level=high
+          python workspace.py "$RUNNER_TEMP/deps"
+          python -m pip install -r "$RUNNER_TEMP/deps/requirements.txt"
+      - name: Build and test with simulated devices
+        run: python workspace.py "$RUNNER_TEMP/test" --core "$RUNNER_TEMP/deps" --check

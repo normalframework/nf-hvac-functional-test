@@ -65,7 +65,7 @@ class ReleaseTests(unittest.TestCase):
         self.records.mkdir()
         self.nf.log.clear()
         self.approval = {"by": "a made reviewer", "device": self.nf.url, "package": er.list_sha(self.new), "recovery": er.list_sha(self.old),
-                         "look": er.evidence(self.before), "physical_outputs": False, "session_stop": True,
+                         "look": er.evidence(self.before), "physical_outputs": False, "session_stop": True, "removes": ["static/old.js"],
                          "valid_until": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()}
 
     def install(self, room=lambda last=False: None, **changes):

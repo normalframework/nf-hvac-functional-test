@@ -33,6 +33,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -522,13 +523,15 @@ class MemoryGuard:
 
 def deploy(base: str, token: str = "", basic: str = "", engine: str = "all", settings: dict | None = None,
            bindings: dict | None = None, from_dir: Path | None = None, replaces: Path | None = None, room=lambda last=False: None,
-           way_back: bool = True, require_stop: bool = False, record=lambda step, **more: None) -> dict:
+           way_back: bool = True, require_stop: bool = False, remove: dict | None = None, held=None, record=lambda step, **more: None) -> dict:
     """With from_dir, send that retained package unchanged and in full, without trusting the server's file list.
 
     replaces names the package whose install did not finish, so that the files only it has are removed too.
     room is asked before the first change, before every file and after the restart; it ends the install when the device has too little memory.
     With from_dir it only warns, because a way back that is refused leaves the device with half a package. way_back=False is for a reviewed
     package that goes forward: then too little memory ends it.
+    remove is the whole list of files that may be deleted, each with the SHA-256 that it must have right before (None: it was being written when
+    a release broke off). Then no list on the device and no old name adds one to it. held(path) tells what the device has. edge_release.py gives both.
     record is told every step before it is taken. The file list is published last but for the restart: a device that shows the whole list has
     every file and every hook of it.
     """
@@ -600,6 +603,15 @@ def deploy(base: str, token: str = "", basic: str = "", engine: str = "all", set
             print(f"note: {name} on Normal Framework can not be read as a list")
         return empty
 
+    def as_reviewed(rel: str) -> bool:
+        """The file is there and may go. Another content ends the release: somebody else wrote it."""
+        has = held(rel)
+        if has is not None and remove[rel] not in (None, has):
+            raise SystemExit(f"FAIL: {rel} is not the file that was reviewed. It was not deleted, and the release ends here")
+        return has is not None
+
+    for rel in remove or ():
+        as_reviewed(rel)
     apps = call("GET", "/api/v1/apps").get("applications", [])
     stopped, before, owned = "new app", {}, []
     if any(a.get("id") == app_id for a in apps):
@@ -631,7 +643,7 @@ def deploy(base: str, token: str = "", basic: str = "", engine: str = "all", set
     extra = [p.relative_to(replaces).as_posix() for p in replaces.rglob("*") if p.is_file() and p.name != "app.json"] if replaces else []
     served = [rel for rel in local if rel.startswith("static/")]
     changed = [rel for rel in local if from_dir or before.get(rel) != digest[rel] or (rel in served and differs(rel))]
-    known = set(before) | set(owned) | set(extra)
+    known = set(before) | set(owned) | set(extra) if remove is None else set(remove)
     stale = sorted(known - set(local))
     if changed or stale:
         upload(OWNED, json.dumps(sorted(known | set(local))).encode("utf-8"))  # before anything changes
@@ -658,7 +670,9 @@ def deploy(base: str, token: str = "", basic: str = "", engine: str = "all", set
                 if exc.code not in (400, 404):
                     raise
     removed, left = [], []
-    for rel in sorted(set(stale) | (set(LEFTOVERS) - set(local))):
+    for rel in sorted(set(stale) | (set(LEFTOVERS) - set(local))) if remove is None else stale:
+        if remove is not None and not as_reviewed(rel):
+            continue
         record("delete", file=rel)
         try:
             call("DELETE", f"/api/v1/apps/{app_id}/files/{rel}")
@@ -682,6 +696,26 @@ def deploy(base: str, token: str = "", basic: str = "", engine: str = "all", set
             "viewer": f"{base.rstrip('/')}/api/v1/apps/static/{app_id}/index.html"}
 
 
+LOOPBACK = ("127.0.0.1", "localhost", "[::1]", "::1")
+DEVICE_LAYER = "hpl:bacnet:1"
+
+
+def in_place_problem(base: str, token: str, basic: str, app_id: str, disposable: bool) -> str:
+    """Why this command may not write to the platform. An app that is there is replaced by edge_release.py only, which looks, asks for an approval
+    and keeps the way back. A test instance is one that a person calls disposable, on this computer, without a single BACnet point."""
+    apps = api(base, "GET", "/api/v1/apps", token=token, basic=basic).get("applications", [])
+    if not any(a.get("id") == app_id for a in apps):
+        return ""
+    if not disposable:
+        return f"{app_id} is installed there already. Replace it with edge_release.py (EDGE_RUNBOOK.md), or say --disposable-instance for a test instance that nobody needs"
+    if urllib.parse.urlsplit(base).hostname not in LOOPBACK:
+        return "a disposable instance is on this computer, and this address is not"
+    points = api(base, "GET", f"/api/v1/point/points?page_size=1&layer={DEVICE_LAYER}", token=token, basic=basic)
+    if not isinstance(points.get("points"), list):
+        return "it does not say whether it has BACnet points"
+    return "it has BACnet points, so it is no disposable instance" if points["points"] else ""
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--url", default=os.environ.get("NF_URL", "http://127.0.0.1:8090"))
@@ -699,6 +733,7 @@ def main() -> int:
     ap.add_argument("--replaces", type=Path, help="with --from-package: the package whose install failed; its extra files are removed")
     ap.add_argument("--memory-command", help=f"command that prints the free memory of the device in MB; the install stops below {MIN_MEMORY_MB}")
     ap.add_argument("--shadow-only", action="store_true", help="with --package-only: a package without any code that commands an output. This is the one that edge_release.py takes")
+    ap.add_argument("--disposable-instance", action="store_true", help="replace an installed app without a review: only on a test instance of this computer that has no BACnet points")
     args = ap.parse_args()
     if args.replaces and not (args.from_package and args.replaces.is_dir()):
         raise SystemExit("FAIL: --replaces needs --from-package and an existing folder")
@@ -717,6 +752,9 @@ def main() -> int:
         print(f"PASS: packaged {len(files)} files ({size / 1e6:.1f} MB) into {out}")
         return 0
     user, pw = os.environ.get("NF_USER", ""), os.environ.get("NF_PASS", "")
+    target = json.loads((args.from_package / "app.json").read_text(encoding="utf-8"))["id"] if args.from_package else EPLUS_APP if args.engine == "energyplus" else LEGACY_APP
+    if why := in_place_problem(args.url, os.environ.get("NF_TOKEN", ""), f"{user}:{pw}" if user and pw else "", target, args.disposable_instance):
+        raise SystemExit(f"REFUSED, nothing was sent: {why}")
     print(json.dumps(deploy(args.url, os.environ.get("NF_TOKEN", ""), f"{user}:{pw}" if user and pw else "",
                             args.engine, settings, bindings, args.from_package, args.replaces,
                             MemoryGuard(args.memory_command) if args.memory_command else lambda last=False: None), indent=2))

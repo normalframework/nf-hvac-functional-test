@@ -2,6 +2,7 @@
 
     python edge_release.py number  --package KEPT/NEW                                 for the approval; asks no device
     python edge_release.py look    --out KEPT/before [--package KEPT/OLD]            reads only; the way back is this package
+    python edge_release.py plan    --package KEPT/NEW --before KEPT/before            the files that the install deletes, for the approval; asks no device
     python edge_release.py install --package KEPT/NEW --before KEPT/before --facts facts.json --approval approval.json --memory-command "..."
     python edge_release.py check   --package KEPT/NEW --before KEPT/before [--watch-minutes 60]    reads only; says if the schedule works
     python edge_release.py back    --package KEPT/OLD --before KEPT/before --replaces KEPT/NEW --approval approval.json
@@ -36,7 +37,7 @@ APP = deploy_nf.EPLUS_APP
 CONFIG_KEYS = ("energyplus-twin/edge/config",)  # what a person set. State, status and records change every minute.
 STATUS_KEY = "energyplus-twin/edge/status"
 FRESH_S = 3600
-LOOK = "edge-look/v2"
+LOOK = "edge-look/v3"
 VOLATILE = {"lastRun", "mtime", "status", "statusMessage", "error", "clientSecret"}  # changes by itself, or is nobody's business
 HOOK_FIELDS = ("name", "entryPoint", "mode", "invokeTimeout", "schedule", "runtimeConfig")
 HALF = "not readable: sent only in part"
@@ -98,6 +99,28 @@ def hook_view(hook: dict) -> dict:
     return plain({"id": hook.get("id"), **{k: hook.get(k) for k in HOOK_FIELDS}, "labels": labels, "points": more})
 
 
+def record_of(path: str) -> str | None:
+    """The hook whose registration the platform keeps in this file. Such a file comes and goes with the hook; no package has one."""
+    found = re.fullmatch(r"hooks-update/([\w-]+)\.json", path)
+    return found and found[1]
+
+
+def same_record(record, wanted: dict) -> bool:
+    """The file of the platform says exactly what a manifest says. A field that it leaves out has the value zero."""
+    return isinstance(record, dict) and hook_view({"mode": "MODE_DISABLED", **record}) == hook_view(wanted)
+
+
+def proven_records(device: "Device", app: dict | None, *manifests: dict) -> set[str]:
+    """The registration files that can only be the platform's own: of a hook of ours, which is registered now as in one manifest, with the same content."""
+    hooks, out = {h.get("id"): h for h in (app or {}).get("hooks") or []}, set()
+    for path in (app or {}).get("paths") or []:
+        key = record_of(path)
+        for wanted in [h for m in manifests for h in m["hooks"] if h["id"] == key and key in hooks]:
+            if not same_hook(hooks[key], wanted) and same_record(device.record(path), wanted):
+                out.add(path)
+    return out
+
+
 def same_hook(shown: dict, wanted: dict) -> list[str]:
     """The fields of a registered hook that are other than in a manifest. A field that the device does not show is no difference: see unseen()."""
     want = hook_view(wanted)
@@ -133,7 +156,7 @@ def unseen(before: dict, manifest: dict) -> list[str]:
 
 def evidence(look: dict) -> str:
     """One number for all that a look found, for the approval. The time of the look is not part of it."""
-    return digest_of({k: look.get(k) for k in ("format", "device", "installed", "app", "other_apps", "files", "held", "settings", "keys")})
+    return digest_of({k: look.get(k) for k in ("format", "device", "installed", "app", "other_apps", "files", "held", "owned", "records", "settings", "keys")})
 
 
 receipt_of = lambda package: Path(package).with_name(Path(package).name + ".receipt.json")
@@ -148,7 +171,9 @@ def keep(look: dict, package: Path) -> list[str]:
         if rehearse_deploy.hashes(package) != look["files"]:
             bad.append("the package is not what is installed")
         if not bad:
-            bad = registered(look, json.loads((package / "app.json").read_text(encoding="utf-8")))
+            manifest = json.loads((package / "app.json").read_text(encoding="utf-8"))
+            bad = registered(look, manifest)
+            bad += [f"the platform keeps another registration of hook {h['id']} in its file" for h in manifest["hooks"] if h["id"] in (look.get("records") or {}) and not same_record(look["records"][h["id"]], h)]
         if not bad and one_hook(package):
             receipt = json.loads(receipt_of(package).read_text(encoding="utf-8")) if receipt_of(package).is_file() else {}
             if receipt.get("package") != list_sha(package) or receipt.get("device") != look["device"]:
@@ -174,6 +199,32 @@ def retained(device: Device, before: dict) -> list[str]:
 
 
 GONE = (400, 404)  # for a file of an app. For anything else 400 is an error
+
+
+def cleanup(before: dict, package: Path) -> tuple[dict[str, str], list[str]]:
+    """Which files an install deletes, each with its SHA-256, and what speaks against it. Only files of the kept package, with its bytes, go: a
+    name in a list on the device or an old name of a release never decides. Everything else on the device stays."""
+    was, held, paths = before.get("files") or {}, before.get("held") or {}, set((before.get("app") or {}).get("paths") or [])
+    will, no = rehearse_deploy.hashes(package), []
+    if not before.get("installed"):
+        return {}, []
+    if (before.get("app") or {}).get("paths") is None:
+        no.append("the device does not list the files of the app, so nobody can tell which are of somebody else")
+    owned = before.get("owned")
+    if owned is not None and (not isinstance(owned, list) or any(not isinstance(x, str) for x in owned)):
+        no.append(f"the list of an earlier release ({deploy_nf.OWNED}) can not be read")
+    elif strange := sorted((set(owned or []) & paths) - set(was) - BOOKS):
+        no.append(f"the list of an earlier release names files that are not of the kept package: {', '.join(strange[:5])}")
+    if foreign := sorted((paths & set(will)) - set(was) - BOOKS):
+        no.append(f"the new package would replace files that are not of the kept package: {', '.join(foreign[:5])}")
+    return {rel: sha for rel, sha in sorted(was.items()) if rel not in will and held.get(rel) == sha}, no
+
+
+def preserved(before: dict, *packages: Path) -> dict[str, str]:
+    """The files of the app that are of nobody we know. They have to be there afterwards, unchanged."""
+    ours = set(before.get("files") or {}) | BOOKS | {rel for p in packages for rel in rehearse_deploy.hashes(p)}
+    hooks = {h["id"] for h in json.loads((deploy_nf.APP_DIR / "app.json").read_text(encoding="utf-8"))["hooks"]}
+    return {rel: sha for rel, sha in (before.get("held") or {}).items() if rel not in ours and record_of(rel) not in hooks}
 
 
 class Device:
@@ -212,14 +263,36 @@ class Device:
         if rel.startswith("static/"):
             body = self.static(rel)
         else:
-            raw = self.get(f"/api/v1/apps/{APP}/files/{urllib.parse.quote(rel)}", GONE)
-            if raw is None:
-                return None
-            try:
-                body = base64.b64decode(json.loads(raw)["data"], validate=True)
-            except (ValueError, KeyError, TypeError):
-                raise SystemExit(f"FAIL: this platform does not hand out {rel}, so nobody can compare it") from None
+            body = self.file(rel)
         return None if body is None else hashlib.sha256(body).hexdigest()
+
+    def file(self, rel: str) -> bytes | None:
+        """Any file of the app. The platform answers 500 for one that is not there, so its own list has to say the same."""
+        try:
+            raw = self.get(f"/api/v1/apps/{APP}/files/{urllib.parse.quote(rel)}", GONE)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 500 or rel in self.paths():
+                raise
+            return None
+        if raw is None:
+            return None
+        try:
+            return base64.b64decode(json.loads(raw)["data"], validate=True)
+        except (ValueError, KeyError, TypeError):
+            raise SystemExit(f"FAIL: this platform does not hand out {rel}, so nobody can compare it") from None
+
+    def paths(self) -> list[str]:
+        mine = next((a for a in self.json("/api/v1/apps").get("applications", []) if a.get("id") == APP), {})
+        if not isinstance(mine.get("files"), list):
+            raise SystemExit("FAIL: this platform does not list the files of the app, so nobody can tell which are there")
+        return sorted(str(f.get("path")).lstrip("/") for f in mine["files"])
+
+    def record(self, rel: str):
+        """What the platform wrote into its file of a registered hook. None when it is not there or can not be read."""
+        try:
+            return json.loads(self.file(rel) or b"null")
+        except ValueError:
+            return None
 
     def trouble(self) -> list[str]:
         mine = next((a for a in self.json("/api/v1/apps").get("applications", []) if a.get("id") == APP), {})
@@ -250,9 +323,11 @@ class Device:
             app = {"runtime": mine.get("runtime"), "auth": None if auth is None else {"apiKey": {"scopes": auth.get("scopes")}},
                    "hooks": None if mine.get("hooks") is None else sorted((hook_view(h) for h in mine["hooks"]), key=lambda h: str(h.get("id"))),
                    "paths": None if mine.get("files") is None else sorted(str(f.get("path")).lstrip("/") for f in mine["files"])}
+        paths = (app or {}).get("paths") or []
         return {"format": LOOK, "at": time.time(), "device": self.url, "installed": mine is not None, "app": app,
                 "other_apps": sorted(({"id": a.get("id"), "status": a.get("status"), "sha256": digest_of(plain(a))} for a in apps if a.get("id") != APP), key=lambda a: str(a["id"])),
-                "files": files, "held": {rel: self.held(rel) for rel in sorted(files or {})} if content else None, "settings": settings, "keys": keys}
+                "files": files, "held": {rel: self.held(rel) for rel in sorted({*(files or {}), *paths})} if content else None,
+                "owned": self.books(deploy_nf.OWNED), "records": {record_of(p): self.record(p) for p in paths if record_of(p)} if content else None, "settings": settings, "keys": keys}
 
 
 def edge_mode(keys: dict) -> str:
@@ -313,8 +388,13 @@ def refusals(device: Device, package: Path, before: dict, facts: dict, approval:
         no.extend(retained(device, before))
     if before.get("format") != LOOK:
         return [*no, "the look is of another version. Look again"]
-    if before.get("installed") and before.get("held") != before.get("files"):
+    held = before.get("held") or {}
+    if before.get("installed") and any(held.get(rel) != sha for rel, sha in (before.get("files") or {}).items()):
         no.append("the device does not hold what its list of files says")
+    remove, why = cleanup(before, package)
+    no += why
+    if approval.get("removes") != sorted(remove):
+        no.append(f"the approval does not name the files that are deleted (removes): {json.dumps(sorted(remove))}")
     if (mode := edge_mode(before.get("keys", {}))) != "shadow":
         no.append(f"the edge service is set to {mode}. A release needs shadow mode")
     sent = json.loads((package / "static" / "twin_config.json").read_text(encoding="utf-8")) if (package / "static" / "twin_config.json").is_file() else {}
@@ -360,6 +440,11 @@ def others_changed(before: dict, now: dict) -> list[str]:
     return [f"another application is not as it was: {', '.join(names)}"] if names else []
 
 
+def rights(before: dict, now: dict) -> list[str]:
+    changed = before["app"] and [k for k in ("runtime", "auth") if (now["app"] or {}).get(k) != before["app"].get(k)]
+    return ["runtime or rights of the app are not as they were"] if changed else []
+
+
 def findings(device: Device, package: Path, before: dict) -> list[str]:
     """What is not as it should be after an install or a way back. Reads only. It compares what the device holds, not only what it lists."""
     bad, now = [], device.look(content=False)
@@ -370,11 +455,17 @@ def findings(device: Device, package: Path, before: dict) -> list[str]:
         if (has := device.held(rel)) != digest:
             bad.append(f"{rel} is {'missing' if has is None else 'different'}")
     bad.extend(registered(now, json.loads((package / "app.json").read_text(encoding="utf-8"))))
-    if before["app"] and any((now["app"] or {}).get(k) != before["app"].get(k) for k in ("runtime", "auth")):
-        bad.append("runtime or rights of the app are not as they were")
+    bad.extend(rights(before, now))
     bad.extend(device.trouble())
-    if extra := sorted(set((now["app"] or {}).get("paths") or []) - set((before["app"] or {}).get("paths") or []) - set(want) - BOOKS):
+    there, stays = set((now["app"] or {}).get("paths") or []), preserved(before, package)
+    records = proven_records(device, now["app"], json.loads((package / "app.json").read_text(encoding="utf-8")))
+    if left := sorted((there & set(before.get("files") or {})) - set(want)):
+        bad.append(f"old files are still there: {', '.join(left[:5])}")
+    if extra := sorted(there - set(stays) - set(before.get("files") or {}) - set(want) - BOOKS - records):
         bad.append(f"files of nobody: {', '.join(extra[:5])}")
+    for rel, sha in stays.items():
+        if (has := device.held(rel)) != sha:
+            bad.append(f"{rel} is not of this app, and it is {'missing' if has is None else 'different'} now")
     bad.extend(others_changed(before, now))
     if now["keys"] != before["keys"]:
         bad.append("the settings of the edge service changed")
@@ -392,7 +483,8 @@ def install(device: Device, package: Path, before: dict, facts: dict, approval: 
     room()
     record.begin(device=device.url, look=evidence(before), new=list_sha(package), old=before.get("kept_sha"), approval=digest_of(approval))
     record.step("attempt", what="install")
-    deploy_nf.deploy(device.url, device.token, device.basic, from_dir=package, room=room, way_back=False, require_stop=True, record=record.step)
+    deploy_nf.deploy(device.url, device.token, device.basic, from_dir=package, room=room, way_back=False, require_stop=True, record=record.step,
+                     remove=cleanup(before, package)[0], held=device.held)
     if not (bad := findings(device, package, before)):
         record.step("installed")
     return bad
@@ -407,17 +499,19 @@ def between(device: Device, before: dict, old: Path, new: Path, unsure: set[str]
     bad.extend(others_changed(before, now))
     if now["keys"] != before["keys"]:
         bad.append("the settings of the edge service changed")
+    bad.extend(rights(before, now))
     if now["files"] not in (was, will, {}, None) and deploy_nf.MANIFEST not in unsure:
         bad.append("the list of installed files belongs to neither package")
     if (owned := device.books(deploy_nf.OWNED, [])) == HALF:
         owned = [] if deploy_nf.OWNED in unsure else ["a list that can not be read"]
-    strange = (set(owned) | set(now["app"]["paths"] or [])) - set(was) - set(will) - set((before["app"] or {}).get("paths") or []) - BOOKS
+    manifests = [json.loads((p / "app.json").read_text(encoding="utf-8")) for p in (old, new)]
+    strange = (set(owned) | set(now["app"]["paths"] or [])) - proven_records(device, now["app"], *manifests) - set(was) - set(will) - set((before["app"] or {}).get("paths") or []) - BOOKS
     if strange:
         bad.append(f"files of neither package: {', '.join(sorted(strange)[:5])}")
     for rel in sorted({*was, *will} - unsure):
         if device.held(rel) not in (was.get(rel), will.get(rel), None):
             bad.append(f"{rel} is of neither package")
-    known = [{h["id"]: h for h in json.loads((p / "app.json").read_text(encoding="utf-8"))["hooks"]} for p in (old, new)]
+    known = [{h["id"]: h for h in m["hooks"]} for m in manifests]
     if now["app"]["hooks"] is None:
         bad.append("the device does not show which hooks are registered")
     for hook in now["app"]["hooks"] or []:
@@ -426,11 +520,28 @@ def between(device: Device, before: dict, old: Path, new: Path, unsure: set[str]
     return bad
 
 
-def back(device: Device, package: Path, before: dict, replaces: Path, approval: dict, room, record: Record) -> list[str]:
+def statement_problems(device: Device, head: dict, said: dict, now: float) -> list[str]:
+    """What is missing in the statement of a person that no simulation of the page runs any more, although the hook did not confirm a stop."""
+    no = [f"it does not say {k}" for k in ("by", "seen") if not str(said.get(k) or "").strip()]
+    if said.get("run_is_over") is not True:
+        no.append("it does not say run_is_over")
+    if said.get("release") != digest_of(head) or str(said.get("device") or "").rstrip("/") != device.url:
+        no.append("it is not for this release and device (release, device)")
+    try:
+        at = datetime.fromisoformat(str(said.get("at"))).timestamp() if datetime.fromisoformat(str(said.get("at"))).tzinfo else None
+    except ValueError:
+        at = None
+    if at is None or not 0 <= now - at <= FRESH_S:
+        no.append("it is not from the last hour (at, with a time zone)")
+    return no
+
+
+def back(device: Device, package: Path, before: dict, replaces: Path, approval: dict, room, record: Record, statement: dict | None = None) -> list[str]:
     """Restore the original, from a finished install or from anywhere in the middle of one or of an earlier way back.
 
     Only for a release whose record is here, with the same packages, look and approval. The approval may have run out since: it was checked when
     the release began, and a device with half a package must not wait for a new one.
+    A hook that does not work can not confirm that it stopped its simulation. Then a person looks at the twin server and says so in a statement.
     """
     head = record.head or {}
     no = retained(device, before) + scope(package, legacy=True) + scope(replaces)
@@ -444,6 +555,8 @@ def back(device: Device, package: Path, before: dict, replaces: Path, approval: 
         no.append('a package is missing or unreadable')
     if edge_mode(before.get("keys", {})) != "shadow":
         no.append("the edge service is not in shadow mode")
+    if statement is not None:
+        no += [f"the statement about the simulation: {w}" for w in statement_problems(device, head, statement, time.time())]
     if no:
         raise SystemExit('REFUSED, nothing was sent: ' + '; '.join(no))
     if record.ended == "restored" and not findings(device, package, before):
@@ -451,8 +564,18 @@ def back(device: Device, package: Path, before: dict, replaces: Path, approval: 
     if bad := between(device, before, package, replaces, record.unsure()):
         raise SystemExit("REFUSED, nothing was sent: the device is not on the way between the two packages: " + "; ".join(bad))
     stopped = record.stopped()  # confirmed earlier in this attempt. It is asked again, but a hook with half its code can not answer
+    was, will, unsure = rehearse_deploy.hashes(package), rehearse_deploy.hashes(replaces), record.unsure()
+    remove = {rel: None if rel in unsure else sha for rel, sha in will.items() if rel not in was and rel not in (before.get("held") or {})}
     record.step("attempt", what="back")
-    deploy_nf.deploy(device.url, device.token, device.basic, from_dir=package, replaces=replaces, room=room, require_stop=not stopped, record=record.step)
+    if statement is not None:
+        record.step("statement", said=statement)
+    try:
+        deploy_nf.deploy(device.url, device.token, device.basic, from_dir=package, room=room, require_stop=not stopped and statement is None, record=record.step,
+                         remove=remove, held=device.held)
+    except SystemExit as exc:
+        if "session stop was not confirmed" in str(exc):
+            raise SystemExit(f"{exc}. When the hook can not answer, a person can state that its simulation is over: EDGE_RUNBOOK.md, release {digest_of(head)}") from None
+        raise
     if not (bad := findings(device, package, before)):
         record.step("restored")
     return bad
@@ -485,6 +608,9 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="command", required=True)
     sub.add_parser("number").add_argument("--package", type=Path, required=True)
+    p = sub.add_parser("plan")
+    p.add_argument("--package", type=Path, required=True)
+    p.add_argument("--before", type=Path, required=True)
     for name in ("look", "install", "check", "back"):
         p = sub.add_parser(name)
         p.add_argument("--url", default=os.environ.get("NF_URL", "http://127.0.0.1:8090"))
@@ -501,12 +627,19 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--replaces", type=Path, required=True)
             p.add_argument('--approval', type=Path, required=True)
             p.add_argument("--memory-command")
+            p.add_argument("--statement", type=Path, help="only when the hook can not confirm that its simulation stopped: what a person saw on the twin server (EDGE_RUNBOOK.md)")
         if name == "check":
             p.add_argument("--watch-minutes", type=float, default=0, help="also follow the scheduled hook for this long")
     args = ap.parse_args(argv)
     if args.command == "number":
         print(list_sha(args.package))
         return 0
+    if args.command == "plan":
+        before = json.loads((args.before / "before.json").read_text(encoding="utf-8-sig"))
+        remove, why = cleanup(before, args.package)
+        print("for the approval: " + json.dumps({"removes": sorted(remove)}))
+        print("\n".join([f"deletes {rel} {sha}" for rel, sha in remove.items()] + [f"keeps {rel}, which is not of this app" for rel in preserved(before, args.package)] + [f"REFUSED: {w}" for w in why]))
+        return 2 if why else 0
     user, pw = os.environ.get("NF_USER", ""), os.environ.get("NF_PASS", "")
     device = Device(args.url, os.environ.get("NF_TOKEN", ""), f"{user}:{pw}" if user and pw else "")
     read = lambda p: json.loads(p.read_text(encoding="utf-8-sig"))
@@ -524,7 +657,7 @@ def main(argv: list[str] | None = None) -> int:
         bad = install(device, args.package, before, read(args.facts), read(args.approval), deploy_nf.MemoryGuard(args.memory_command), record)
     elif args.command == "back":
         room = deploy_nf.MemoryGuard(args.memory_command) if args.memory_command else lambda last=False: None
-        bad = back(device, args.package, before, args.replaces, read(args.approval), room, record)
+        bad = back(device, args.package, before, args.replaces, read(args.approval), room, record, read(args.statement) if args.statement else None)
     else:
         bad = findings(device, args.package, before)
         if args.watch_minutes and not bad:

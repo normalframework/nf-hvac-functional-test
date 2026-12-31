@@ -237,7 +237,9 @@ class MockNF(ThreadingHTTPServer):
     an app is not known) and cut = (n, how): the connection ends at the n-th change, "before" it, "after" it, or "half" of an upload.
 
     The answers follow the API definitions that Normal Framework 3.10 brings along (automation/v1/program.proto): the list of apps shows files and
-    hooks, a hook that is sent again is merged into the old one, and GET .../files/<path> reads a file as base64."""
+    hooks, a hook that is sent again is merged into the old one, and GET .../files/<path> reads a file as base64. Seen on an isolated Normal
+    Framework 3.10: every registered hook has a file hooks-update/<id>.json with its registration, which goes with the hook; to read a file
+    that is not there answers 500, and to delete one answers 400."""
 
     daemon_threads = True
 
@@ -254,6 +256,11 @@ class MockNF(ThreadingHTTPServer):
         self.files[app_id] = dict(files)
         self.hooks[app_id] = {}
 
+    def held(self, app_id: str) -> dict:
+        """The files of an app, with the records that the platform writes by itself. It leaves out what has the value zero, such as MODE_DISABLED."""
+        records = {f"hooks-update/{k}.json": json.dumps({f: v for f, v in h.items() if f != "status" and v != "MODE_DISABLED"}, indent=2).encode() for k, h in self.hooks[app_id].items()}
+        return {**records, **self.files[app_id]}
+
     def snapshot(self, app_id: str) -> dict:
         return {"files": dict(self.files.get(app_id, {})), "hooks": json.loads(json.dumps(self.hooks.get(app_id, {})))}
 
@@ -262,7 +269,7 @@ class MockNF(ThreadingHTTPServer):
         self.uploads, self.dead, self.no_content, self.no_read, self.cut, self.changes = 0, False, False, False, None, 0
 
     def shown(self, app_id: str) -> dict:
-        files = [{"path": "/" + rel, "hash": hashlib.md5(b).hexdigest(), "size": str(len(b)), "mtime": "2026-01-01T00:00:00Z"} for rel, b in sorted(self.files[app_id].items())]
+        files = [{"path": "/" + rel, "hash": hashlib.md5(b).hexdigest(), "size": str(len(b)), "mtime": "2026-01-01T00:00:00Z"} for rel, b in sorted(self.held(app_id).items())]
         hooks = [{**h, "lastRun": {"pid": secrets.token_hex(4)}} for h in self.hooks[app_id].values()]
         return {"id": app_id, "name": app_id, "runtime": "RUNTIME_NODE_JS", "status": "STATUS_INSTALLED", "files": files, "hooks": hooks,
                 "auth": {"apiKey": {"scopes": ["normalgw.hpl.v1.readwrite", "normalgw.hpl.v2.readwrite"], "clientId": "made", "clientSecret": "made-secret"}}}
@@ -283,10 +290,10 @@ class _Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def missing(self, api=False):
+    def missing(self):
         """A file that is not there. Which of the three answers a platform gives is not known for every version."""
         gone = self.server.gone
-        return self.answer(200, b"<!DOCTYPE html><html>console</html>") if gone == "page" and not api else self.answer(404 if gone == "page" else gone)
+        return self.answer(200, b"<!DOCTYPE html><html>console</html>") if gone == "page" else self.answer(gone)
 
     def handle_any(self):
         nf, method, path = self.server, self.command, self.path.partition("?")[0]
@@ -337,12 +344,12 @@ class _Handler(BaseHTTPRequestHandler):
             if method == "GET":
                 if nf.no_read:
                     return self.answer(200, b"<!DOCTYPE html><html></html>")  # what the platform says to a path that it does not know
-                body = nf.files[app_id].get(rel)
-                return self.missing(api=True) if body is None else self.answer(200, json.dumps({"data": base64.b64encode(body).decode(), "totalCount": str(len(body))}).encode())
+                body = nf.held(app_id).get(rel)
+                return self.answer(500) if body is None else self.answer(200, json.dumps({"data": base64.b64encode(body).decode(), "totalCount": str(len(body))}).encode())
             if method == "DELETE":
                 if rel == nf.keep:
                     return self.answer(500)
-                return self.answer(200 if nf.files[app_id].pop(rel, None) is not None else 400 if nf.gone == 400 else 404)
+                return self.answer(200 if nf.files[app_id].pop(rel, None) is not None else 400)
             if nf.full_after is not None and nf.uploads >= nf.full_after:
                 return self.answer(507, b'{"error": "no space left on device"}')
             nf.uploads += 1

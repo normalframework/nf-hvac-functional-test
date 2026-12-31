@@ -62,7 +62,7 @@ class RecoveryTests(unittest.TestCase):
         cls.start = {"files": {a: dict(f) for a, f in cls.nf.files.items()}, "hooks": json.loads(json.dumps(cls.nf.hooks)), "keys": dict(cls.nf.keys)}
         cls.approval = {"by": "a made reviewer", "device": cls.nf.url, "package": er.list_sha(cls.new), "recovery": er.list_sha(cls.old), "look": er.evidence(look),
                         "legacy": {k: receipt[k] for k in ("raw_sha256", "registration_sha256", "not_shown_by_device")},
-                        "physical_outputs": False, "session_stop": True, "settings_change": True, "valid_until": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()}
+                        "removes": sorted(er.cleanup(look, cls.new)[0]), "physical_outputs": False, "session_stop": True, "settings_change": True, "valid_until": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()}
 
     @classmethod
     def device(cls):

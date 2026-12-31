@@ -124,3 +124,16 @@ test('a server that has gone does not block a start on another one', async () =>
     await act({ action: 'stop', owner: 'a' });
   } finally { await two.close(); }
 });
+
+test('only the plain address of a twin server and the plain name of a run are taken, before anything is sent', async (t) => {
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (url) => { asked.push(String(url)); throw new Error('no answer'); });
+  for (const twin_url of ['ftp://made:1', 'made:5010', 'http://made:1?x=', 'http://made:1/#', 'http://a:b@made:1', 'http://made:1/api/v2/command/write', 'http://made:1/api/v2/command?x=', 'http://made:1/API/v2', 'http://made:1/x/..%2fapi', 'http://made:1\\api', 'http://made:1/x/../api/v2/command']) {
+    await assert.rejects(act({ action: 'start', twin_url, clock: 'live', takeover: true }), /twin_url/, twin_url);
+    await assert.rejects(act({ action: 'control', twin_url, run_id: 'r1', clock: 'live', takeover: true }), /twin_url|no run/, twin_url);
+  }
+  for (const run_id of ['../../v2/command/1', 'r1/../..', 'r1?x=', '%2e%2e']) await assert.rejects(act({ action: 'control', twin_url: 'http://made:1', run_id, clock: 'live', takeover: true }), /run_id/, run_id);
+  assert.deepEqual(asked, []);
+  await assert.rejects(act({ action: 'start', twin_url: 'http://made:1/twin/', clock: 'live', takeover: true }), /no answer/); // behind a path of its own is fine
+  assert.equal(asked[0], 'http://made:1/twin/api/runs');
+});

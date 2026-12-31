@@ -36,7 +36,16 @@ let busy = null;
 
 const message = (e) => String(e && e.message ? e.message : e);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const clean = (url) => String(url || '').replace(/\/+$/, '');
+/** The address of a twin server, or an error. A query, a login or a path into an API could lead a request of this hook to something else, also on this platform. */
+function twinAddress(given) {
+  const text = String(given || '').trim().replace(/\/+$/, '');
+  let url = null;
+  try { url = new URL(text); } catch { /* said below */ }
+  if (!url || !/^https?:$/.test(url.protocol)) throw new Error('twin_url is required, e.g. http://192.168.1.50:5010');
+  if (/[?#\\]/.test(text) || url.username || url.password || /^\/api(\/|$)/i.test(url.pathname) || /%2e|%2f/i.test(text)) throw new Error('twin_url must be the plain address of a twin server, e.g. http://192.168.1.50:5010');
+  return text;
+}
+const runName = (id) => { if (!/^[\w-]{1,64}$/.test(String(id))) throw new Error('run_id is not the name of a run'); return String(id); };
 
 async function call(method, path, body, timeoutMs = 30000) {
   let res;
@@ -118,8 +127,7 @@ async function stopRun() {
 }
 
 async function start(args) {
-  const url = clean(args.twin_url || session.url);
-  if (!/^https?:\/\//.test(url)) throw new Error('twin_url is required, e.g. http://192.168.1.50:5010');
+  const url = twinAddress(args.twin_url || session.url);
   const clock = String(args.clock || 'live');
   if (!['live', 'fast'].includes(clock)) throw new Error('clock must be live or fast');
   const hours = number(args, 'hours', 24);
@@ -158,7 +166,7 @@ const write = (inputs) => call('POST', '/api/runs/' + session.runId + '/inputs',
 async function adopt(args) {
   if (session.runId) return;
   if (!args.run_id || !args.twin_url) throw new Error('no run; action=start first');
-  Object.assign(session, fresh(), { url: clean(args.twin_url), runId: String(args.run_id), clock: String(args.clock || 'live'), owner: args.owner ? String(args.owner) : null, status: 'running' });
+  Object.assign(session, fresh(), { url: twinAddress(args.twin_url), runId: runName(args.run_id), clock: String(args.clock || 'live'), owner: args.owner ? String(args.owner) : null, status: 'running' });
   try { await readLatest(); } catch (e) { session.runId = null; throw e; }
 }
 
@@ -247,7 +255,7 @@ async function runHook({ sdk, globalVariables, args } = {}) {
     if (action === 'start') await start(args);
     else if (action === 'run' || action === 'control') await work(action, args);
     else if (action === 'stop') {
-      if (!session.runId && args.run_id && args.twin_url) Object.assign(session, { url: clean(args.twin_url), runId: String(args.run_id) });
+      if (!session.runId && args.run_id && args.twin_url) Object.assign(session, { url: twinAddress(args.twin_url), runId: runName(args.run_id) });
       extra = { stop: await stopRun() };
       session.status = 'stopped';
       session.memory = { heating: false, cooling: false };

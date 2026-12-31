@@ -155,3 +155,22 @@ test('the service itself restarts in the middle: another instance goes on with t
   assert.equal(rows.at(-1).s.instance, d.edge.instance);
   assert.ok(inBand(rows.slice(20)));
 });
+
+test('a twin server whose live predictions are off is no silent simulator, and gets the readings when they are switched on', async () => {
+  let on = false;
+  const taken = [];
+  const twin = createTwin(async (url, init) => { if (on) taken.push(...JSON.parse(init.body).readings); return { ok: on, status: on ? 202 : 409, json: async () => (on ? {} : { detail: 'off' }) }; }, 'http://made', '');
+  const got = await twin.push([{ point: 'zone_temp', value: 20 }]);
+  assert.deepEqual([got.sent, got.waiting], [0, 1]);
+  assert.match(got.note, /predictions are off/);
+  on = true;
+  assert.equal((await twin.push([{ point: 'zone_temp', value: 21 }])).sent, 2);
+  assert.equal(taken.length, 2);
+  for (const status of [401, 422, 500, 507]) await assert.rejects(createTwin(async () => ({ ok: false, status, json: async () => ({}) }), 'http://made', '').push([{}]), /twin server/, String(status));
+});
+
+test('an address that leads elsewhere is never asked', async () => {
+  const asked = [];
+  for (const url of ['http://nf:1/api/v2/command/write?x=', 'http://nf:1/api', 'http://a:b@nf:1', 'nonsense']) await assert.rejects(createTwin(async (u) => { asked.push(u); }, url, '').push([{}]), /twin_url/);
+  assert.deepEqual(asked, []);
+});

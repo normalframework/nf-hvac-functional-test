@@ -5,11 +5,23 @@
 Everything runs on one computer. The page and the edge service are the packaged ones, EnergyPlus is real, the platform and all points are doubles. No device is contacted.
 
 ~~~bash
-python deploy_nf.py --package-only --out <new folder>
+python deploy_nf.py --package-only --out <new folder>         # or with --shadow-only: see EDGE_RUNBOOK.md. The points are then those of tests/made_points.json
 node demo_local.js <new folder>                  # the zone sensor is made, the service only watches
 node demo_local.js <new folder> --mode bench     # a simulated house and simulated relays
 node demo_local.js <new folder> --check          # goes through the main events by itself, seven minutes, PASS or FAIL
 ~~~
+
+### Which twin server it uses
+
+| Command | Server | Proves |
+| --- | --- | --- |
+| `node demo_local.js <folder>` | a new process with the EnergyPlus of this computer (set `ENERGYPLUS_DIR`) | everything |
+| `node demo_local.js <folder> --docker <image>` | a new container of an image that is already here: name and label of its own, a free port on `127.0.0.1`, nothing mounted, removed at the end | everything |
+| `node demo_local.js <folder> --twin http://127.0.0.1:<port> --disposable --port <port of the page>` | one that you started only for this, with `TWIN_CORS=http://127.0.0.1:<port of the page>` | all but one: that the server itself comes back after a stop. `--check` says `SKIP` for it |
+
+The third kind is used and never stopped, started again or reset. `simulator off` then cuts only the connection to it. Before anything starts the program reads what the server is and has. It refuses port 5010, another computer, a server without the needed calls, one that answers with a web page, and one that has any run or any live prediction: that one belongs to somebody.
+
+Never run the demonstration against the server that people use.
 
 Open the address it prints. Type a word to make an event, and `stop` at the end. The service works once a minute, so wait for the next line.
 

@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
+import { checkPhones } from './layout.mjs';
 
 const [folder, twin, older, shots] = process.argv.slice(2);
 if (!shots) throw new Error('usage: check-edge.mjs <package folder> <twin server> <older twin server or -> <folder for pictures>');
@@ -269,6 +270,11 @@ if (older && older !== '-') {
   quietAll('the older server');
   await page.context().close();
 }
+// 9. Every tab on phones of 390, 360 and 320 px: bounds, covered words, size for a finger, focus.
+await scene('shadow');
+Object.assign(mock.config, { twin, combined: false });
+ok(await checkPhones(browser, address, (where, problem) => ok(false, `phone ${where}: ${problem}`), { shots }) === 9, 'not every phone page was looked at');
+ok(await checkPhones(browser, `${twin}/viewer/`, (where, problem) => ok(false, `phone, engineering ${where}: ${problem}`)) >= 24, 'not every engineering page was looked at on a phone');
 await browser.close();
 mock.close();
 console.log(problems.length ? `${problems.length} of ${checks} checks failed` : `all ${checks} checks passed`);

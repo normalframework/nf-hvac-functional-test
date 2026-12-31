@@ -277,10 +277,22 @@ function comparison(rows, twin) {
     : { state: 'ready', missing, text: 'Possible: weather, zone and equipment are measured' };
 }
 
+/** The address of a twin server, or an error. A query, a login or a path into an API could lead a request of this hook to something else, also on this platform. */
+function twinAddress(given) {
+  const text = String(given || '').trim().replace(/\/+$/, '');
+  let url = null;
+  try { url = new URL(text); } catch { /* said below */ }
+  if (!url || !/^https?:$/.test(url.protocol)) throw new Error('twin_url is required, e.g. http://192.168.1.50:5010');
+  if (/[?#\\]/.test(text) || url.username || url.password || /^\/api(\/|$)/i.test(url.pathname) || /%2e|%2f/i.test(text)) throw new Error('twin_url must be the plain address of a twin server, e.g. http://192.168.1.50:5010');
+  return text;
+}
+
 /** The twin server: readings go out, the newest prediction and its score come back. */
 function createTwin(fetcher, url, token, timeoutMs = 5000) {
+  let base = null; // looked at when it is used, so that a wrong address is a silent simulator and not a failed minute
   const call = async (method, path, body) => {
-    const r = await fetcher(url + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), 'X-Control-Owner': 'edge-service', 'Idempotency-Key': Date.now().toString(36) + Math.random().toString(36).slice(2) }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
+    base = base || twinAddress(url);
+    const r = await fetcher(base + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), 'X-Control-Owner': 'edge-service', 'Idempotency-Key': Date.now().toString(36) + Math.random().toString(36).slice(2) }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
     const answer = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error('twin server: ' + (answer.detail || answer.error || 'HTTP ' + r.status)), { status: r.status });
     return answer;
@@ -292,7 +304,14 @@ function createTwin(fetcher, url, token, timeoutMs = 5000) {
       waiting = [...waiting, ...readings].slice(-600);
       if (!waiting.length) return { sent: 0 };
       const sending = waiting.slice(0, 200);
-      const answer = await call('POST', '/api/live/readings', { readings: sending, sent_at: new Date().toISOString() });
+      let answer;
+      try {
+        answer = await call('POST', '/api/live/readings', { readings: sending, sent_at: new Date().toISOString() });
+      } catch (e) {
+        if (e.status !== 409) throw e;
+        // It answers and takes nothing now. That is no fault, and the readings wait as they do when it is gone.
+        return { sent: 0, waiting: waiting.length, live: null, note: 'the twin server answers, and its live predictions are off' };
+      }
       waiting = waiting.slice(sending.length);
       return { sent: sending.length, waiting: waiting.length, live: answer.live || null };
     },

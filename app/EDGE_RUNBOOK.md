@@ -79,8 +79,9 @@ Settings alone do not make a package safe: the page of an ordinary package can a
 - It also gives nothing back. A command that another version left is shown, and the platform ends it with its lease.
 - A temperature is converted once, for the decision and for the twin server, by the rule of the core (`edge/units.js`) that the page uses too. `unit` is what the platform shows, for example `DEGREES_FAHRENHEIT`, and `real_unit` has to say the same. When the platform shows `UNITS_UNKNOWN` or `NO_UNITS`, `real_unit` is needed. Two units, none or an unknown one stop the build, and on the device they stop the reading. So does a value that a sensor can not measure. `left_out` in the status of the twin says what was not sent and why.
 - Every point needs its whole `pin`, and the device in it needs its number and its address. Another UUID, object, device or unit gives no decision, and neither does a reading that is missing, older than 5 minutes or marked by the platform as stale, dead or broken.
+- The outdoor temperature comes from a reviewed sensor, or from Open-Meteo over HTTPS when none is linked. That is the one address outside of the building. `--web-weather off` leaves it out.
 
-Without a measured outdoor temperature and without a measured state of the equipment, the status says **Comparison: not possible** and what is missing. The calls are then only what the thermostat would ask for. Do not switch on live predictions of the twin server before both are there.
+Without an outdoor temperature and without a measured state of the equipment, the status says **Comparison: not possible** and what is missing. The calls are then only what the thermostat would ask for. Do not switch on live predictions of the twin server before both are there.
 
 `install` searches every script of the package again and refuses one that can do more. `tests/js/edge_watch_only.test.js` runs the packaged hook for two hours of made time, `check-watch-only.mjs` runs the packaged page in a browser. Both count every try to change something on a made platform. This does not show what the real platform permits.
 

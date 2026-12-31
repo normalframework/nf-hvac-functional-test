@@ -66,6 +66,20 @@ class SitePageTests(unittest.TestCase):
         self.assertEqual(deploy_nf.edge_defaults({"bindings": [room]})["sensors"], [{"name": "MADE LOBBY", "real_unit": "F", "id": "lobby", "room": True}])
         self.assertTrue(any("room:lobby" in p for p in deploy_nf.shadow_problems({"bindings": [room]})), "a room needs a review like every other point")
 
+    def test_the_weather_always_comes_along(self):
+        """From a linked sensor, else from the web at the place that is set, else at the place of the model. Off only when somebody says so."""
+        (self.root / "shed.building").write_text(json.dumps({**SHED, "model": {**SHED["model"], "place": {"latitude": 41.98, "longitude": -87.92}}}), encoding="utf-8")
+        model = {"model": {"latitude": 41.98, "longitude": -87.92}}
+        web = lambda settings, building=None: deploy_nf.edge_defaults(deploy_nf.with_place(settings, building)).get("web_weather")
+        self.assertEqual(web({}), True)
+        self.assertEqual(web({}, self.root / "shed.building"), model)
+        self.assertEqual(web({"web_weather": deploy_nf.web_place("50, 8.5")}, self.root / "shed.building"), {"latitude": 50.0, "longitude": 8.5, **model})
+        self.assertIsNone(web({"web_weather": deploy_nf.web_place("off")}, self.root / "shed.building"))
+        self.assertIsNone(web({"bindings": [{"id": "outdoor_temp", "real_point": "MADE OUTDOOR"}]}, self.root / "shed.building"))
+        for wrong in ("", "50", "91,0", "0,0", "nan,1", "here"):
+            with self.assertRaises(SystemExit):
+                deploy_nf.web_place(wrong)
+
 
 if __name__ == "__main__":
     unittest.main()

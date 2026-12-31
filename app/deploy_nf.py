@@ -25,6 +25,7 @@ import contextlib
 import gzip
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -113,7 +114,7 @@ def bundle_controller(hook: Path, controller: Path | None = None) -> None:
     hook.write_text(source[:start] + bundled + source[stop:], encoding="utf-8", newline="\n")
 
 
-EDGE_FILES = ("controller/thermostat_core.js", "edge/sequence_core.js", "edge/service.js", "edge/fake_outputs.js", "edge/health.js", "edge/units.js", "edge/nf_ports.js", "edge/nf_outputs.js")
+EDGE_FILES = ("controller/thermostat_core.js", "edge/sequence_core.js", "edge/service.js", "edge/fake_outputs.js", "edge/health.js", "edge/units.js", "edge/nf_ports.js", "edge/web_weather.js", "edge/nf_outputs.js")
 OUTPUT_FILES = {"edge/nf_outputs.js", "edge/fake_outputs.js"}  # a package that only watches is built without them
 SHADOW_LINE = "const SHADOW_ONLY = false;"
 EDGE_BEGIN, EDGE_END = "// EDGE_MODULES_BEGIN", "// EDGE_MODULES_END"
@@ -129,6 +130,10 @@ def edge_defaults(settings: dict | None) -> dict:
     # Under the names of the live predictions of the twin server. A room has the limits of a room sensor.
     sensors = [{**point(name), "id": name.split(":", 1)[1] if name.startswith(("room:", "temp:", "damper:")) else name, **({"room": True} if name.startswith("room:") else {})}
                for name in rows if name.startswith(("room:", "temp:", "damper:", "valve:", "status:")) or name == "supply_air_temp"]
+    # This side always brings the weather: from a reviewed outdoor sensor, or from the web when no such sensor is linked.
+    web = (settings or {}).get("web_weather", {})
+    if web is not False and "outdoor_temp" not in rows:
+        out["web_weather"] = web or True
     return {**out, **({"weather": weather} if weather else {}), **({"sensors": sensors} if sensors else {}), **({"twin_url": settings["twin"]} if (settings or {}).get("twin") else {})}
 
 
@@ -341,6 +346,30 @@ def unknown_points(settings: dict | None, doc: dict) -> list[str]:
     return [r["id"] for r in (settings or {}).get("bindings", []) if r["id"] not in doc["points"] and (r["id"] == "zone_temp" or r["id"].startswith(("room:", "temp:", "damper:", "valve:", "status:")))]
 
 
+def web_place(text: str) -> dict | bool:
+    """--web-weather: "off", or latitude,longitude."""
+    if text.strip().lower() == "off":
+        return False
+    try:
+        lat, lon = (float(x) for x in text.split(","))
+    except ValueError:
+        lat = lon = math.nan
+    if not (abs(lat) <= 90 and abs(lon) <= 180) or lat == lon == 0:
+        raise SystemExit('FAIL: --web-weather takes "off" or latitude,longitude, for example 41.98,-87.92')
+    return {"latitude": lat, "longitude": lon}
+
+
+def with_place(settings: dict | None, building: Path | None) -> dict | None:
+    """The place of the building model, for the web weather of a device where nobody set a location."""
+    web = (settings or {}).get("web_weather", {})
+    try:
+        place = json.loads(building.read_text(encoding="utf-8"))["model"]["place"] if building else None
+        place = {k: float(place[k]) for k in ("latitude", "longitude")} if place else None
+    except (OSError, ValueError, KeyError, TypeError):  # add_site says what is wrong with the file
+        place = None
+    return settings if web is False or not place else {**(settings or {}), "web_weather": {**(web or {}), "model": place}}
+
+
 def add_site(out: Path, building: Path, settings: dict | None) -> None:
     """The page of one building, with the building package from the office beside it. Its one order is the hold of the thermostat, through the hook eplus-twin."""
     try:
@@ -371,6 +400,7 @@ def package(out: Path | None = None, engine: str = "energyplus", settings: dict 
 
     A build that fails changes nothing. Default is EnergyPlus only; legacy-boptest adds BOPTEST + Unity (Lesson 10 teaching).
     shadow_only builds a package that only watches: no code in it commands an output, and only reviewed points are read."""
+    settings = with_place(settings, building)
     if shadow_only and (engine != "energyplus" or (no := shadow_problems(settings))):
         raise SystemExit("FAIL: a package that only watches is not built: " + ("; ".join(no) if engine == "energyplus" else "it has no BOPTEST pages"))
     out = Path(out or folder_of(engine))
@@ -771,6 +801,7 @@ def main() -> int:
     ap.add_argument("--heat-relay", dest="heatRelay", help="binary output for the heating call: name, bo.<n> or UUID")
     ap.add_argument("--cool-relay", dest="coolRelay", help="binary output for the cooling call")
     ap.add_argument("--bindings", type=Path, help="bindings file with real_point filled in (energyplus-twin/bindings)")
+    ap.add_argument("--web-weather", dest="web_weather", type=web_place, help='location for the outdoor temperature from the web (Open-Meteo), as latitude,longitude. "off": no request to the internet. Without it the location of the site in Normal Framework counts, then that of the building model. A linked outdoor sensor is used instead')
     ap.add_argument("--from-package", type=Path, help="send this retained package as it is (rollback)")
     ap.add_argument("--replaces", type=Path, help="with --from-package: the package whose install failed; its extra files are removed")
     ap.add_argument("--memory-command", help=f"command that prints the free memory of the device in MB; the install stops below {MIN_MEMORY_MB}")
@@ -782,7 +813,7 @@ def main() -> int:
         raise SystemExit("FAIL: --replaces needs --from-package and an existing folder")
     if args.from_package and args.package_only:
         raise SystemExit("FAIL: --from-package sends a package; --package-only builds one")
-    settings = {k: getattr(args, k) for k in ("twin", *POINT_FLAGS) if getattr(args, k) is not None}
+    settings = {k: getattr(args, k) for k in ("twin", "web_weather", *POINT_FLAGS) if getattr(args, k) is not None}
     bindings = json.loads(args.bindings.read_text(encoding="utf-8")) if args.bindings else None
     if args.shadow_only and not args.package_only:
         raise SystemExit("FAIL: --shadow-only builds a package; edge_release.py brings it to a device")

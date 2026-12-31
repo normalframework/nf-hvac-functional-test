@@ -167,7 +167,7 @@ function wholeReview(binding) {
   if (binding && binding.pin && !(d && typeof d === 'object' && d.id && (d.mac || d.adr))) throw fault('wrong_device', 'the review did not record the whole device: its number and its address');
 }
 
-function createInputs(http, points) {
+function createInputs(http, points, web = null) {
   const relayOf = async (binding, what) => {
     const p = await points.find(binding, what);
     return { p, state: await readRelay(http, p) };
@@ -233,6 +233,11 @@ function createInputs(http, points) {
         else if (![p.units, b.real_unit].filter(Boolean).length || ![p.units, b.real_unit].filter(Boolean).every((u) => rule.unit.test(u))) leave(b.id, 'its unit is ' + (b.real_unit || p.units || 'not set'));
         else if (!(v.value >= rule.low && v.value <= rule.high)) leave(b.id, v.value + ' is no reading');
         else add(b.id, v.value, v.at);
+      }
+      if (web && config.web_weather && !(config.weather || []).some((b) => b.id === 'outdoor_temp')) { // one source: a linked outdoor sensor that fails is not replaced
+        const w = rows.web_weather = await web.read(config.web_weather);
+        if (w.why) leave('outdoor_temp', w.why);
+        else add('outdoor_temp', w.value_c, w.at);
       }
       const on = (role) => { const r = seen.relays && seen.relays[role]; return r && !r.problem && Array.isArray(r.array) && r.array.length === 16 && (r.present === 0 || r.present === 1) ? r.present === 1 : null; };
       const heating = on('heat');
@@ -330,7 +335,7 @@ function watchOnly(http, may = (path, body) => path === '/api/v1/point/configkey
   return gate;
 }
 
-const POINTS = ['zone', 'heat', 'cool', 'weather', 'sensors', 'approval', 'twin_url', 'bench_start'];
+const POINTS = ['zone', 'heat', 'cool', 'weather', 'web_weather', 'sensors', 'approval', 'twin_url', 'bench_start'];
 /** A stored configuration as a package that only watches uses it: times and setpoints count, the points and the mode are those of the package. */
 function watchConfig(stored, own) {
   const kept = Object.fromEntries(Object.entries(stored || {}).filter(([k]) => !POINTS.includes(k)));
@@ -382,7 +387,7 @@ function createTwin(fetcher, url, token, timeoutMs = 5000, now = () => Date.now(
   return {
     call,
     push: async (readings) => {
-      const left_out = readings.left_out && readings.left_out.length ? { left_out: readings.left_out } : {};
+      const left_out = { ...(readings.web_weather ? { web_weather: readings.web_weather } : {}), ...(readings.left_out && readings.left_out.length ? { left_out: readings.left_out } : {}) };
       const all = [...waiting, ...readings];
       waiting = all.slice(-Math.max(600, readings.length * 60));
       discarded += all.length - waiting.length;

@@ -18,6 +18,7 @@ const DEFAULT_CONFIG = {}; // deploy_nf.py fills in the points of the page: name
 
 const service = load('edge/service.js');
 const nf = load('edge/nf_ports.js');
+const { createWebWeather } = load('edge/web_weather.js');
 const real = SHADOW_ONLY ? null : load('edge/nf_outputs.js');
 const fake = SHADOW_ONLY ? null : load('edge/fake_outputs.js');
 const { createHealth } = load('edge/health.js');
@@ -56,12 +57,13 @@ function build(sdk, config) {
     twin = url ? nf.createTwin(fetch, url, config.twin_token || '') : null;
     twinFor = url + config.twin_token;
   }
-  const inputs = nf.createInputs(http, points);
+  const store = storeOf(http, !!twin);
+  const inputs = nf.createInputs(http, points, createWebWeather({ http, store, clock, fetcher: fetch }));
   const { telemetry } = inputs;
   inputs.telemetry = async (...of) => (sent = await telemetry(...of));
   const none = { read: async () => { throw new Error('twin_url is not set'); }, write: async () => {} };
   return service.create({
-    clock, instance, fakeOutputs, twin, health, fieldOutputs: FIELD_OUTPUTS, store: storeOf(http, !!twin), defaults: DEFAULT_CONFIG,
+    clock, instance, fakeOutputs, twin, health, fieldOutputs: FIELD_OUTPUTS, store, defaults: DEFAULT_CONFIG,
     inputs, bench: twin && !SHADOW_ONLY ? nf.createBench(twin, clock, config.bench_start || 'now') : none,
     outputs: (c) => (SHADOW_ONLY ? nf.createNoOutputs(http, points, c) : real.createOutputs(http, points, c, { allowed: FIELD_OUTPUTS })),
     log: (event) => { if (typeof sdk.logEvent === 'function') sdk.logEvent(JSON.stringify(event)); },

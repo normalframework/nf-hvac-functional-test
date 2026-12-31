@@ -198,6 +198,20 @@ class ReleaseTests(unittest.TestCase):
             er.back(self.device, self.old, self.before, self.new, self.approval, lambda last=False: None)
         self.assertEqual(self.nf.writes(), [])
 
+    def test_partial_inventory_cannot_skip_the_required_stop(self):
+        # Simulate a second manifest read that no longer names the running hook.
+        request = deploy_nf.request
+
+        def omit_hook(*args, **kwargs):
+            if args[1] == "GET" and args[2].endswith(deploy_nf.MANIFEST.removeprefix("static/")):
+                return 200, b'{"static/index.html": "changed"}'
+            return request(*args, **kwargs)
+
+        with mock.patch.object(deploy_nf, "request", side_effect=omit_hook):
+            with self.assertRaisesRegex(SystemExit, "stop was not confirmed"):
+                deploy_nf.deploy(self.nf.url, self.nf.token, from_dir=self.new, require_stop=True)
+        self.assertEqual(self.nf.writes(), [])
+
     def test_stop_failure_on_back_sends_no_files(self):
         self.assertEqual(self.install(), [])
         self.nf.log.clear()

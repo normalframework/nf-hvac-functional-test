@@ -543,7 +543,7 @@ def deploy(base: str, token: str = "", basic: str = "", engine: str = "all", set
             hooks.insert(0, (BOPTEST_HOOK, "boptest_twin.js"))
         states = [stop_session(call, app_id, hook) for hook, file in hooks
                   if f"hooks/{file}" in before or (not before and hook in (BOPTEST_HOOK, TWIN_HOOK))]
-        if require_stop and any(state != "STATE_SUCCESS" for state in states):
+        if require_stop and (not states or any(state != "STATE_SUCCESS" for state in states)):
             raise SystemExit(f"FAIL: session stop was not confirmed ({', '.join(states)}). No package files were sent")
         stopped = ", ".join(states)
     else:

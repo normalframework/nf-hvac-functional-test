@@ -296,5 +296,35 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(self.install(), [])
         self.assertEqual(len(events), 1)
 
+class PackageUnitTests(unittest.TestCase):
+    """A package that only watches is built only when the review says what its temperatures mean and where they come from."""
+
+    def problems(self, name="zone_temp", **change):
+        row = {**ZONE, "id": name, **change}
+        rows = [row] if name == "zone_temp" else [ZONE, row]
+        return "; ".join(deploy_nf.shadow_problems({"bindings": rows}))
+
+    def pin(self, **change):
+        return {**ZONE["pin"], **change}
+
+    def test_units_have_to_agree(self):
+        for name in ("zone_temp", "outdoor_temp"):
+            with self.subTest(name):
+                self.assertEqual(self.problems(name), "")
+                self.assertEqual(self.problems(name, real_unit=None), "")
+                self.assertEqual(self.problems(name, pin=self.pin(unit="DEGREES_FAHRENHEIT")), "")
+                self.assertIn("has two units: the review says DEG_F, real_unit says C", self.problems(name, real_unit="C"))
+                self.assertIn("has the unit KELVIN", self.problems(name, pin=self.pin(unit="KELVIN")))
+                for nothing in ("", "UNITS_UNKNOWN", "NO_UNITS"):
+                    self.assertIn("has no unit", self.problems(name, real_unit=None, pin=self.pin(unit=nothing)))
+                    self.assertEqual(self.problems(name, pin=self.pin(unit=nothing)), "")
+
+    def test_the_whole_device(self):
+        for device in ("11", {"id": "11"}, {"mac": "0b0b011"}, {"id": "", "mac": "0b0b011"}, {"net": 1, "id": "11"}, ["11"]):
+            with self.subTest(device):
+                self.assertIn("no whole device", self.problems(pin=self.pin(device=device)))
+        self.assertEqual(self.problems(pin=self.pin(device={"id": "11", "adr": "BQ=="})), "")
+
+
 if __name__ == "__main__":
     unittest.main()

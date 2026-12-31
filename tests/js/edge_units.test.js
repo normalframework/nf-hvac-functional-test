@@ -32,8 +32,8 @@ async function minute({ value = 68, outdoor = 50, device = 'DEG_F', zone = {}, w
 }
 
 test('68 °F is 20 °C for the decision and in what is sent, however the unit is written', async () => {
-  for (const more of [{}, { real_unit: 'F' }, { real_unit: 'degrees-fahrenheit' }]) {
-    const got = await minute({ zone: more, weather: more });
+  for (const [device, more] of [['DEG_F', {}], ['DEG_F', { real_unit: 'F' }], ['DEGREES_FAHRENHEIT', { real_unit: 'degrees-fahrenheit' }]]) {
+    const got = await minute({ device, zone: more, weather: more });
     assert.equal(got.zone.value_c, 20);
     assert.deepEqual(got.sent, { zone_temp: 20, outdoor_temp: 10 });
     assert.deepEqual(got.left, {});
@@ -53,14 +53,14 @@ test('a configuration that names another unit than the device stops the reading,
 });
 
 test('a unit that nobody names or that is not known is no °C', async () => {
-  for (const device of ['', 'KELVIN', 'PERCENT']) {
+  for (const device of ['', 'UNITS_UNKNOWN', 'NO_UNITS', 'DEGREES_KELVIN', 'DELTA_DEGREES_FAHRENHEIT', 'PERCENT']) {
     const got = await minute({ device });
     assert.equal(got.zone.code, 'unit_unknown', device);
     assert.deepEqual(got.sent, {}, device);
     assert.deepEqual(Object.keys(got.left).sort(), ['outdoor_temp', 'zone_temp']);
   }
   // A device without a unit, seen at the review, whose unit a person wrote down.
-  assert.deepEqual((await minute({ device: '', zone: { real_unit: 'F' }, weather: { real_unit: 'F' } })).sent, { zone_temp: 20, outdoor_temp: 10 });
+  for (const device of ['', 'UNITS_UNKNOWN', 'NO_UNITS']) assert.deepEqual((await minute({ device, zone: { real_unit: 'F' }, weather: { real_unit: 'F' } })).sent, { zone_temp: 20, outdoor_temp: 10 });
 });
 
 test('a value that can be no reading is not sent', async () => {

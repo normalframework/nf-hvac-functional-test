@@ -148,7 +148,7 @@ def unit_of(text) -> str:
 
 def unit_problem(row: dict) -> str:
     """Why it is not sure what a number of this temperature means."""
-    named = {who: str(text) for who, text in (("the review", (row.get("pin") or {}).get("unit")), ("real_unit", row.get("real_unit"))) if str(text or "").strip()}
+    named = {who: str(text) for who, text in (("the review", (row.get("pin") or {}).get("unit")), ("real_unit", row.get("real_unit"))) if str(text or "").strip().upper() not in ("", "UNITS_UNKNOWN", "NO_UNITS")}
     if not named:
         return "has no unit"
     if strange := [text for text in named.values() if not unit_of(text)]:

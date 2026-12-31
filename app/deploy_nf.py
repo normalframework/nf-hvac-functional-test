@@ -127,8 +127,8 @@ def edge_defaults(settings: dict | None) -> dict:
     out = {"mode": "shadow", **{key: point(name) for key, name in (("zone", "zone_temp"), ("heat", "heat_call"), ("cool", "cool_call")) if name in rows}}
     weather = [{"id": name, **point(name)} for name in rows if name.startswith("outdoor_") or name in ("wind_speed", "solar")]
     # Under the names of the live predictions of the twin server. A room has the limits of a room sensor.
-    sensors = [{**point(name), "id": name.split(":", 1)[1] if name.startswith(("room:", "temp:")) else name, **({"room": True} if name.startswith("room:") else {})}
-               for name in rows if name.startswith(("room:", "temp:", "valve:", "status:")) or name == "supply_air_temp"]
+    sensors = [{**point(name), "id": name.split(":", 1)[1] if name.startswith(("room:", "temp:", "damper:")) else name, **({"room": True} if name.startswith("room:") else {})}
+               for name in rows if name.startswith(("room:", "temp:", "damper:", "valve:", "status:")) or name == "supply_air_temp"]
     return {**out, **({"weather": weather} if weather else {}), **({"sensors": sensors} if sensors else {}), **({"twin_url": settings["twin"]} if (settings or {}).get("twin") else {})}
 
 

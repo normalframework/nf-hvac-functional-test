@@ -42,7 +42,9 @@ The office app of Open Building Twin ends with a building package. This puts its
 python deploy_nf.py --package-only --shadow-only --twin http://<twin-host>:5010 --bindings points.json --building my.building --out ../../../package
 ```
 
-`points.json` is the point list of the office app with the real points filled in and reviewed. A room has the id `room:<name>`, a coil or loop temperature `temp:<name>`, a valve `valve:<name>` (percent) and a running state `status:<name>` (0 or 1). The edge service reads those points once a minute and sends them to the twin server, which may be a container beside it or another computer. With `--shadow-only` it sends no command and reads no relay. The ordinary package also reads back the two relays of the thermostat and sends their state, so that EnergyPlus does what they do; writing them stays off in the code until a person changes that after a review. A building package holds the shape and the names of the rooms: keep it and the built package out of Git.
+`points.json` is the point list of the office app with the real points filled in and reviewed. A room has the id `room:<name>`, a coil or loop temperature `temp:<name>`, a valve `valve:<name>` and a damper `damper:<name>` (both percent) and a running state `status:<name>` (0 or 1). The page has one drawing for each kind of system, with every reading beside the value of EnergyPlus. Its thermostat has arrows: they start the hook with `hold`, the CDL thermostat decides at its next minute, and `resume` ends it. The page itself writes no relay.
+
+The edge service reads those points once a minute and sends them to the twin server, which may be a container beside it or another computer. With `--shadow-only` it sends no command and reads no relay. The ordinary package also reads back the two relays of the thermostat and sends their state, so that EnergyPlus does what they do; writing them stays off in the code until a person changes that after a review. A building package holds the shape and the names of the rooms: keep it and the built package out of Git.
 
 ## How the two repositories fit
 

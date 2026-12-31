@@ -200,11 +200,12 @@ function createInputs(http, points) {
         const bad = v ? qualityProblem(p) : 'no value in the last 15 minutes';
         const rule = WEATHER[b.id];
         if (bad) leave(b.id, bad);
-        else if (more.has(b) && /^(valve|status):/.test(b.id)) {
-          const valve = b.id.startsWith('valve:');
+        else if (more.has(b) && /^(valve|status):|[.]damper_fraction$/.test(b.id)) {
+          const damper = b.id.endsWith('.damper_fraction');
+          const valve = damper || b.id.startsWith('valve:'); // both are percent on the device; the model has a damper from 0 to 1
           if (valve && !PERCENT.test(String(b.real_unit || p.units || ''))) leave(b.id, 'its unit is ' + (b.real_unit || p.units || 'not set') + ' and not percent');
           else if (!(valve ? v.value >= 0 && v.value <= 100 : v.value === 0 || v.value === 1)) leave(b.id, v.value + ' is no reading');
-          else add(b.id, v.value, v.at);
+          else add(b.id, damper ? v.value / 100 : v.value, v.at);
         } else if (more.has(b) || b.id === 'outdoor_temp') {
           try { add(b.id, temperature(b.id === 'outdoor_temp' ? b.id : b.room ? 'zone_temp' : 'equipment_temp', v.value, b, p), v.at); } catch (e) { leave(b.id, e.message); }
         } else if (!rule) leave(b.id, 'the twin server knows no such weather');

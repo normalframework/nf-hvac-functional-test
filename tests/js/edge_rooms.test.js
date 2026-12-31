@@ -50,13 +50,13 @@ test('a lost twin server is caught up with, and no room is dropped', async () =>
 test('coils, valves and running states of a bigger system, each with its own rule', async () => {
   const { nf, read } = building();
   const like = nf.points.find((p) => p.uuid === 'u-zone');
-  const sensors = [['coil.outlet_temp_c', 'DEG_F', 176], ['valve:coil', 'PERCENT', 62], ['valve:other', '', 40], ['status:pump', '', 1], ['status:fan', '', 7]].map(([id, units, value], i) => {
+  const sensors = [['coil.outlet_temp_c', 'DEG_F', 176], ['valve:coil', 'PERCENT', 62], ['valve:other', '', 40], ['box.damper_fraction', 'PERCENT', 30], ['status:pump', '', 1], ['status:fan', '', 7]].map(([id, units, value], i) => {
     nf.points.push({ ...like, uuid: 'u-more-' + i, name: 'MADE ' + id, protocolId: 'ai.' + (2000 + i), units });
     nf.see('u-more-' + i, value, START);
     return { id, name: 'MADE ' + id, pin: { ...pin('u-more-' + i, 'ai.' + (2000 + i)), unit: units } };
   });
   const rows = await read({ sensors });
-  assert.deepEqual(rows.map((r) => [r.point, r.value]), [['coil.outlet_temp_c', 80], ['valve:coil', 62], ['status:pump', 1]]);
+  assert.deepEqual(rows.map((r) => [r.point, r.value]), [['coil.outlet_temp_c', 80], ['valve:coil', 62], ['box.damper_fraction', 0.3], ['status:pump', 1]]);
   assert.deepEqual(rows.left_out.map((r) => r.point), ['zone_temp', 'valve:other', 'status:fan']);
 });
 

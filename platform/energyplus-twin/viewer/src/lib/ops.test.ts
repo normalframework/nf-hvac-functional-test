@@ -173,7 +173,7 @@ async function stored(change: (nf: ReturnType<typeof createDouble>) => void = ()
   const nf = createDouble();
   const clock = { now: () => Date.now() };
   const points = ports.createPoints(nf.http, clock);
-  const pin = (uuid: string, object: string) => ({ uuid, object, device: { id: '11' } });
+  const pin = (uuid: string, object: string) => ({ uuid, object, device: { id: '11', mac: '0b0b011' } });
   nf.see('u-zone', zone);
   const s = service.create({ clock, store: ports.createStore(nf.http), fakeOutputs: null, inputs: ports.createInputs(nf.http, points), outputs: (c: unknown) => createOutputs(nf.http, points, c, { allowed: true, pause: async () => undefined }) });
   await s.operate({ action: 'configure', by: 'made', config: { mode, schedule: [{ days: [0, 1, 2, 3, 4, 5, 6], at: '00:00', heat_c: 20, cool_c: 24 }], limits: { min_off_s: 0, changeover_s: 0 },

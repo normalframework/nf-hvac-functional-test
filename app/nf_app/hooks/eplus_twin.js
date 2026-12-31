@@ -60,6 +60,7 @@ async function call(method, path, body, timeoutMs = 30000) {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
+      redirect: 'error', // an answer that leads elsewhere, for example back to this platform, is not followed
     });
     answer = await res.json();
   } catch (e) {

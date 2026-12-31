@@ -129,7 +129,10 @@ def edge_defaults(settings: dict | None) -> dict:
 
 OUTPUT_IDS = ("heat_call", "cool_call")
 PIN = ("uuid", "object", "device", "unit")
-OUTPUT_CODE = (r"/api/v2/command/", r"new_expiration", r"cancel_on_conflict", r"command_id", r"(?i)writeproperty", r"\.delete\s*\(\s*['\"`]/api/", r"/api/v2/command['\"`]\s*,\s*\{\s*name")
+OUTPUT_CODE = (r"new_expiration", r"cancel_on_conflict", r"(?i)command_?id", r"(?i)writeproperty", r"\.delete\s*\(\s*['\"`]/api/")
+# The two ways in which these programs list the active commands. The address of the commands in any other place is refused, whatever is done with it there.
+OUTPUT_LIST = r"""(?x) \bhttp\.get\(\s*(['"`])/api/v2/command\1\s*,\s*\{\s*params\b
+    | (?<![\w$.])(?!(?:post|put|patch|delete|write)\b)[\w$]+\(\s*(['"`])/api/v2/command\2\s*\)\s*,\s*(['"`])command\ list\3"""
 
 
 def shadow_problems(settings: dict | None) -> list[str]:
@@ -149,7 +152,8 @@ def shadow_problems(settings: dict | None) -> list[str]:
 def output_code(root: Path) -> list[str]:
     """Every place in the scripts and pages of a package that could command an output. To list the active commands is a read."""
     texts = {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8", errors="replace") for p in sorted(root.rglob("*")) if p.is_file() and p.suffix in (".js", ".mjs", ".html")}
-    return [f"{rel}: {pattern}" for rel, text in texts.items() for pattern in OUTPUT_CODE if re.search(pattern, text)]
+    found = [f"{rel}: {pattern}" for rel, text in texts.items() for pattern in OUTPUT_CODE if re.search(pattern, text)]
+    return found + [f"{rel}: the address of the commands, and not to list them" for rel, text in texts.items() if re.search(r"(?i)v2/+command", re.sub(OUTPUT_LIST, "", text))]
 
 
 def bundle_edge(hook: Path, settings: dict | None = None, shadow_only: bool = False) -> None:

@@ -83,6 +83,7 @@ async function main({ sdk, args } = {}) {
     return answer;
   }
   if (running) return { ok: true, skipped: 'busy' }; // the minute before is not done
+  sent = [];
   running = edge.tick();
   try { return await running; } finally { running = null; }
 }

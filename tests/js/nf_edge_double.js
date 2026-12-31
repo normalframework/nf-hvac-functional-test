@@ -36,7 +36,11 @@ function createDouble({ clock = { now: () => Date.now() }, points, slot = 12 } =
     if (method === 'GET' && p === '/api/v1/point/points') {
       const rows = nf.points.filter((x) => !q.get('layer') || x.layer === q.get('layer'));
       const at = Number(q.get('page_offset') || 0);
-      return { points: rows.slice(at, at + Number(q.get('page_size') || 100)), totalCount: String(rows.length) };
+      return structuredClone({ points: rows.slice(at, at + Number(q.get('page_size') || 100)), totalCount: String(rows.length) }); // an answer does not change afterwards
+    }
+    if (method === 'GET' && p === '/api/v1/point/points-id') {
+      if (nf.noSingle) return '<!DOCTYPE html><html></html>'; // what the platform says to a path that it does not know
+      return structuredClone({ points: nf.points.filter((x) => q.getAll('uuids').includes(x.uuid)) });
     }
     if (method === 'GET' && p === '/api/v1/point/data') return { data: q.getAll('uuids').filter((u) => nf.values.has(u)).map((u) => ({ uuid: u, values: [{ ts: new Date(nf.values.get(u).at).toISOString(), real: nf.values.get(u).value }] })) };
     if (method === 'GET' && p === '/api/v1/bacnet/readproperty') {

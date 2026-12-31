@@ -118,6 +118,8 @@ def registered(before: dict, manifest: dict) -> list[str]:
             bad.append(f"hook {key} is registered with another {', '.join(sorted(wrong))}")
         if have[key].get("entryPoint") is None or have[key].get("mode") is None:
             bad.append(f"the device does not show how hook {key} is started")
+        if hook.get("schedule") and not have[key].get("schedule"):
+            bad.append(f"the device shows no schedule for hook {key}")
     return bad
 
 

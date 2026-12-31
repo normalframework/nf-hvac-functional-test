@@ -57,6 +57,17 @@ async function refusals(address, { disposable = false, origin = '' } = {}) {
 
 const waitFor = async (url, tries = 120) => { for (let i = 0; i < tries; i++) { if (await fetch(url + '/health', { signal: AbortSignal.timeout(3000) }).then((r) => r.ok, () => false)) return true; await sleep(500); } return false; };
 
+/** The fetch of a packaged hook whose address was fixed when it was built: what goes to that address goes to the server of this demonstration, and nothing goes anywhere else. */
+function onlyTo(real, twin, packaged) {
+  const was = String(packaged || '').trim().replace(/\/+$/, '');
+  return async (to, o) => {
+    const url = String(to);
+    if (url.startsWith(twin + '/')) return real(url, o);
+    if (was && url.startsWith(was + '/')) return real(twin + url.slice(was.length), o);
+    throw new Error('the demonstration asks only its own server, not ' + url);
+  };
+}
+
 async function ownProcess({ core, home, python, origin }) {
   const port = await freePort();
   const url = 'http://127.0.0.1:' + port;
@@ -81,19 +92,30 @@ async function ownContainer({ image, origin, docker = dockerCli }) {
   const port = await freePort();
   const url = 'http://127.0.0.1:' + port;
   let id = '';
+  let asked = null; // the creation, also while nobody knows yet what came of it
   /** Only the container that this run made: by its id, and only while it still has the mark. */
-  const mine = async () => { if (!id || await docker('inspect', '--format', '{{index .Config.Labels "edge-demo"}}', id) !== mark) throw new Error('the container of this demonstration is not there any more'); return id; };
+  const marked = (name) => docker('inspect', '--type', 'container', '--format', '{{index .Config.Labels "edge-demo"}}', name).then((label) => label === mark);
+  const mine = async () => { if (!id || !await marked(id)) throw new Error('the container of this demonstration is not there any more'); return id; };
   return {
     kind: 'docker', url, owned: true, name: mark,
     on: async () => {
       if (id) return void await docker('start', await mine());
-      id = await docker('create', '--pull', 'never', '--name', mark, '--label', 'edge-demo=' + mark, '-p', `127.0.0.1:${port}:5010`, '-e', 'TWIN_CORS=' + origin, image);
+      asked = docker('create', '--pull', 'never', '--name', mark, '--label', 'edge-demo=' + mark, '-p', `127.0.0.1:${port}:5010`, '-e', 'TWIN_CORS=' + origin, image);
+      id = await asked;
       await docker('start', id);
     },
     off: async () => void await docker('stop', '-t', '5', await mine()),
     ready: () => waitFor(url),
     log: async () => (id ? docker('logs', '--tail', '15', id) : ''),
-    end: async () => { if (id) await docker('rm', '-f', '-v', await mine()); id = ''; }, // -v: the unnamed volumes of this container only
+    end: async () => {
+      if (!asked) return;
+      await asked.catch(() => undefined);
+      const name = id || mark; // a creation that took too long can have made it and not said so
+      if (await marked(name).catch((e) => { if (/no such/i.test(e.message)) return false; throw e; })) await docker('rm', '-f', '-v', name); // -v: the unnamed volumes of this container only
+      else if (id) throw new Error('the container of this demonstration is not there any more');
+      id = '';
+      asked = null;
+    },
   };
 }
 
@@ -123,4 +145,4 @@ async function attached({ address, disposable, origin }) {
   };
 }
 
-module.exports = { NEEDS, SHARED_PORT, freePort, refusals, ownProcess, ownContainer, attached };
+module.exports = { NEEDS, SHARED_PORT, freePort, refusals, onlyTo, ownProcess, ownContainer, attached };

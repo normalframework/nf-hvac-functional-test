@@ -98,6 +98,16 @@ class ImportTests(unittest.TestCase):
         cls.root = Path(tmp.name)
         cls.made = Made(cls.root)
 
+    def test_nothing_hides_behind_the_end_of_the_copy(self):
+        good = self.made.raw(("app/zz-extra.txt", b"extra"))
+        with self.assertRaises(SystemExit):
+            self.made.read(good)
+        at = good.rindex(b"app/zz-extra.txt")
+        for raw in (good[:at] + b"X" + good[at + 1:], self.made.raw() + b"more" * 128, self.made.raw() + self.made.raw(), self.made.raw().rstrip(b"\0")):
+            raw += b"\0" * (-len(raw) % 512)
+            self.refused("does not end where its last file ends", raw)
+        self.made.read(self.made.raw() + b"\0" * 10240)  # only padding
+
     def refused(self, why: str, *args, **kwargs):
         with self.assertRaisesRegex(SystemExit, "REFUSED, nothing was written: .*" + why):
             self.made.read(*args, **kwargs)
@@ -146,7 +156,7 @@ class ImportTests(unittest.TestCase):
                 with self.subTest(why, entry=str(entry[0])):
                     self.refused(why, self.made.raw(entry))
         self.refused("can not be read", b"no tar at all")
-        self.refused("(can not be read|cut off|lacks)", self.made.raw()[:1500])
+        self.refused("(can not be read|cut off|lacks|does not end)", self.made.raw()[:1500])
 
     def test_extra_missing_and_changed_files(self):
         self.refused("does not name app/static/extra.js", self.made.raw(("app/static/extra.js", b"1")))

@@ -12,7 +12,7 @@ const PAGE = 200;
 const LIST_MS = 3600000;
 const SETTLE_READS = 8;
 const SETTLE_MS = 700;
-const FLAGS_MS = 600000; // a point with a bad mark is looked at again after this time, not only after LIST_MS
+const FRESH_MS = 45000; // what the platform says of a point in use is asked again each minute: its device, its unit and its marks can change at any time
 /** Marks of the platform that make a temperature useless. Others, such as noisy, are for people. */
 const BAD = { NEVER_REPORTED: 'never had a value', STALE: 'does not report any more', DEAD: 'does not report any more', SENTINEL_VALUE: 'shows the value of a broken sensor', OUT_OF_RANGE_HARD: 'is outside every possible range', RAILED_HIGH: 'stands at the end of its range', RAILED_LOW: 'stands at the end of its range' };
 const qualityProblem = (p) => { const bad = (p.quality_flags || p.qualityFlags || []).map((f) => String(f).replace('QUALITY_FLAG_', '')).find((f) => BAD[f]); return bad ? 'the platform marks it ' + bad + ': it ' + BAD[bad] : ''; };
@@ -61,9 +61,9 @@ function pinProblem(p, pin) {
 function createPoints(http, clock) {
   let list = null;
   let readAt = 0;
-  let marked = false; // the last point that was asked for had a bad mark
-  async function all() {
-    if (list && clock.now() - readAt < (marked ? FLAGS_MS : LIST_MS) && clock.now() >= readAt) return list;
+  const known = new Map();
+  async function all(maxAge = LIST_MS) {
+    if (list && clock.now() - readAt < maxAge && clock.now() >= readAt) return list;
     const found = new Map();
     for (let page = 0; page < 200; page++) {
       const { data } = await http.get('/api/v1/point/points', { params: { layer: LAYER, page_size: PAGE, page_offset: page * PAGE } });
@@ -77,21 +77,35 @@ function createPoints(http, clock) {
     readAt = clock.now();
     return list;
   }
+  /** One point as the platform describes it now, or undefined. A platform that can not give single points is asked for its whole list. */
+  async function current(uuid) {
+    const had = known.get(uuid);
+    if (had && clock.now() - had.at < FRESH_MS && clock.now() >= had.at) return had.p;
+    let data = null;
+    try { ({ data } = await http.get('/api/v1/point/points-id', { params: { layer: LAYER, uuids: uuid } })); } catch (e) {
+      if (![400, 404, 405, 501].includes(e && e.response && e.response.status)) throw e;
+    }
+    const rows = data && typeof data === 'object' ? data.points || [] : await all(FRESH_MS);
+    const p = rows.find((x) => x.uuid === uuid);
+    known.set(uuid, { p, at: clock.now() });
+    return p;
+  }
   /** One point. A reviewed one is found by its UUID and has to be the same as then. A name or object that fits several is refused. */
   async function find(binding, what) {
     if (!binding) throw fault('point_missing', 'no ' + what + ' is set');
-    const rows = await all();
     if (binding.pin) {
-      const p = rows.find((x) => x.uuid === binding.pin.uuid);
+      const p = await current(binding.pin.uuid);
       if (!p) throw fault('point_missing', 'the reviewed point is not on this platform any more');
       const why = pinProblem(p, binding.pin);
       if (why) throw fault('wrong_device', why);
       return p;
     }
-    const hits = rows.filter((p) => p.uuid === binding.name || p.name === binding.name || p.protocolId === binding.name);
+    const hits = (await all()).filter((p) => p.uuid === binding.name || p.name === binding.name || p.protocolId === binding.name);
     if (hits.length > 1) throw fault('point_ambiguous', hits.length + ' points match "' + binding.name + '" (' + [...new Set(hits.map((p) => deviceText(deviceOf(p))))].slice(0, 4).join(', ') + ')');
     if (!hits.length) throw fault('point_missing', 'no point matches "' + binding.name + '"');
-    return hits[0];
+    const p = await current(hits[0].uuid);
+    if (!p) throw fault('point_missing', 'no point matches "' + binding.name + '" any more');
+    return p;
   }
   /** The newest value of each point, in one request. */
   async function newest(points) {
@@ -110,8 +124,7 @@ function createPoints(http, clock) {
     }
     return out;
   }
-  const quality = (p) => { const why = qualityProblem(p); marked = !!why; return why; };
-  return { all, find, newest, quality };
+  return { all, find, newest };
 }
 
 function toC(value, unit) {
@@ -130,7 +143,7 @@ function createInputs(http, points) {
       const p = await points.find(config.zone, 'zone temperature sensor');
       const seen = (await points.newest([p])).get(p.uuid);
       const out = { source: 'measured', name: p.name, object: p.protocolId, device: deviceText(deviceOf(p)) };
-      const bad = points.quality(p);
+      const bad = qualityProblem(p);
       if (bad) return { ...out, error: bad, code: 'sensor_quality' };
       if (!seen) return { ...out, error: 'no value in the last 15 minutes', code: 'sensor_missing' };
       return { ...out, value_c: toC(seen.value, config.zone.real_unit || p.units), at: seen.at };
@@ -292,7 +305,7 @@ function createTwin(fetcher, url, token, timeoutMs = 5000) {
   let base = null; // looked at when it is used, so that a wrong address is a silent simulator and not a failed minute
   const call = async (method, path, body) => {
     base = base || twinAddress(url);
-    const r = await fetcher(base + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), 'X-Control-Owner': 'edge-service', 'Idempotency-Key': Date.now().toString(36) + Math.random().toString(36).slice(2) }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
+    const r = await fetcher(base + path, { method, redirect: 'error', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), 'X-Control-Owner': 'edge-service', 'Idempotency-Key': Date.now().toString(36) + Math.random().toString(36).slice(2) }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
     const answer = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error('twin server: ' + (answer.detail || answer.error || 'HTTP ' + r.status)), { status: r.status });
     return answer;

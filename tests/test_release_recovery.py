@@ -170,6 +170,24 @@ class RecoveryTests(unittest.TestCase):
                     self.assertEqual(self.back(folder), [])
                     self.assert_original(f"{gone} {n}")
 
+    def test_a_stop_from_before_a_restart_is_no_stop(self):
+        """After a finished install the app runs again, so somebody can have started a session. Each way back needs its own confirmed stop."""
+        ended = lambda folder: self.assertEqual(Record(folder).ended, "installed")
+        not_ended = lambda folder: self.assertIsNone(Record(folder).ended)
+        for finds, check in (([], ended), (["something is not as it should be"], not_ended)):
+            folder = self.fresh()
+            with unittest.mock.patch.object(er, "findings", return_value=finds):
+                self.assertEqual(self.install(folder), finds)
+            check(folder)
+            self.nf.log.clear()
+            with unittest.mock.patch.object(deploy_nf, "stop_session", return_value="STATE_FAILED"):
+                for _ in range(3):
+                    with self.assertRaisesRegex(SystemExit, "session stop was not confirmed"):
+                        self.back(folder)
+            self.assertFalse([w for w in self.nf.writes() if "/files/" in str(w)], self.nf.writes())
+            self.assertEqual(self.back(folder), [])
+            self.assert_original()
+
     def test_two_cuts_one_after_the_other(self):
         for first, second in ((6, 3), (9, 6), (12, 9), (14, 11)):
             folder = self.fresh()

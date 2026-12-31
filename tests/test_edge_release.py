@@ -139,7 +139,7 @@ class ReleaseTests(unittest.TestCase):
             "build.json": ("static/build.json", '{"read_only": false}'), "names an output: heat_call": ("static/twin_config.json", settings("http://made:1", output)),
             "no zone temperature": ("static/twin_config.json", '{"twin": "http://made:1"}'),
             "no reviewed uuid, object, device, unit": ("static/twin_config.json", json.dumps({"bindings": [{k: v for k, v in ZONE.items() if k != "pin"}]})),
-            "command/": ("static/new.js", "fetch('/api/v2/command/write', {method: 'POST'})"), "writeproperty": ("hooks/eplus_twin.js", "http.post('/api/v1/bacnet/writeproperty')"),
+            "the address of the commands": ("static/new.js", "fetch('/api/v2/command/write', {method: 'POST'})"), "writeproperty": ("hooks/eplus_twin.js", "http.post('/api/v1/bacnet/writeproperty')"),
             r"\.delete": ("hooks/eplus_twin.js", "sdk.http.delete('/api/v2/command' + id)"),
         }
         for n, (words, (rel, text)) in enumerate(cases.items()):
@@ -193,6 +193,27 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(er.findings(self.device, self.new, self.before), [
             "static/index.html is missing", "static/new.js is different", f"another application is not as it was: {rd.OTHER_APP}", "the settings of the edge service changed"])
         self.nf.files = broken
+
+    def test_a_schedule_that_the_device_does_not_show_is_said(self):
+        manifest = json.loads((deploy_nf.APP_DIR / "app.json").read_text(encoding="utf-8"))
+        look = {"app": {"hooks": [er.hook_view(h) for h in manifest["hooks"]]}}
+        self.assertEqual(er.registered(look, manifest), [])
+        edge = next(h for h in look["app"]["hooks"] if h["id"] == "edge-twin")
+        del edge["schedule"]
+        self.assertEqual(er.registered(look, manifest), ["the device shows no schedule for hook edge-twin"])
+
+    def test_the_scan_passes_only_the_two_ways_to_list_the_commands(self):
+        reads = ["http.get('/api/v2/command', { params: { page_size: PAGE } })", "await j(await g(`/api/v2/command`),`command list`)"]
+        writes = ["const C='/api/v2/command'; fetch(C,{method:'POST'})", "fetch('/api/v2/command',{method:'POST'})", "http.post('/api/v2/command', { params: 1 })", "post('/api/v2/command'),'command list'",
+                  "http.post('/api/v2/command', { name })", "http.delete('/api/v2/command/' + id)", "write({commandId: 1})", "'/api/' + 'v2/command'", "http.get('/api/v2/command/write')"]
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / "a.js"
+            for text in reads:
+                file.write_text(text, encoding="utf-8")
+                self.assertEqual(deploy_nf.output_code(Path(tmp)), [], text)
+            for text in writes:
+                file.write_text(reads[0] + ";" + text, encoding="utf-8")
+                self.assertTrue(deploy_nf.output_code(Path(tmp)), text)
 
     def test_missing_or_changed_kept_package_refuses_before_upload(self):
         moved = self.old.with_name("moved")

@@ -67,7 +67,14 @@ class Record:
         return [] if self.ended else self.rows[1:]
 
     def stopped(self) -> bool:
-        return any(r["step"] == "stopped" and r.get("ok") for r in self.since_begin())
+        """A session was stopped and the app was not started again since. After a restart somebody can have begun another one."""
+        out = False
+        for row in self.since_begin():
+            if row["step"] == "stopped":
+                out = bool(row.get("ok"))
+            elif row["step"] in ("restart", *ENDS):
+                out = False
+        return out
 
     def unsure(self) -> set[str]:
         """Files whose content nobody can know: each was being sent when an attempt broke off, and was not sent again since."""

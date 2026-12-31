@@ -168,6 +168,35 @@ test('a missing, old, marked or exchanged sensor gives no decision and no readin
   quiet(d);
 });
 
+test('a sensor that is marked or exchanged between two minutes counts at once, also when the platform gives only whole lists', async (t) => {
+  for (const noSingle of [false, true]) {
+    const d = device(t, zoneOnly);
+    d.nf.noSingle = noSingle;
+    const zone = d.nf.points.find((p) => p.uuid === 'u-zone');
+    const heats = async () => (await d.minute(60)).status.call.heat;
+    assert.equal(await heats(), true);
+    zone.quality_flags = ['QUALITY_FLAG_SENTINEL_VALUE'];
+    assert.equal(await heats(), false, 'marked');
+    delete zone.quality_flags;
+    assert.equal(await heats(), true, 'and well again');
+    zone.attrs.device_id = '12';
+    zone.hpldata.deviceAddress = { ...zone.hpldata.deviceAddress, mac: '0b0b012', ...(zone.hpldata.deviceAddress.deviceId ? { deviceId: '12' } : {}) };
+    assert.equal(await heats(), false, 'another device');
+    assert.deepEqual(d.status().comparison.missing.slice(0, 1), ['the zone temperature']);
+    quiet(d);
+    t.mock.restoreAll();
+  }
+});
+
+test('when the values can not be read, no earlier reading counts as measured', async (t) => {
+  const d = device(t, withWeather);
+  d.nf.see('u-oat', 30, d.now() + MIN);
+  await d.minute(60);
+  d.nf.faults['/point/data'] = 503;
+  await d.minute(60);
+  assert.deepEqual(d.status().comparison.missing, ['the zone temperature', 'the outdoor temperature', 'what the equipment does']);
+});
+
 test('no weather and no equipment state: the comparison is blocked and says what is missing', async (t) => {
   const d = device(t, zoneOnly);
   await d.minute(60);

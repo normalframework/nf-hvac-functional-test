@@ -62,6 +62,9 @@ def members(raw: bytes) -> dict[str, bytes]:
                 found[name] = tar.extractfile(m).read()
                 if len(found[name]) != m.size:
                     refuse(f"{name} is cut off")
+            rest = raw[tar.offset:]  # the reader stops without a word at a header that it can not read, and everything behind it is not seen
+            if len(rest) < 2 * tarfile.BLOCKSIZE or rest.strip(b"\0"):
+                refuse("the copy does not end where its last file ends: an entry is damaged, or something was added")
     except (tarfile.TarError, EOFError) as exc:
         refuse(f"the copy can not be read as a plain tar file ({exc})")
     return found

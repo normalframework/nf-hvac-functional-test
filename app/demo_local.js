@@ -32,25 +32,31 @@ const WORDS = {
 
 async function main() {
   if (!fs.existsSync(path.join(packed, 'app.json'))) throw new Error('name a package folder: python deploy_nf.py --package-only --out PACKAGE');
+  if (check && mode !== 'shadow') throw new Error('--check is for shadow mode: a simulated house has no zone temperature while its simulator is off');
   if (arg('twin') && process.argv.includes('--docker')) throw new Error('--twin and --docker are two different servers: name one');
   const page = createPage(packed);
   const url = await page.listen(Number(arg('port', 0)));
   const origin = new URL(url).origin;
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'edge-demo-'));
   let server;
+  const run = { over: false };
+  let broke;
+  const stop = new Promise((_, no) => { broke = () => { run.over = true; no(new Error('stopped by hand')); }; });
+  stop.catch(() => undefined);
+  process.on('SIGINT', broke);
   try {
     server = arg('twin') ? await targets.attached({ address: arg('twin'), disposable: process.argv.includes('--disposable'), origin })
       : process.argv.includes('--docker') ? await targets.ownContainer({ image: arg('docker'), origin })
         : await targets.ownProcess({ core: path.join(root, 'energyplus-twin'), home, python: arg('python') || findPython(), origin });
   } catch (e) { page.close(); fs.rmSync(home, { recursive: true, force: true }); throw e; }
-  try { await demonstrate(page, url, server); } finally {
+  try { await Promise.race([demonstrate(page, url, server, run), stop]); } finally {
     page.close();
     try { await server.end(); } finally { fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } // the folder that this run made
     process.stdin.destroy();
   }
 }
 
-async function demonstrate(page, url, server) {
+async function demonstrate(page, url, server, life) {
   const twin = server.url;
   page.config.twin = twin;
   await server.on();
@@ -63,13 +69,11 @@ async function demonstrate(page, url, server) {
     if (mode !== 'shadow') throw new Error('this package only watches, so there is no mode ' + mode);
     const own = JSON.parse(fs.readFileSync(path.join(packed, 'static', 'twin_config.json'), 'utf8'));
     page.config.bindings = own.bindings;
-    const real = globalThis.fetch;
-    globalThis.fetch = (to, o) => real(own.twin && String(to).startsWith(own.twin + '/') ? twin + String(to).slice(own.twin.length) : to, o);
+    globalThis.fetch = targets.onlyTo(globalThis.fetch, twin, own.twin);
   } else await run({ action: 'configure', by: 'demonstration', config: { mode, tz: 'America/Chicago', twin_url: twin, zone: at('zone_temp'), heat: at('heat_call'), cool: at('cool_call'), schedule: [{ days: [0, 1, 2, 3, 4, 5, 6], at: '00:00', heat_c: 20, cool_c: 24 }] } });
   if (mode === 'bench') await run({ action: 'enable', by: 'demonstration', stop: (await run({ action: 'status' })).stop.id });
   let sensor = true;
   let zone = 68;
-  let over = false;
   let resumed = false;
   const seen = [];
   const say = (text) => console.log(new Date().toLocaleTimeString() + '  ' + text);
@@ -95,7 +99,7 @@ async function demonstrate(page, url, server) {
     else if (word === 'cold') zone = 60;
     else if (word === 'warm') zone = 72;
     else if (word === 'restart') { delete require.cache[require.resolve(file)]; hook = require(file); }
-    else if (word === 'stop') over = true;
+    else if (word === 'stop') life.over = true;
     else return say('one of: ' + Object.keys(WORDS).join(', '));
     say('> ' + word + ': ' + WORDS[word]);
   };
@@ -107,15 +111,14 @@ async function demonstrate(page, url, server) {
   if (!live.ok) throw new Error('the live service did not start: ' + (await live.text()).slice(0, 300));
   console.log(`\nPage:       ${url}\nSimulator:  ${twin}/viewer/ (${server.kind})\nMode:       ${mode}. Words: ${Object.keys(WORDS).join(', ')}\n`);
   if (!check) process.stdin.on('data', (d) => void obey(String(d).trim().toLowerCase()));
-  process.on('SIGINT', () => { over = true; });
   const plan = check ? [[], ['cold', 'simulator off'], ['simulator on'], [], ['restart'], []] : null;
-  for (let i = 0; !over && (!plan || i < plan.length + 1); i++) {
+  for (let i = 0; !life.over && (!plan || i < plan.length + 1); i++) {
     if (plan) for (const word of plan[i] || []) await obey(word);
     if (plan && plan[i] && plan[i].includes('simulator on') && await server.ready()) resumed = await fetch(twin + '/api/live').then((r) => r.json()).then((d) => d.on === true && d.readings !== undefined, () => false);
     await minute();
     const next = (Math.floor(Date.now() / 60000) + 1) * 60000 + 2000;
     if (plan && i === plan.length) break;
-    while (!over && Date.now() < next) await sleep(500);
+    while (!life.over && Date.now() < next) await sleep(500);
   }
   if (check) {
     const results = {

@@ -98,3 +98,32 @@ test('a container is made, stopped and removed by its id and its mark, with noth
   await assert.rejects(targets.ownContainer({ image: 'missing', origin: PAGE, docker: async () => { throw new Error('No such image'); } }), /Nothing is downloaded/);
   await assert.rejects(targets.ownContainer({ image: '--privileged', origin: PAGE, docker }), /name of an image/);
 });
+
+test('a creation that answers too late is still cleaned up, by its name and its mark', async () => {
+  const said = [];
+  let mark = '';
+  const docker = async (...args) => {
+    said.push(args);
+    if (args[0] === 'create') { mark = args[args.indexOf('--name') + 1]; throw new Error('docker create: timed out'); }
+    return args[0] === 'inspect' ? mark : '';
+  };
+  const c = await targets.ownContainer({ image: 'a-twin:test', origin: PAGE, docker });
+  await assert.rejects(c.on(), /timed out/);
+  await c.end();
+  assert.deepEqual(said.at(-1), ['rm', '-f', '-v', mark]);
+  const none = await targets.ownContainer({ image: 'a-twin:test', origin: PAGE, docker: async (...a) => { if (a[0] === 'image') return ''; throw new Error('docker: No such container'); } });
+  await none.end(); // never asked for one
+  await assert.rejects(none.on());
+  await none.end();
+});
+
+test('a packaged hook in the demonstration reaches only its server, however the address was typed', async () => {
+  for (const packaged of ['http://made:5010', 'http://made:5010/', 'http://made:5010//', '', undefined]) {
+    const asked = [];
+    const go = targets.onlyTo(async (u) => { asked.push(u); }, 'http://127.0.0.1:7', packaged);
+    await go('http://127.0.0.1:7/health');
+    if (packaged) await go('http://made:5010/api/live/readings'); else await assert.rejects(go('http://made:5010/api/live/readings'), /only its own server/);
+    for (const other of ['http://made:50101/api', 'http://other:5010/api', 'http://127.0.0.1:70/']) await assert.rejects(go(other), /only its own server/);
+    assert.ok(asked.every((u) => u.startsWith('http://127.0.0.1:7/')), asked.join());
+  }
+});

@@ -2,7 +2,7 @@
 
 [Lesson 10](README.md) | [Twin viewer](https://github.com/bbartling/open-building-twin/blob/main/energyplus-twin/viewer/README.md) | [Operating the twin service](https://github.com/bbartling/open-building-twin/blob/main/energyplus-twin/OPERATIONS.md)
 
-**Nothing has been deployed with this runbook.** It was written from the code and rehearsed on one computer against a disposable test double on `127.0.0.1`. No device, no Normal Framework server and no BACnet network was contacted.
+**Nothing has been deployed with this runbook.** It was written from the code and rehearsed on one computer: against a disposable test double on `127.0.0.1`, and against an isolated Normal Framework 3.10 without a way out of its network. No device and no BACnet network was contacted.
 
 Only the static app `energyplus-twin` (viewer and `eplus-twin` hook) goes to the device. EnergyPlus and the twin server stay on their own host and do not depend on Normal Framework. Commands below run on your PC, in `demystifying-modelica-boptest-cdl/labs/tutorial10`, unless they say "on the device". Replace `<edge-host>`, `<twin-host>` and `<kept>`.
 
@@ -134,7 +134,7 @@ python edge_release.py look --out <kept>/before-2 --package <kept>/legacy
 
 The import ends with the fields that the device does not show. A reviewer has to accept these by name in `legacy`. Neither the upgrade nor the way back sends the runtime and the rights of the app. Both send the fields of the hook, so a value that somebody changed in the console, and that the device does not show, would be replaced by the one from the history.
 
-**This was tested only against the double.** Before the first real upgrade, rehearse install, a broken install and the way back on a separate Normal Framework with a license.
+Install, nine interruptions and the way back were rehearsed on an isolated Normal Framework 3.10 with a made app and one made point, on a PC. The imported package itself, a Pi, field devices and a loss of power were not part of it. This version does not show `auth` in its list of apps, so the comparison of rights covers the runtime only and an administrator has to look at the rest.
 
 The twin server keeps its models and runs on its own computer. This procedure does not touch them; back them up as in [OPERATIONS.md](https://github.com/bbartling/open-building-twin/blob/main/energyplus-twin/OPERATIONS.md) when that server changes too.
 

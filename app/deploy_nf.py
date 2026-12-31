@@ -81,6 +81,7 @@ LEGACY_APP = "boptest-twin"
 EPLUS_APP, BOPTEST_HOOK, TWIN_HOOK, EDGE_HOOK = "energyplus-twin", "boptest-twin", "eplus-twin", "edge-twin"
 EPLUS_APP_SLUG_MISTAKE = "energyplus-digital-twin"  # NF 3.10.9 derived this from the old display name
 POINT_FLAGS = {"zoneTemp": "zone_temp", "ductTemp": "supply_air_temp", "heatRelay": "heat_call", "coolRelay": "cool_call"}  # flag -> id in energyplus-twin/bindings
+SITE_SERVER = 'name="site-source" content="server"'
 CONFIG = "twin_config.json"  # settings of the EnergyPlus page, so that its plain address works
 REVISION_LINE = "const HOOK_REVISION = 'source';"
 CONTROLLER = REPO / "energyplus-twin" / "controller" / "thermostat_core.js"  # the one copy of the CDL thermostat
@@ -125,7 +126,10 @@ def edge_defaults(settings: dict | None) -> dict:
     point = lambda name: {"name": rows[name]["real_point"], **{k: rows[name][k] for k in ("real_unit", "pin") if rows[name].get(k)}}
     out = {"mode": "shadow", **{key: point(name) for key, name in (("zone", "zone_temp"), ("heat", "heat_call"), ("cool", "cool_call")) if name in rows}}
     weather = [{"id": name, **point(name)} for name in rows if name.startswith("outdoor_") or name in ("wind_speed", "solar")]
-    return {**out, **({"weather": weather} if weather else {}), **({"twin_url": settings["twin"]} if (settings or {}).get("twin") else {})}
+    # Under the names of the live predictions of the twin server. A room has the limits of a room sensor.
+    sensors = [{**point(name), "id": name.split(":", 1)[1] if name.startswith(("room:", "temp:")) else name, **({"room": True} if name.startswith("room:") else {})}
+               for name in rows if name.startswith(("room:", "temp:", "valve:", "status:")) or name == "supply_air_temp"]
+    return {**out, **({"weather": weather} if weather else {}), **({"sensors": sensors} if sensors else {}), **({"twin_url": settings["twin"]} if (settings or {}).get("twin") else {})}
 
 
 OUTPUT_IDS = ("heat_call", "cool_call")
@@ -169,7 +173,7 @@ def shadow_problems(settings: dict | None) -> list[str]:
             no.append(f"{row.get('id')} has no reviewed {', '.join(lost)} (pin)")
         elif not isinstance(pin["device"], dict) or not pin["device"].get("id") or not (pin["device"].get("mac") or pin["device"].get("adr")):
             no.append(f"{row.get('id')} has no whole device in its review: its number (id) and its address (mac or adr)")
-        elif str(row.get("id")).endswith("_temp") and (why := unit_problem(row)):
+        elif (str(row.get("id")).endswith("_temp") or str(row.get("id")).startswith(("room:", "temp:"))) and (why := unit_problem(row)):
             no.append(f"{row['id']} {why}")
     return no
 
@@ -330,7 +334,30 @@ def _claim(out: Path) -> None:
     print(f"note: the package before is in {kept}")
 
 
-def package(out: Path | None = None, engine: str = "energyplus", settings: dict | None = None, shadow_only: bool = False) -> list[Path]:
+def add_site(out: Path, building: Path, twin: str) -> None:
+    """The page of one building, with the building package from the office beside it. It reads from the twin server and sends nothing."""
+    try:
+        doc = json.loads(building.read_text(encoding="utf-8"))
+        good = doc["format"] == "building-package/v1" and doc["model"]["sha256"] == doc["model_sha256"] and doc["model"]["zones"] and all(doc["days"][s]["series"] for s in ("winter", "summer"))
+    except (OSError, ValueError, KeyError, TypeError):
+        good = False
+    if not good:
+        raise SystemExit(f"FAIL: {building} is no building package. Download it from the office app")
+    npm = shutil.which("npm")
+    if not npm:
+        raise SystemExit("FAIL: Node.js and npm are needed to build the page of the building")
+    with _build_alone():
+        subprocess.run([npm, "run", "build:simple"], cwd=TWIN, check=True, stdout=subprocess.DEVNULL)
+        shutil.copytree(TWIN / "dist-simple", out, ignore=shutil.ignore_patterns("office*"))
+    page = (out / "index.html").read_text(encoding="utf-8")
+    if page.count(SITE_SERVER) != 1:
+        raise SystemExit("FAIL: the page of the building does not say where its data is")
+    (out / "index.html").write_text(page.replace(SITE_SERVER, SITE_SERVER.replace("server", "packed")), encoding="utf-8", newline="\n")
+    (out / "building.json").write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8", newline="\n")
+    (out / "site.json").write_text(json.dumps({"twin": twin}) + "\n", encoding="utf-8", newline="\n")
+
+
+def package(out: Path | None = None, engine: str = "energyplus", settings: dict | None = None, shadow_only: bool = False, building: Path | None = None) -> list[Path]:
     """Build a package in a fresh folder and give it its name when it is whole. A folder with other files is refused, for every caller.
 
     A build that fails changes nothing. Default is EnergyPlus only; legacy-boptest adds BOPTEST + Unity (Lesson 10 teaching).
@@ -344,6 +371,10 @@ def package(out: Path | None = None, engine: str = "energyplus", settings: dict 
     work = Path(tempfile.mkdtemp(prefix=".package-", dir=out.parent))
     try:
         _build(work / "package", engine, settings, shadow_only)
+        if building:
+            add_site(work / "package" / "static" / "site", building, (settings or {}).get("twin") or "")
+            if shadow_only and (found := output_code(work / "package")):
+                raise SystemExit(f"FAIL: the package that only watches has code that commands an output: {'; '.join(found)}")
         _claim(out)
         os.rename(work / "package", out)  # fails when a folder with files came there in between
     finally:
@@ -734,6 +765,7 @@ def main() -> int:
     ap.add_argument("--from-package", type=Path, help="send this retained package as it is (rollback)")
     ap.add_argument("--replaces", type=Path, help="with --from-package: the package whose install failed; its extra files are removed")
     ap.add_argument("--memory-command", help=f"command that prints the free memory of the device in MB; the install stops below {MIN_MEMORY_MB}")
+    ap.add_argument("--building", type=Path, help="with --package-only: building package of the office app; its page is at site/ in the package. It holds the shape of the building, so keep the result private")
     ap.add_argument("--shadow-only", action="store_true", help="with --package-only: a package without any code that commands an output. This is the one that edge_release.py takes")
     ap.add_argument("--disposable-instance", action="store_true", help="replace an installed app without a review: only on a test instance of this computer that has no points of field devices")
     args = ap.parse_args()
@@ -747,9 +779,11 @@ def main() -> int:
         raise SystemExit("FAIL: --shadow-only builds a package; edge_release.py brings it to a device")
     if args.out and not args.package_only:
         raise SystemExit("FAIL: --out needs --package-only")
+    if args.building and (not args.package_only or args.engine != "energyplus"):
+        raise SystemExit("FAIL: --building needs --package-only and the energyplus engine")
     if args.package_only:
         out = args.out or folder_of(args.engine)
-        files = package(out, engine=args.engine, settings=point_settings({}, settings, bindings), shadow_only=args.shadow_only)
+        files = package(out, engine=args.engine, settings=point_settings({}, settings, bindings), shadow_only=args.shadow_only, building=args.building)
         size = sum(p.stat().st_size for p in files)
         print(f"PASS: packaged {len(files)} files ({size / 1e6:.1f} MB) into {out}")
         return 0

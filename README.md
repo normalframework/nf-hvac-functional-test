@@ -34,6 +34,16 @@ For the full automated check after installing dependencies, run `python workspac
 - [Platform adapter](platform/energyplus-twin/edge/nf_ports.js), its [output commands](platform/energyplus-twin/edge/nf_outputs.js), which a package that only watches leaves out, and [hooks](app/nf_app/hooks)
 - [Open Building Twin](https://github.com/bbartling/open-building-twin) owns the physics server, shared React viewer, portable control logic and engineering tools.
 
+## The page of a building
+
+The office app of Open Building Twin ends with a building package. This puts its page into the package for the device, at `site/`: the building in 3D, its system, and once a minute the sensor, the simulated value and the difference of every room.
+
+```sh
+python deploy_nf.py --package-only --shadow-only --twin http://<twin-host>:5010 --bindings points.json --building my.building --out ../../../package
+```
+
+`points.json` is the point list of the office app with the real points filled in and reviewed. A room has the id `room:<name>`, a coil or loop temperature `temp:<name>`, a valve `valve:<name>` (percent) and a running state `status:<name>` (0 or 1). The edge service reads those points once a minute and sends them to the twin server, which may be a container beside it or another computer. With `--shadow-only` it sends no command and reads no relay. The ordinary package also reads back the two relays of the thermostat and sends their state, so that EnergyPlus does what they do; writing them stays off in the code until a person changes that after a review. A building package holds the shape and the names of the rooms: keep it and the built package out of Git.
+
 ## How the two repositories fit
 
 The full Git revision in [core.lock](core.lock) pins the shared sources. The build places tracked files from `app/`, `platform/` and `tests/` into their expected paths in a clean checkout. It refuses to reuse an existing destination. The historical Lesson 10 paths in the guides refer to that workspace. Make edits in the source repositories. For a local build, pass `--core /path/to/open-building-twin` containing the pinned commit.

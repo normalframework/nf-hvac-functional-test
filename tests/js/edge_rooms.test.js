@@ -1,0 +1,92 @@
+// Many rooms of one building: read from the platform, checked like the zone sensor, and sent to the twin server. Made points, no equipment.
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createDouble } = require('./nf_edge_double.js');
+const { START, pin, device } = require('./edge_device.js');
+const ports = require('../../energyplus-twin/edge/nf_ports.js');
+
+const clock = { now: () => START };
+const ROOMS = 120;
+
+function building() {
+  const nf = createDouble({ clock });
+  const like = nf.points.find((p) => p.uuid === 'u-zone');
+  for (let i = 0; i < ROOMS; i++) {
+    nf.points.push({ ...like, uuid: 'u-room-' + i, name: 'MADE ROOM ' + i, protocolId: 'ai.' + (1000 + i), units: 'DEG_F' });
+    nf.see('u-room-' + i, 68 + (i % 5) * 1.8, START);
+  }
+  const rooms = Array.from({ length: ROOMS }, (_, i) => ({ id: 'room_' + i, room: true, name: 'MADE ROOM ' + i, pin: { ...pin('u-room-' + i, 'ai.' + (1000 + i)), unit: 'DEG_F' } }));
+  return { nf, rooms, read: (config) => ports.createInputs(nf.http, ports.createPoints(nf.http, clock)).telemetry(config, { mode: 'shadow', now: START, zone: { error: 'none' }, relays: null, setpoints: { heat_c: 20, cool_c: 24 } }) };
+}
+
+test('every room is read in °C, and one that is not sure is left out with the reason', async () => {
+  const { nf, rooms, read } = building();
+  nf.points.find((p) => p.uuid === 'u-room-3').units = 'DEG_C'; // changed after the review
+  nf.see('u-room-4', 900, START);
+  const rows = await read({ sensors: rooms });
+  assert.equal(rows.length, ROOMS - 2);
+  assert.deepEqual(rows.slice(0, 3).map((r) => [r.point, Math.round(r.value * 10) / 10]), [['room_0', 20], ['room_1', 21], ['room_2', 22]]);
+  assert.deepEqual(rows.left_out.map((r) => r.point), ['zone_temp', 'room_3', 'room_4']);
+});
+
+test('a lost twin server is caught up with, and no room is dropped', async () => {
+  const { rooms, read } = building();
+  const got = [];
+  let there = false;
+  const twin = ports.createTwin(async (url, { body }) => {
+    if (!there) throw new Error('gone');
+    got.push(...JSON.parse(body).readings);
+    return { ok: true, json: async () => ({ live: {} }) };
+  }, 'http://127.0.0.1:5010', '');
+  for (let i = 0; i < 20; i++) await assert.rejects(twin.push(await read({ sensors: rooms })));
+  there = true;
+  let last;
+  for (let i = 0; i < 12; i++) last = await twin.push(await read({ sensors: rooms }));
+  assert.equal(last.waiting, 0);
+  assert.equal(got.length, 32 * ROOMS);
+});
+
+test('coils, valves and running states of a bigger system, each with its own rule', async () => {
+  const { nf, read } = building();
+  const like = nf.points.find((p) => p.uuid === 'u-zone');
+  const sensors = [['coil.outlet_temp_c', 'DEG_F', 176], ['valve:coil', 'PERCENT', 62], ['valve:other', '', 40], ['status:pump', '', 1], ['status:fan', '', 7]].map(([id, units, value], i) => {
+    nf.points.push({ ...like, uuid: 'u-more-' + i, name: 'MADE ' + id, protocolId: 'ai.' + (2000 + i), units });
+    nf.see('u-more-' + i, value, START);
+    return { id, name: 'MADE ' + id, pin: { ...pin('u-more-' + i, 'ai.' + (2000 + i)), unit: units } };
+  });
+  const rows = await read({ sensors });
+  assert.deepEqual(rows.map((r) => [r.point, r.value]), [['coil.outlet_temp_c', 80], ['valve:coil', 62], ['status:pump', 1]]);
+  assert.deepEqual(rows.left_out.map((r) => r.point), ['zone_temp', 'valve:other', 'status:fan']);
+});
+
+test('the whole loop on a simulated device: sensor, thermostat, relay write, read-back, twin server', async () => {
+  const d = device();
+  const sent = [];
+  d.twin = { push: async (rows) => { sent.push(Object.fromEntries(rows.map((r) => [r.point, r.value]))); return { sent: rows.length, live: null }; } };
+  d.edge = d.instance();
+  await d.ready();
+  d.zone = 18;
+  await d.minute(12);
+  assert.deepEqual(d.on(), { heat: true, cool: false }); // written at the priority of the service
+  let last = sent.at(-1);
+  assert.deepEqual([Math.round(last.zone_temp * 10) / 10, last.heat_relay, last.cool_relay, last.unit_enable], [18, 1, 0, 1]);
+  assert.ok(last.heating_setpoint_c > 20 && last.cooling_setpoint_c > 24, 'the actuators of the model ask for heat');
+
+  d.zone = 21.5;
+  await d.minute(12);
+  assert.deepEqual(d.on(), { heat: false, cool: false });
+  last = sent.at(-1);
+  assert.deepEqual([last.heat_relay, last.cool_relay, last.unit_enable], [0, 0, 0]);
+  assert.ok(last.heating_setpoint_c < 20);
+});
+
+test('the twin server gets what the relay does, also when somebody else holds it, and nothing for a relay that can not be read', () => {
+  const inputs = ports.createInputs(null, null);
+  const relay = (present) => ({ present, array: Array(16).fill(null), at: START });
+  const seen = (heat, cool) => inputs.telemetry({}, { mode: 'shadow', now: START, zone: { error: 'none' }, relays: { heat, cool }, setpoints: { heat_c: 20, cool_c: 24 } });
+  return Promise.all([seen(relay(1), relay(0)), seen(relay(0), { problem: 'no answer' })]).then(([both, one]) => {
+    assert.deepEqual(both.slice(0, 2).map((r) => [r.point, r.value]), [['heat_relay', 1], ['cool_relay', 0]]);
+    assert.deepEqual(one.map((r) => [r.point, r.value]), [['heat_relay', 0]]);
+  });
+});

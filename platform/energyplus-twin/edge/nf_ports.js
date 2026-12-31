@@ -10,6 +10,8 @@ const Units = require('./units.js');
 const COMMAND_NAME = 'eplus-twin-output'; // the same name as in the page, so that only one of them can hold the outputs
 const LAYER = 'default';
 const PAGE = 200;
+const PERCENT = /^(%|percent|pct)$/i;
+const AT_ONCE = 50; // points in one address of a request
 const LIST_MS = 3600000;
 const SETTLE_READS = 8;
 const SETTLE_MS = 700;
@@ -184,20 +186,27 @@ function createInputs(http, points) {
       if (!seen.zone.error) add('zone_temp', seen.zone.value_c, seen.zone.at);
       else leave('zone_temp', seen.zone.error);
       const wanted = [];
-      for (const b of config.weather || []) {
+      const more = new Set(config.sensors || []); // rooms, coils, valves and running states
+      for (const b of [...(config.weather || []), ...more]) {
         try {
           wholeReview(b);
           wanted.push({ b, p: await points.find(b, b.id) });
         } catch (e) { leave(b.id, e.message || e); }
       }
-      const values = wanted.length ? await points.newest(wanted.map((w) => w.p)) : new Map();
+      const values = new Map();
+      for (let i = 0; i < wanted.length; i += AT_ONCE) for (const [k, v] of await points.newest(wanted.slice(i, i + AT_ONCE).map((w) => w.p))) values.set(k, v);
       for (const { b, p } of wanted) {
         const v = values.get(p.uuid);
         const bad = v ? qualityProblem(p) : 'no value in the last 15 minutes';
         const rule = WEATHER[b.id];
         if (bad) leave(b.id, bad);
-        else if (b.id === 'outdoor_temp') {
-          try { add(b.id, temperature(b.id, v.value, b, p), v.at); } catch (e) { leave(b.id, e.message); }
+        else if (more.has(b) && /^(valve|status):/.test(b.id)) {
+          const valve = b.id.startsWith('valve:');
+          if (valve && !PERCENT.test(String(b.real_unit || p.units || ''))) leave(b.id, 'its unit is ' + (b.real_unit || p.units || 'not set') + ' and not percent');
+          else if (!(valve ? v.value >= 0 && v.value <= 100 : v.value === 0 || v.value === 1)) leave(b.id, v.value + ' is no reading');
+          else add(b.id, v.value, v.at);
+        } else if (more.has(b) || b.id === 'outdoor_temp') {
+          try { add(b.id, temperature(b.id === 'outdoor_temp' ? b.id : b.room ? 'zone_temp' : 'equipment_temp', v.value, b, p), v.at); } catch (e) { leave(b.id, e.message); }
         } else if (!rule) leave(b.id, 'the twin server knows no such weather');
         else if (![p.units, b.real_unit].filter(Boolean).length || ![p.units, b.real_unit].filter(Boolean).every((u) => rule.unit.test(u))) leave(b.id, 'its unit is ' + (b.real_unit || p.units || 'not set'));
         else if (!(v.value >= rule.low && v.value <= rule.high)) leave(b.id, v.value + ' is no reading');
@@ -206,6 +215,8 @@ function createInputs(http, points) {
       const on = (role) => { const r = seen.relays && seen.relays[role]; return r && !r.problem && Array.isArray(r.array) && r.array.length === 16 && (r.present === 0 || r.present === 1) ? r.present === 1 : null; };
       const heating = on('heat');
       const cooling = on('cool');
+      if (heating !== null) add('heat_relay', heating ? 1 : 0, seen.now); // read back from the device, not what was asked for
+      if (cooling !== null) add('cool_relay', cooling ? 1 : 0, seen.now);
       if (heating !== null && cooling !== null && !(heating && cooling)) { // the same translation as for the thermostat of the simulated house
         const c = cdl.commands({ heating, cooling }, seen.setpoints.heat_c, seen.setpoints.cool_c, 'auto');
         for (const [name, value] of Object.entries(c)) if (value !== null) add(name, value, seen.now);
@@ -297,7 +308,7 @@ function watchOnly(http, may = (path, body) => path === '/api/v1/point/configkey
   return gate;
 }
 
-const POINTS = ['zone', 'heat', 'cool', 'weather', 'approval', 'twin_url', 'bench_start'];
+const POINTS = ['zone', 'heat', 'cool', 'weather', 'sensors', 'approval', 'twin_url', 'bench_start'];
 /** A stored configuration as a package that only watches uses it: times and setpoints count, the points and the mode are those of the package. */
 function watchConfig(stored, own) {
   const kept = Object.fromEntries(Object.entries(stored || {}).filter(([k]) => !POINTS.includes(k)));
@@ -347,9 +358,9 @@ function createTwin(fetcher, url, token, timeoutMs = 5000) {
     call,
     push: async (readings) => {
       const left_out = readings.left_out && readings.left_out.length ? { left_out: readings.left_out } : {};
-      waiting = [...waiting, ...readings].slice(-600);
+      waiting = [...waiting, ...readings].slice(-Math.max(600, readings.length * 60));
       if (!waiting.length) return { sent: 0, ...left_out };
-      const sending = waiting.slice(0, 200);
+      const sending = waiting.slice(0, Math.max(200, readings.length * 3)); // more than comes in a minute, so that it catches up
       let answer;
       try {
         answer = await call('POST', '/api/live/readings', { readings: sending, sent_at: new Date().toISOString() });

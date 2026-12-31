@@ -2,7 +2,7 @@
 // come to a command. The platform is made (tests/js/edge_page_mock.js) and counts every request, also those of the hooks.
 //   node scripts/check-watch-only.mjs <package folder> <twin server> <folder for pictures>
 // It starts and stops a run on the twin server. Never point it at a server you use.
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
@@ -39,6 +39,20 @@ const page = await context.newPage();
 page.setDefaultTimeout(20000);
 page.on('pageerror', (e) => ok(false, `exception: ${e.message}`));
 const id = (name) => page.getByTestId(name);
+/** What the server says of the runs. The newest first. Every step of this check is written down with it, so that an end that nobody asked for is seen. */
+const trace = [];
+async function runs(what) {
+  const all = await (await fetch(twin + '/api/runs', { signal: AbortSignal.timeout(10000) })).json();
+  const run = all[0] && { id: all[0].run_id, status: all[0].status, step: all[0].step_index, clock: all[0].clock_mode, finished: all[0].finished, last: all[0].duration_s / all[0].step_seconds, reason: all[0].error_text ?? null };
+  trace.push({ at: new Date().toISOString(), what, count: all.length, ...run });
+  return { count: all.length, ...run };
+}
+let ours = '';
+/** The run that was started here still works on the server, and it is the only one that was added. */
+async function works(what) {
+  const now = await runs(what);
+  ok(now.id === ours && now.status === 'running', `${what}: the run is ${now.id === ours ? '' : 'another one, '}${now.status} at step ${now.step} (${now.reason ?? 'no reason given'})`);
+}
 const TABS = ['tab-live', 'tab-schematic', 'tab-wiring'];
 /** Press everything on every page that a person can press, but Start, Stop and Resume. */
 async function pressAll(what) {
@@ -74,9 +88,16 @@ await page.goto(`${address}?heatRelay=bo.401&coolRelay=u-cool&zoneTemp=LATE%20PO
 await id('workspace').waitFor();
 await pressAll('old settings');
 await id('tab-live').click();
+// Pressing everything also chose the fast clock, which ends a day in seconds. This run has to be there until it is stopped.
+await id('clock-live').click();
+ok(await id('clock-live').getAttribute('aria-pressed') === 'true', 'the live clock is not chosen');
+const had = await runs('before the start');
 await id('start').click();
 await id('stop').waitFor({ timeout: 60000 });
+ours = (await runs('started')).id;
+ok(ours && ours !== had.id, 'no new run on the server');
 await page.waitForFunction(() => /Simulation only/.test(document.querySelector('[data-testid=mode]')?.innerText ?? ''), null, { timeout: 60000 });
+await works('running');
 await pressAll('running');
 quiet('running with old settings');
 
@@ -86,6 +107,7 @@ await page.waitForTimeout(6000);
 await context.setOffline(false);
 await page.waitForTimeout(6000);
 quiet('network away and back');
+await works('network away and back');
 await page.reload();
 await id('resume').waitFor();
 await id('resume').click();
@@ -95,10 +117,25 @@ await second.goto(address);
 await second.getByTestId('workspace').waitFor();
 await second.close({ runBeforeUnload: true });
 quiet('loaded again, resumed, second page');
+await works('loaded again, resumed, second page');
 await pressAll('resumed');
 await id('tab-live').click();
+await works('right before the stop');
 await id('stop').click();
-await page.waitForTimeout(3000);
+await id('start').waitFor();
+const stopped = await runs('stopped');
+ok(stopped.id === ours && stopped.status === 'stopped' && stopped.step < stopped.last && !stopped.reason && !/100 % · done/.test(await page.locator('body').innerText()), `after the stop the run is ${stopped.status} at step ${stopped.step} of ${stopped.last} (${stopped.reason ?? 'no reason given'})`);
+ok(stopped.count === (had.count ?? 0) + 1, `${stopped.count - (had.count ?? 0)} runs were added`);
+
+// A day of the fast clock that ends by itself is another thing than a stop.
+await id('clock-fast').click();
+await id('start').click();
+await page.waitForFunction(() => /100 % · done/.test(document.body.innerText), null, { timeout: 90000 });
+await id('start').waitFor();
+// The server calls every end "stopped". The last step tells the end of the day from a stop, and a reason would be a fault or an idle run.
+const done = await runs('a day that ended by itself');
+ok(done.id !== ours && done.status === 'stopped' && done.finished === true && done.step === done.last && !done.reason, `the day of the fast clock is ${done.status} at step ${done.step} of ${done.last} (${done.reason ?? 'no reason given'})`);
+quiet('stopped, and a day that ended by itself');
 await context.close(); // the browser is gone; the edge service goes on
 await minute();
 quiet('stopped and closed');
@@ -111,5 +148,6 @@ quiet('phones');
 ok(nf.commands.size === 0 && [...nf.arrays.values()].every((a) => a.every((v) => v === null)), 'an output is commanded');
 await browser.close();
 mock.close();
+writeFileSync(path.join(shots, 'runs.json'), JSON.stringify(trace, null, 1) + '\n');
 console.log(`${checks} checks, ${problems.length} problems, ${commands().length} commands`);
 process.exit(problems.length ? 1 : 0);

@@ -599,6 +599,9 @@ def minute_problems(doc: dict, now: float) -> list[str]:
         bad.append("the minute was not completed, or its times do not fit")
     elif not -AHEAD_S <= now - done / 1000 <= LATE_S:
         bad.append(f"its time is {now - done / 1000:.0f} s from the clock of this computer")
+    zone = doc.get("zone") or {}
+    if not isinstance(zone.get("value_c"), (int, float)):
+        bad.append(f"the zone temperature could not be used: {zone.get('error') or 'no reading'}")
     return bad
 
 

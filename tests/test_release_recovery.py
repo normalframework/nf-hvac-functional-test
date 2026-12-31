@@ -319,7 +319,7 @@ class WatchTests(unittest.TestCase):
                 tick = ticks(n)
                 if tick is None:
                     return {"values": {}}
-                doc = {"tick": tick, "tick_at": tick * 60000, "done_at": tick * 60000 + 900, "mode": "shadow", "field_outputs": False, "watch_only": True, "refused": 0,
+                doc = {"tick": tick, "tick_at": tick * 60000, "done_at": tick * 60000 + 900, "mode": "shadow", "field_outputs": False, "watch_only": True, "refused": 0, "zone": {"source": "measured", "value_c": 20.0},
                        "counts": {"ticks": 500 + tick + extra(n), "missed": missed(n)}, "twin": {"sent": 0, "live": None, "note": "off"}, "comparison": {"state": "blocked"}, **status}
                 return {"values": {er.STATUS_KEY: base64.b64encode(json.dumps(doc).encode()).decode()}}
         return er.watch(Double(), scheduled, minutes, clock=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + s), say=self.said.append)
@@ -335,6 +335,11 @@ class WatchTests(unittest.TestCase):
         self.assert_bad(self.run_watch(lambda n: 10 + min(n, 59), minutes=60), "59 of 60 minutes")
         self.assert_bad(self.run_watch(lambda n: 10), "none within 3 minutes")
         self.assert_bad(self.run_watch(lambda n: None), "none within 3 minutes")
+
+    def test_a_minute_without_a_usable_reading_proves_nothing(self):
+        for zone in (None, {}, {"value_c": None, "error": "the reviewed point is not on this platform any more"}):
+            with self.subTest(zone):
+                self.assert_bad(self.run_watch(lambda n: 10 + n, zone=zone), "zone temperature could not be used")
 
     def test_the_first_minute_has_a_short_and_fixed_time(self):
         self.assertEqual(self.run_watch(lambda n: 10 + n if n >= 2 else None), [])

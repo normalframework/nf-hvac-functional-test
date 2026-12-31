@@ -697,12 +697,12 @@ def deploy(base: str, token: str = "", basic: str = "", engine: str = "all", set
 
 
 LOOPBACK = ("127.0.0.1", "localhost", "[::1]", "::1")
-DEVICE_LAYER = "hpl:bacnet:1"
+DEVICE_LAYERS = "hpl:"  # the layers in which the drivers of BACnet, Modbus and other field devices keep their points
 
 
 def in_place_problem(base: str, token: str, basic: str, app_id: str, disposable: bool) -> str:
     """Why this command may not write to the platform. An app that is there is replaced by edge_release.py only, which looks, asks for an approval
-    and keeps the way back. A test instance is one that a person calls disposable, on this computer, without a single BACnet point."""
+    and keeps the way back. A test instance is one that a person calls disposable, on this computer, without a single point of a field device."""
     apps = api(base, "GET", "/api/v1/apps", token=token, basic=basic).get("applications", [])
     if not any(a.get("id") == app_id for a in apps):
         return ""
@@ -710,10 +710,12 @@ def in_place_problem(base: str, token: str, basic: str, app_id: str, disposable:
         return f"{app_id} is installed there already. Replace it with edge_release.py (EDGE_RUNBOOK.md), or say --disposable-instance for a test instance that nobody needs"
     if urllib.parse.urlsplit(base).hostname not in LOOPBACK:
         return "a disposable instance is on this computer, and this address is not"
-    points = api(base, "GET", f"/api/v1/point/points?page_size=1&layer={DEVICE_LAYER}", token=token, basic=basic)
-    if not isinstance(points.get("points"), list):
-        return "it does not say whether it has BACnet points"
-    return "it has BACnet points, so it is no disposable instance" if points["points"] else ""
+    layers = {x.get("name"): x.get("pointCount") for x in api(base, "GET", "/api/v1/point/layers", token=token, basic=basic).get("layers") or []}
+    field = {name: count for name, count in layers.items() if str(name).startswith(DEVICE_LAYERS)}
+    if not field:
+        return "it does not say whether it has points of field devices"
+    used = sorted(name for name, count in field.items() if str(count) != "0")
+    return f"it has points of field devices ({', '.join(used)}), so it is no disposable instance" if used else ""
 
 
 def main() -> int:
@@ -733,7 +735,7 @@ def main() -> int:
     ap.add_argument("--replaces", type=Path, help="with --from-package: the package whose install failed; its extra files are removed")
     ap.add_argument("--memory-command", help=f"command that prints the free memory of the device in MB; the install stops below {MIN_MEMORY_MB}")
     ap.add_argument("--shadow-only", action="store_true", help="with --package-only: a package without any code that commands an output. This is the one that edge_release.py takes")
-    ap.add_argument("--disposable-instance", action="store_true", help="replace an installed app without a review: only on a test instance of this computer that has no BACnet points")
+    ap.add_argument("--disposable-instance", action="store_true", help="replace an installed app without a review: only on a test instance of this computer that has no points of field devices")
     args = ap.parse_args()
     if args.replaces and not (args.from_package and args.replaces.is_dir()):
         raise SystemExit("FAIL: --replaces needs --from-package and an existing folder")

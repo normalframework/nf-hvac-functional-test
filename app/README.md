@@ -48,7 +48,7 @@ $env:NF_URL = "http://<edge-host>:8090"
 python labs\tutorial10\deploy_nf.py --twin http://<twin-server>:5010 --zone-temp ai.<n> --duct-temp av.<n> --heat-relay bo.<n> --cool-relay bo.<n>
 ~~~
 
-This works where the app is not installed yet. `deploy_nf.py` refuses to replace an installed app, except on a test instance of this computer without BACnet points (`--disposable-instance`).
+This works where the app is not installed yet. `deploy_nf.py` refuses to replace an installed app, except on a test instance of this computer without points of field devices (`--disposable-instance`).
 
 For a real device, follow the [edge runbook](EDGE_RUNBOOK.md): preflight, backup, checks, when to stop and rollback, with a local rehearsal that deploys nothing.
 

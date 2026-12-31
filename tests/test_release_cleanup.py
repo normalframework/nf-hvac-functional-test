@@ -194,7 +194,7 @@ del base.RecoveryTests, _name
 class DirectDeployTests(unittest.TestCase):
     """deploy_nf.py by itself never replaces an installed app, unless somebody calls the instance disposable and it is one."""
 
-    def run_main(self, *args, points=(), installed=True, url=None):
+    def run_main(self, *args, counts=("0", "0"), installed=True, url=None):
         with rd.mock_nf() as nf:
             nf.add_app("other", {})
             if installed:
@@ -202,8 +202,8 @@ class DirectDeployTests(unittest.TestCase):
             real, sent = deploy_nf.api, []
 
             def api(base_, method, path, *rest, **more):
-                if "/api/v1/point/points" in path:
-                    return {"points": list(points)} if points is not None else {}
+                if path == "/api/v1/point/layers":  # as Normal Framework 3.10 answers: the count is a text
+                    return {"layers": [{"name": "default", "pointCount": "13"}, *({"name": n, "pointCount": c} for n, c in zip(("hpl:bacnet:1", "hpl:modbus:1"), counts))]}
                 return real(nf.url, method, path, *rest, **more)
             env = {"NF_TOKEN": nf.token, "NF_USER": "", "NF_PASS": ""}
             with mock.patch.object(deploy_nf, "api", api), mock.patch.object(deploy_nf, "deploy", lambda *a, **k: sent.append(a) or {}), mock.patch.dict(deploy_nf.os.environ, env), \
@@ -221,8 +221,10 @@ class DirectDeployTests(unittest.TestCase):
 
     def test_a_disposable_instance_has_no_equipment_and_is_here(self):
         self.assertEqual(self.run_main("--disposable-instance"), 1)
-        self.assertEqual(self.run_main("--disposable-instance", points=[{"uuid": "u"}]), 0)
-        self.assertEqual(self.run_main("--disposable-instance", points=None), 0)
+        self.assertEqual(self.run_main("--disposable-instance", counts=("1", "0")), 0)
+        self.assertEqual(self.run_main("--disposable-instance", counts=("0", "3")), 0)
+        self.assertEqual(self.run_main("--disposable-instance", counts=("0", None)), 0)
+        self.assertEqual(self.run_main("--disposable-instance", counts=()), 0)
         self.assertEqual(self.run_main("--disposable-instance", url="http://192.168.1.50:8090"), 0)
 
 

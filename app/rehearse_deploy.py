@@ -176,8 +176,36 @@ CONTENT = {
 }
 
 
-def scan_package(root: Path) -> list[str]:
-    """Findings as "file: kind". The matched text is never repeated."""
+PLAIN_TWIN = re.compile(r"https?://[A-Za-z0-9.-]+(:\d{1,5})?/?")
+
+
+def without_own_twin(root: Path) -> dict[str, str]:
+    """The text of the three files in which the packager writes the address of the twin server, without it: {file: text}.
+
+    Only the exact text that the packager makes from the settings of this package is taken out, once. Every other address stays and is found."""
+    files = package_files(root)
+    read = lambda rel: files[rel].read_bytes().decode("latin-1") if rel in files else ""
+    out, config = {}, f"static/{deploy_nf.CONFIG}"
+    try:
+        settings = json.loads(files[config].read_text(encoding="utf-8"))
+        twin = settings["twin"]
+        if not PLAIN_TWIN.fullmatch(twin):
+            return {}
+        line = lambda s: f"const DEFAULT_CONFIG = {json.dumps(deploy_nf.edge_defaults(s), ensure_ascii=True)};"
+        places = {config: (f'"twin": {json.dumps(twin)}', '"twin": ""'), "hooks/edge_twin.js": (line(settings), line({**settings, "twin": ""}))}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, SystemExit):
+        return {}
+    for rel, (own, rest) in places.items():
+        if read(rel).count(own) == 1:
+            out[rel] = read(rel).replace(own, rest)
+    if read("static/site/site.json") == json.dumps({"twin": twin}) + "\n":
+        out["static/site/site.json"] = ""
+    return out
+
+
+def scan_package(root: Path, own_twin: bool = False) -> list[str]:
+    """Findings as "file: kind". The matched text is never repeated. own_twin lets the address of its own twin server through, where the packager puts it."""
+    rest = without_own_twin(root) if own_twin else {}
     own = [v for k in ("NF_TOKEN", "NF_PASS", "TWIN_API_KEY") if len(v := os.environ.get(k, "")) >= 6]
     local = [form for path in (deploy_nf.REPO, Path.home())
              for form in (str(path), path.as_posix(), str(path).replace("\\", "\\\\"))]
@@ -185,7 +213,7 @@ def scan_package(root: Path) -> list[str]:
     for rel, path in package_files(root).items():
         text = path.read_bytes().decode("latin-1")
         kinds = [kind for kind, pattern in CONTENT.items()
-                 if any(kind != "private address" or m.group() != EXAMPLE_ADDRESS for m in pattern.finditer(text))]
+                 if any(kind != "private address" or m.group() != EXAMPLE_ADDRESS for m in pattern.finditer(rest.get(rel, text) if kind == "private address" else text))]
         if any(v in text for v in own):
             kinds.append("a credential of this shell")
         if any(v in text for v in local):
@@ -548,8 +576,10 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(hashes(args.package), indent=1))
         return 0
     if args.command == "scan":
-        found = scan_package(args.package)
+        found = scan_package(args.package, own_twin=True)
         print("\n".join(found) if found else "PASS: nothing found")
+        if without_own_twin(args.package) and scan_package(args.package):
+            print("It holds the private address of your twin server. Do not share the folder")
         return 1 if found else 0
 
     work = args.work or Path(tempfile.mkdtemp(prefix="edge-rehearsal-"))

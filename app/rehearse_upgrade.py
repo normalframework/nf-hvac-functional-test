@@ -274,7 +274,7 @@ def pair(old_image: str, new_image: str, old_package: Path, new_package: Path, o
         facts["compatible"] = step("page and server at every step", all(p["ok"] for p in report["pairs"]), "; ".join(f"{p['page']} page with {p['server']} server: {'works' if p['ok'] else 'does NOT work'}{', closed: ' + ', '.join(p['closed']) if p['closed'] else ''}" for p in report["pairs"]))
 
         # The page on the edge device.
-        found = [f for f in edge.scan_package(new_package) if "twin_config.json: private address" not in f]
+        found = edge.scan_package(new_package, own_twin=True)
         facts["package_scan"] = step("the proposed package", not found, "; ".join(found) or "no token, private address or local path")
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()), edge.mock_nf() as nf:
             edge.install(nf, old_package)

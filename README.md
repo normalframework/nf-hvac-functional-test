@@ -28,6 +28,8 @@ flowchart LR
 ```
 
 - **The thermostat** has one setpoint, 72 °F at first. It heats and cools 1 °F to each side of it. It needs no browser, no weather and no EnergyPlus.
+- **Its logic** is CDL, translated to JavaScript with [obc](https://github.com/normalframework/obc), the translator of Normal Framework. Nobody writes it by hand ([how](https://github.com/bbartling/open-building-twin/blob/main/energyplus-twin/controller/CDL.md)).
+- **EnergyPlus** runs beside it in steps of ten minutes. Relays do not wait for it.
 - **The page** reads only what the thermostat stored. If the EnergyPlus server is switched off, the real values stay and the predictions disappear.
 - **The building file** comes from the EnergyPlus app of [Open Building Twin](https://github.com/bbartling/open-building-twin), once its model fits the bills. It holds the rooms, the systems and the points, so this app draws any system without code for it.
 

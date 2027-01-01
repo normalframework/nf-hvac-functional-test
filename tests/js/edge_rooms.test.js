@@ -199,3 +199,20 @@ test('the page sets one temperature, and the deadband around it is the work of t
   const { setpoints } = (await d.edge.operate({ action: 'status' })).status;
   assert.ok(Math.abs(setpoints.heat_c - f(67)) < 1e-9, 'it still holds on the next day');
 });
+
+test('with steps of ten minutes EnergyPlus gets the setpoints, and not a relay call that it would hold for so long', async () => {
+  const { nf } = building();
+  const points = ['heating_setpoint_c', 'cooling_setpoint_c', 'unit_enable', 'heat_relay', 'cool_relay'].map((point) => ({ point }));
+  const relay = (on) => ({ present: on ? 1 : 0, array: Array(16).fill(null) });
+  const told = async (step_minutes, call, heat) => {
+    const rows = await ports.createInputs(nf.http, ports.createPoints(nf.http, clock)).telemetry({ link: { step_minutes, points } },
+      { mode: 'field', now: START, zone: { error: 'none' }, relays: { heat: relay(heat), cool: relay(false) }, call, setpoints: { heat_c: 20, cool_c: 24 } });
+    return points.map(({ point }) => rows.find((r) => r.point === point).value);
+  };
+  const heats = { heat: true, cool: false }, rests = { heat: false, cool: false };
+  assert.deepEqual(await told(10, heats, true), [20, 24, 1, 1, 0]);
+  assert.deepEqual(await told(10, rests, false), [20, 24, 1, 0, 0]); // off for now: the mean of the step is what EnergyPlus works out
+  assert.deepEqual(await told(10, heats, false), [20, 24, 0, 0, 0]); // the relay does not follow, so nothing is delivered
+  assert.equal((await told(1, rests, false))[2], 0); // with one minute it is the call itself
+  assert.ok((await told(1, heats, true))[0] > 20);
+});

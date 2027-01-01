@@ -92,6 +92,9 @@ class ReleaseTests(unittest.TestCase):
         with mock.patch.dict("os.environ", {"NF_TOKEN": self.nf.token}), contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(er.main(["look", "--url", self.nf.url, "--out", str(kept), "--package", str(self.new)]), 2)  # not what is installed
             shutil.rmtree(kept)
+            self.assertEqual(er.main(["look", "--url", self.nf.url, "--out", str(kept)]), 2)  # the first look at an old installation that nobody kept
+            self.assertIn('"recovery": null', out.getvalue().splitlines()[-1])
+            shutil.rmtree(kept)
             self.assertEqual(er.main(["look", "--url", self.nf.url, "--out", str(kept), "--package", str(self.old)]), 0)
             self.assertEqual(er.main(["number", "--package", str(self.new)]), 0)
             self.assertIn(self.approval["package"], out.getvalue())

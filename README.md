@@ -12,6 +12,16 @@ Run a thermostat sequence, inspect the chain from sensor to command and feedback
 
 The pictures show a made-up building with practice readings. Click a room, and the view flies to the thermostat on its wall.
 
+## The functional tests
+
+![Heat pump drawn with the sensor beside EnergyPlus, both relays as they were read back, and the reason why heating is off](app/images/test_schematic.jpg)
+
+| A relay test with a fault put in | Each link from the setpoint to the contact, with its own evidence |
+| --- | --- |
+| ![The output reads on, and the contact is open: the test stops at the independent feedback](app/images/test_relay.jpg) | ![Points with their review, then setpoint, decision, command, priority array, present value and feedback](app/images/test_chain.jpg) |
+
+A command is not a closed contact. The test follows each link, stops at the first one that does not follow, and says what to look at. These pictures come from the [local demonstration](app/EDGE_DEMO.md): a simulated house, made points and simulated relays.
+
 ## How it works
 
 Two computers, or one. The edge device talks to the equipment and keeps control. EnergyPlus runs beside it or elsewhere, and only ever answers questions.

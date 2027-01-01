@@ -378,7 +378,7 @@ def refusals(device: Device, package: Path, before: dict, facts: dict, approval:
         return [*no, f"{package} is not a package folder"]
     no.extend(scope(package))
     no += shadow_refusals(package)
-    no += [f"package scan: {f}" for f in rehearse_deploy.scan_package(package) if f != "static/twin_config.json: private address"]
+    no += [f"package scan: {f}" for f in rehearse_deploy.scan_package(package, own_twin=True)]
     if before.get("device") != device.url:
         no.append("the look belongs to another device")
     if not 0 <= now - float(before.get("at") or 0) <= FRESH_S:

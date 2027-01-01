@@ -113,6 +113,40 @@ class ScanTests(unittest.TestCase):
             (Path(tmp) / "hint.js").write_text("e.g. http://192.168.1.50:5010 and http://192.168.1.51:5010", encoding="utf-8")
             self.assertEqual(rd.scan_package(Path(tmp)), ["hint.js: private address"])
 
+    def own(self, root: Path, twin="http://192.168.7.20:5010") -> dict:
+        """The three places of the address, written by the packager itself."""
+        settings = {"twin": twin, "bindings": [{"id": "zone_temp", "real_point": "ROOM", "real_unit": "F"}]}
+        for folder in ("hooks", "static/site"):
+            (root / folder).mkdir(parents=True)
+        hook = root / "hooks" / "edge_twin.js"
+        hook.write_bytes((rd.deploy_nf.APP_DIR / "hooks" / "edge_twin.js").read_bytes())
+        rd.deploy_nf.bundle_edge(hook, settings, shadow_only=True)
+        (root / "static" / "twin_config.json").write_text(json.dumps(settings, indent=1), encoding="utf-8")
+        (root / "static" / "site" / "site.json").write_text(json.dumps({"twin": twin}) + "\n", encoding="utf-8", newline="\n")
+        return settings
+
+    def test_the_address_of_its_own_twin_server_is_let_through_only_where_the_packager_puts_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.own(root)
+            self.assertEqual(len(rd.scan_package(root)), 3)
+            self.assertEqual(rd.scan_package(root, own_twin=True), [])
+            for rel in ("hooks/edge_twin.js", "static/site/site.json", "static/twin_config.json"):
+                whole = (root / rel).read_bytes()
+                for more in (b"\n// http://192.168.7.20:5010", b"\n// http://192.168.7.21:5010"):  # the same address once more, and another one
+                    (root / rel).write_bytes(whole + more)
+                    self.assertIn(f"{rel}: private address", rd.scan_package(root, own_twin=True))
+                (root / rel).write_bytes(whole.replace(b"192.168.7.20", b"192.168.7.21"))
+                self.assertIn("private address", " ".join(rd.scan_package(root, own_twin=True)), rel)
+                (root / rel).write_bytes(whole)
+            (root / "static" / "page.js").write_text("fetch('http://192.168.7.20:5010')", encoding="utf-8")
+            self.assertEqual(rd.scan_package(root, own_twin=True), ["static/page.js: private address"])
+
+    def test_an_address_with_a_password_is_never_its_own_twin_server(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.own(Path(tmp), "http://user:hunter22@192.168.7.20:5010")
+            self.assertEqual(len(rd.scan_package(Path(tmp), own_twin=True)), 6)
+
 
 def small_package(out: Path, version: str) -> Path:
     files = {

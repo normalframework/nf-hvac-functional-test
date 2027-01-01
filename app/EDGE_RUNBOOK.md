@@ -237,7 +237,7 @@ Also note the names of the other installed apps and that each one works.
    python rehearse_deploy.py hashes <kept>/<new-version>
    ~~~
 
-   With a private twin address, the scan reports `static/twin_config.json: private address`. That is your setting. Any other finding stops the install. Do not share the folder.
+   The packager writes the address of your twin server into `static/twin_config.json`, `static/site/site.json` and the settings line of `hooks/edge_twin.js`. The scan lets exactly that address through in exactly those places, and says so when it is private. Do not share such a folder. Any finding stops the install.
 
 2. Install with `edge_release.py install` as in [the short way](#the-short-way). `deploy_nf.py` by itself only installs where the app is not there yet, and refuses to replace it. The exception is a test instance that nobody needs, on this computer and without a single point of BACnet, Modbus or another field driver: say `--disposable-instance`. That has none of the checks above, writes no record, and is never an edge device, also not through a tunnel. It packages again, and builds the viewer with `npm ci` when its build is older than its sources.
 

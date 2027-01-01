@@ -191,7 +191,7 @@ class DeployerTests(unittest.TestCase):
         (dist / "embed").mkdir(parents=True)
         (dist / "index.html").write_text("<p>page</p>", encoding="utf-8")
         (dist / "embed" / "house-viewer.js").write_text("export {}", encoding="utf-8")
-        with mock.patch.object(deploy_nf, "ensure_twin_built", lambda: dist):
+        with mock.patch.object(deploy_nf, "ensure_twin_built", lambda read_only=False: dist):
             deploy_nf.package(self.tmp / "out")
         self.assertFalse((self.tmp / "out" / "static" / "embed").exists())
         self.assertEqual(rd.left_out_references(self.tmp / "out"), [])

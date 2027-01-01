@@ -11,6 +11,7 @@ import { newestOf } from './useRealPoints';
 
 const load = createRequire(import.meta.url);
 const ports = load('../../../edge/nf_ports.js');
+const { createOutputs } = load('../../../edge/nf_outputs.js');
 const service = load('../../../edge/service.js');
 const { createDouble } = load('../../../../tests/js/nf_edge_double.js');
 
@@ -172,9 +173,9 @@ async function stored(change: (nf: ReturnType<typeof createDouble>) => void = ()
   const nf = createDouble();
   const clock = { now: () => Date.now() };
   const points = ports.createPoints(nf.http, clock);
-  const pin = (uuid: string, object: string) => ({ uuid, object, device: { id: '11' } });
+  const pin = (uuid: string, object: string) => ({ uuid, object, device: { id: '11', mac: '0b0b011' } });
   nf.see('u-zone', zone);
-  const s = service.create({ clock, store: ports.createStore(nf.http), fakeOutputs: null, inputs: ports.createInputs(nf.http, points), outputs: (c: unknown) => ports.createOutputs(nf.http, points, c, { allowed: true, pause: async () => undefined }) });
+  const s = service.create({ clock, store: ports.createStore(nf.http), fakeOutputs: null, inputs: ports.createInputs(nf.http, points), outputs: (c: unknown) => createOutputs(nf.http, points, c, { allowed: true, pause: async () => undefined }) });
   await s.operate({ action: 'configure', by: 'made', config: { mode, schedule: [{ days: [0, 1, 2, 3, 4, 5, 6], at: '00:00', heat_c: 20, cool_c: 24 }], limits: { min_off_s: 0, changeover_s: 0 },
     zone: { name: 'MADE ZONE TEMP', pin: pin('u-zone', 'ai.301') }, heat: { name: 'MADE HEAT', pin: pin('u-heat', 'bo.401') }, cool: { name: 'MADE COOL', pin: pin('u-cool', 'bo.402') }, approval: { by: 'made', valid_until: new Date(Date.now() + 1e8).toISOString() } } });
   if (mode !== 'shadow') await s.operate({ action: 'enable', by: 'made', stop: (await s.operate({ action: 'status' })).stop.id });

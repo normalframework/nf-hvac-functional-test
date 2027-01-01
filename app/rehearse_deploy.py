@@ -207,7 +207,7 @@ def build_package(out: Path, viewer_dist: Path | None = None) -> Path:
     dist = viewer_dist or deploy_nf.TWIN / "dist"
     if not (dist / "index.html").is_file() or (viewer_dist is None and deploy_nf.twin_viewer_dist_stale(dist)):
         raise SystemExit("FAIL: no current viewer build; run npm run build in energyplus-twin/viewer, or give --viewer-dist")
-    with mock.patch.object(deploy_nf, "ensure_twin_built", lambda: dist):
+    with mock.patch.object(deploy_nf, "ensure_twin_built", lambda read_only=False: dist):
         deploy_nf.package(out, settings=deploy_nf.point_settings({}, {"twin": "http://twin.example:5010"}))
     return out
 
@@ -233,7 +233,13 @@ def make_previous(package: Path, out: Path) -> Path:
 # --- disposable Normal Framework double ----------------------------------------------------------
 class MockNF(ThreadingHTTPServer):
     """Apps, files and hooks in memory, on an unused loopback port. Faults: die_after, full_after (uploads), corrupt (a file),
-    keep (a file that can not be deleted) and no_content (page files are not handed out, only their size)."""
+    keep (a file that can not be deleted), no_content (page files are not handed out, only their size), no_read (the call that reads any file of
+    an app is not known) and cut = (n, how): the connection ends at the n-th change, "before" it, "after" it, or "half" of an upload.
+
+    The answers follow the API definitions that Normal Framework 3.10 brings along (automation/v1/program.proto): the list of apps shows files and
+    hooks, a hook that is sent again is merged into the old one, and GET .../files/<path> reads a file as base64. Seen on an isolated Normal
+    Framework 3.10: every registered hook has a file hooks-update/<id>.json with its registration, which goes with the hook; to read a file
+    that is not there answers 500, and to delete one answers 400."""
 
     daemon_threads = True
 
@@ -242,19 +248,31 @@ class MockNF(ThreadingHTTPServer):
         self.token = "rehearsal-" + secrets.token_hex(12)
         self.files, self.hooks, self.log, self.keys = {}, {}, [], {}
         self.die_after = self.full_after = self.corrupt = self.keep = None
-        self.uploads, self.dead, self.no_content = 0, False, False
+        self.uploads, self.dead, self.no_content, self.no_read, self.cut, self.changes = 0, False, False, False, None, 0
         self.url = f"http://127.0.0.1:{self.server_address[1]}"
+        self.gone = 404  # or 400, or "page"
 
     def add_app(self, app_id: str, files: dict) -> None:
         self.files[app_id] = dict(files)
         self.hooks[app_id] = {}
+
+    def held(self, app_id: str) -> dict:
+        """The files of an app, with the records that the platform writes by itself. It leaves out what has the value zero, such as MODE_DISABLED."""
+        records = {f"hooks-update/{k}.json": json.dumps({f: v for f, v in h.items() if f != "status" and v != "MODE_DISABLED"}, indent=2).encode() for k, h in self.hooks[app_id].items()}
+        return {**records, **self.files[app_id]}
 
     def snapshot(self, app_id: str) -> dict:
         return {"files": dict(self.files.get(app_id, {})), "hooks": json.loads(json.dumps(self.hooks.get(app_id, {})))}
 
     def heal(self) -> None:
         self.die_after = self.full_after = self.corrupt = self.keep = None
-        self.uploads, self.dead, self.no_content = 0, False, False
+        self.uploads, self.dead, self.no_content, self.no_read, self.cut, self.changes = 0, False, False, False, None, 0
+
+    def shown(self, app_id: str) -> dict:
+        files = [{"path": "/" + rel, "hash": hashlib.md5(b).hexdigest(), "size": str(len(b)), "mtime": "2026-01-01T00:00:00Z"} for rel, b in sorted(self.held(app_id).items())]
+        hooks = [{**h, "lastRun": {"pid": secrets.token_hex(4)}} for h in self.hooks[app_id].values()]
+        return {"id": app_id, "name": app_id, "runtime": "RUNTIME_NODE_JS", "status": "STATUS_INSTALLED", "files": files, "hooks": hooks,
+                "auth": {"apiKey": {"scopes": ["normalgw.hpl.v1.readwrite", "normalgw.hpl.v2.readwrite"], "clientId": "made", "clientSecret": "made-secret"}}}
 
     def writes(self) -> list:
         return [entry for entry in self.log if entry[0] not in ("GET", "HEAD")]
@@ -272,6 +290,11 @@ class _Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    def missing(self):
+        """A file that is not there. Which of the three answers a platform gives is not known for every version."""
+        gone = self.server.gone
+        return self.answer(200, b"<!DOCTYPE html><html>console</html>") if gone == "page" else self.answer(gone)
+
     def handle_any(self):
         nf, method, path = self.server, self.command, self.path.partition("?")[0]
         raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -284,6 +307,20 @@ class _Handler(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != "Bearer " + nf.token:
             return self.answer(401)
         nf.log.append((method, path))
+        if method not in ("GET", "HEAD") and nf.cut:
+            nf.changes += 1
+            if nf.changes == nf.cut[0]:
+                nf.dead = True
+                if nf.cut[1] == "before" or (nf.cut[1] == "half" and not upload):
+                    self.close_connection = True
+                    return None
+                if nf.cut[1] == "half":
+                    body = base64.b64decode(json.loads(raw))
+                    app_id, _, rel = path.removeprefix("/api/v1/apps/").partition("/files/")
+                    nf.files[app_id][rel] = body[:len(body) // 2]
+                    self.close_connection = True
+                    return None
+                self.answer = lambda *args: setattr(self, "close_connection", True)  # done, and nobody hears it
         if path == "/api/v1/point/configkeys" and method == "GET":
             asked = urllib.parse.parse_qs(self.path.partition("?")[2]).get("keys", [])
             return self.answer(200, json.dumps({"values": {k: nf.keys[k] for k in asked if k in nf.keys}}).encode())
@@ -291,23 +328,28 @@ class _Handler(BaseHTTPRequestHandler):
             if method == "POST":
                 nf.add_app(deploy_nf.nf_slug_from_name(json.loads(raw)["name"]), {})
                 return self.answer(200)
-            apps = [{"id": a, "status": "STATUS_INSTALLED"} for a in nf.files]
+            apps = [nf.shown(a) for a in nf.files]
             return self.answer(200, json.dumps({"applications": apps}).encode())
         if path.startswith("/api/v1/apps/static/"):
             app_id, _, rel = path.removeprefix("/api/v1/apps/static/").partition("/")
             body = nf.files.get(app_id, {}).get("static/" + rel)
             if body is not None and nf.no_content and method == "GET" and not rel.endswith("_files.json") and rel != deploy_nf.CONFIG:
                 return self.answer(405)
-            return self.answer(404) if body is None else self.answer(200, body)
+            return self.missing() if body is None else self.answer(200, body)
         app_id, _, rest = path.removeprefix("/api/v1/apps/").partition("/")
         if app_id not in nf.files:
             return self.answer(404)
         if rest.startswith("files/"):
             rel = rest.removeprefix("files/")
+            if method == "GET":
+                if nf.no_read:
+                    return self.answer(200, b"<!DOCTYPE html><html></html>")  # what the platform says to a path that it does not know
+                body = nf.held(app_id).get(rel)
+                return self.answer(500) if body is None else self.answer(200, json.dumps({"data": base64.b64encode(body).decode(), "totalCount": str(len(body))}).encode())
             if method == "DELETE":
                 if rel == nf.keep:
                     return self.answer(500)
-                return self.answer(200 if nf.files[app_id].pop(rel, None) is not None else 404)
+                return self.answer(200 if nf.files[app_id].pop(rel, None) is not None else 400)
             if nf.full_after is not None and nf.uploads >= nf.full_after:
                 return self.answer(507, b'{"error": "no space left on device"}')
             nf.uploads += 1
@@ -318,7 +360,7 @@ class _Handler(BaseHTTPRequestHandler):
             return self.answer(200)
         if rest == "hooks" and method == "POST":
             hook = json.loads(raw)
-            nf.hooks[app_id][hook["id"]] = hook
+            nf.hooks[app_id][hook["id"]] = {**nf.hooks[app_id].get(hook["id"], {}), **hook}
             return self.answer(200)
         if rest.startswith("hooks/"):
             hook, _, tail = rest.removeprefix("hooks/").partition("/")

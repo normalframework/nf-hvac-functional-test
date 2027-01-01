@@ -13,6 +13,7 @@ const { enable } = require('./edge_device.js');
 const twin = path.join(__dirname, '..', '..', 'energyplus-twin', 'edge');
 const service = require(path.join(twin, 'service.js'));
 const ports = require(path.join(twin, 'nf_ports.js'));
+const { createOutputs } = require(path.join(twin, 'nf_outputs.js'));
 const { createFakeOutputs } = require(path.join(twin, 'fake_outputs.js'));
 const { createHealth } = require(path.join(twin, 'health.js'));
 const DEVICE = { '/proc/meminfo': 'MemTotal: 945364 kB\nMemAvailable: 317440 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n', '/proc/loadavg': '0.52 0.44 0.40 1/210 4242', '/sys/class/thermal/thermal_zone0/temp': '53692' };
@@ -32,7 +33,7 @@ function createPage(folder, { config = {} } = {}) {
   const seen = () => { nf.see('u-zone', 68.2); nf.see('u-oat', 30); };
   seen();
   const points = ports.createPoints(nf.http, clock);
-  const edge = (allowed) => service.create({ clock, store: ports.createStore(nf.http), fakeOutputs: null, health: createHealth({ clock, cores: 4, read: (p) => DEVICE[p] }), inputs: ports.createInputs(nf.http, points), outputs: (c) => ports.createOutputs(nf.http, points, c, { allowed, pause: async () => undefined }) });
+  const edge = (allowed) => service.create({ clock, store: ports.createStore(nf.http), fakeOutputs: null, health: createHealth({ clock, cores: 4, read: (p) => DEVICE[p] }), inputs: ports.createInputs(nf.http, points), outputs: (c) => createOutputs(nf.http, points, c, { allowed, pause: async () => undefined }) });
   const named = Object.fromEntries([['zone', 'zone_temp'], ['heat', 'heat_call'], ['cool', 'cool_call']].map(([k, id]) => { const b = BINDINGS.find((x) => x.id === id); return [k, { name: b.real_point, pin: b.pin || pin('u-zone', 'ai.301') }]; }));
 
   /** What a person could find on the device. Each begins from a clean one. */

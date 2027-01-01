@@ -5,18 +5,32 @@
 'use strict';
 
 const cdl = require('../controller/thermostat_core.js');
+const Units = require('./units.js');
 
 const COMMAND_NAME = 'eplus-twin-output'; // the same name as in the page, so that only one of them can hold the outputs
 const LAYER = 'default';
 const PAGE = 200;
+const PERCENT = /^(%|percent|pct)$/i;
+const AT_ONCE = 50; // points in one address of a request
+const MOST_IN_ONE = 1000; // readings that the twin server takes in one request, MAX_POLL_ROWS in twin_server/inbox.py; a test compares them
+const PUSH_MS = 20000; // of a minute, for sending what waits
 const LIST_MS = 3600000;
 const SETTLE_READS = 8;
 const SETTLE_MS = 700;
-const F = /^(deg_?f|degrees?_?fahrenheit|°f|f)$/i;
-const C = /^(deg_?c|degrees?_?celsius|°c|c)$/i;
+const FRESH_MS = 45000; // what the platform says of a point in use is asked again each minute: its device, its unit and its marks can change at any time
+/** Marks of the platform that make a temperature useless. Others, such as noisy, are for people. */
+const BAD = { NEVER_REPORTED: 'never had a value', STALE: 'does not report any more', DEAD: 'does not report any more', SENTINEL_VALUE: 'shows the value of a broken sensor', OUT_OF_RANGE_HARD: 'is outside every possible range', RAILED_HIGH: 'stands at the end of its range', RAILED_LOW: 'stands at the end of its range' };
+const qualityProblem = (p) => { const bad = (p.quality_flags || p.qualityFlags || []).map((f) => String(f).replace('QUALITY_FLAG_', '')).find((f) => BAD[f]); return bad ? 'the platform marks it ' + bad + ': it ' + BAD[bad] : ''; };
+/** Other weather is not converted: it is sent in the unit that the twin server counts with, or not at all. */
+const WEATHER = {
+  outdoor_humidity: { unit: /^(%|%_?rh|percent(_?relative_?humidity)?)$/i, low: 0, high: 100 },
+  sun_direct: { unit: /^(w\/m2|w\/m²|watts?_?per_?square_?met(er|re))$/i, low: 0, high: 1500 }, // at a right angle to its rays
+  sun_diffuse: { unit: /^(w\/m2|w\/m²|watts?_?per_?square_?met(er|re))$/i, low: 0, high: 1500 }, // on the ground
+  wind_speed: { unit: /^(m\/s|meters?_?per_?second)$/i, low: 0, high: 75 },
+  wind_direction: { unit: /^(°|deg|degrees?|degrees?_?angular)$/i, low: 0, high: 360 }, // from where it blows, north is 0
+};
 
 const fault = (code, text) => Object.assign(new Error(text), { code });
-const status = (e) => e && e.response && e.response.status;
 const encode = (value) => Buffer.from(JSON.stringify(value), 'utf8').toString('base64');
 const decode = (raw) => JSON.parse(Buffer.from(raw, 'base64').toString('utf8'));
 
@@ -51,14 +65,16 @@ function pinProblem(p, pin) {
     if (String(is[key]) !== String(pin.device[key])) return 'it is on ' + deviceText(is) + ', reviewed was ' + deviceText({ id: '', net: 0, mac: '', adr: '', ...pin.device });
     compared += key === 'net' ? 0 : 1;
   }
+  if (compared && pin.unit !== undefined && String(p.units || '') !== String(pin.unit)) return 'its unit is ' + (p.units || 'not set') + ', reviewed was ' + (pin.unit || 'not set');
   return compared ? '' : 'the review did not record the device';
 }
 
 function createPoints(http, clock) {
   let list = null;
   let readAt = 0;
-  async function all() {
-    if (list && clock.now() - readAt < LIST_MS && clock.now() >= readAt) return list;
+  const known = new Map();
+  async function all(maxAge = LIST_MS) {
+    if (list && clock.now() - readAt < maxAge && clock.now() >= readAt) return list;
     const found = new Map();
     for (let page = 0; page < 200; page++) {
       const { data } = await http.get('/api/v1/point/points', { params: { layer: LAYER, page_size: PAGE, page_offset: page * PAGE } });
@@ -72,21 +88,50 @@ function createPoints(http, clock) {
     readAt = clock.now();
     return list;
   }
+  /** One point as the platform describes it now, or undefined. A platform that can not give single points is asked for its whole list. */
+  async function current(uuid) {
+    const had = known.get(uuid);
+    if (had && clock.now() - had.at < FRESH_MS && clock.now() >= had.at) return had.p;
+    let data = null;
+    try { ({ data } = await http.get('/api/v1/point/points-id', { params: { layer: LAYER, uuids: uuid } })); } catch (e) {
+      if (![400, 404, 405, 501].includes(e && e.response && e.response.status)) throw e;
+    }
+    const rows = data && typeof data === 'object' ? data.points || [] : await all(FRESH_MS);
+    const p = rows.find((x) => x.uuid === uuid);
+    known.set(uuid, { p, at: clock.now() });
+    return p;
+  }
+  /** Reviewed points of a big building in few requests, so that find() has them at hand. What does not come is asked for one by one. */
+  async function ahead(bindings) {
+    const wanted = [...new Set(bindings.filter((b) => b && b.pin && b.pin.uuid).map((b) => b.pin.uuid))].filter((uuid) => { const had = known.get(uuid); return !(had && clock.now() - had.at < FRESH_MS && clock.now() >= had.at); });
+    for (let i = 0; wanted.length > 1 && i < wanted.length; i += AT_ONCE) {
+      const q = new URLSearchParams({ layer: LAYER });
+      wanted.slice(i, i + AT_ONCE).forEach((uuid) => q.append('uuids', uuid));
+      let data;
+      try { ({ data } = await http.get('/api/v1/point/points-id?' + q)); } catch (e) {
+        if ([400, 404, 405, 501].includes(e && e.response && e.response.status)) return;
+        throw e;
+      }
+      if (!data || typeof data !== 'object') return;
+      for (const p of data.points || []) known.set(p.uuid, { p, at: clock.now() });
+    }
+  }
   /** One point. A reviewed one is found by its UUID and has to be the same as then. A name or object that fits several is refused. */
   async function find(binding, what) {
     if (!binding) throw fault('point_missing', 'no ' + what + ' is set');
-    const rows = await all();
     if (binding.pin) {
-      const p = rows.find((x) => x.uuid === binding.pin.uuid);
+      const p = await current(binding.pin.uuid);
       if (!p) throw fault('point_missing', 'the reviewed point is not on this platform any more');
       const why = pinProblem(p, binding.pin);
       if (why) throw fault('wrong_device', why);
       return p;
     }
-    const hits = rows.filter((p) => p.uuid === binding.name || p.name === binding.name || p.protocolId === binding.name);
+    const hits = (await all()).filter((p) => p.uuid === binding.name || p.name === binding.name || p.protocolId === binding.name);
     if (hits.length > 1) throw fault('point_ambiguous', hits.length + ' points match "' + binding.name + '" (' + [...new Set(hits.map((p) => deviceText(deviceOf(p))))].slice(0, 4).join(', ') + ')');
     if (!hits.length) throw fault('point_missing', 'no point matches "' + binding.name + '"');
-    return hits[0];
+    const p = await current(hits[0].uuid);
+    if (!p) throw fault('point_missing', 'no point matches "' + binding.name + '" any more');
+    return p;
   }
   /** The newest value of each point, in one request. */
   async function newest(points) {
@@ -105,27 +150,42 @@ function createPoints(http, clock) {
     }
     return out;
   }
-  return { all, find, newest };
+  return { all, ahead, find, newest };
 }
 
-function toC(value, unit) {
-  if (F.test(unit || '')) return ((value - 32) * 5) / 9;
-  if (C.test(unit || '')) return value;
-  throw fault('unit_unknown', 'the unit "' + (unit || 'none') + '" of the temperature is not known; set real_unit');
+/** A temperature in °C, for the decision and for what is sent on: there is no other conversion. Throws when it is not sure what the number means. */
+function temperature(id, value, binding, p) {
+  const { unit, problem } = Units.temperatureUnit({ device: p.units, reviewed: binding.pin && binding.pin.unit, binding: binding.real_unit });
+  if (problem) throw fault('unit_unknown', problem);
+  const value_c = Units.toC(value, unit);
+  const no = Units.valueProblem(id, value_c);
+  if (no) throw fault('sensor_range', no);
+  return value_c;
 }
 
-function createInputs(http, points) {
+/** A review names the device by its number and its address. One of them alone can be on another device after a change. */
+function wholeReview(binding) {
+  const d = binding && binding.pin && binding.pin.device;
+  if (binding && binding.pin && !(d && typeof d === 'object' && d.id && (d.mac || d.adr))) throw fault('wrong_device', 'the review did not record the whole device: its number and its address');
+}
+
+function createInputs(http, points, web = null) {
   const relayOf = async (binding, what) => {
     const p = await points.find(binding, what);
     return { p, state: await readRelay(http, p) };
   };
   return {
     async zone(config) {
+      wholeReview(config.zone);
       const p = await points.find(config.zone, 'zone temperature sensor');
       const seen = (await points.newest([p])).get(p.uuid);
       const out = { source: 'measured', name: p.name, object: p.protocolId, device: deviceText(deviceOf(p)) };
+      const bad = qualityProblem(p);
+      if (bad) return { ...out, error: bad, code: 'sensor_quality' };
       if (!seen) return { ...out, error: 'no value in the last 15 minutes', code: 'sensor_missing' };
-      return { ...out, value_c: toC(seen.value, config.zone.real_unit || p.units), at: seen.at };
+      try {
+        return { ...out, value_c: temperature('zone_temp', seen.value, config.zone, p), at: seen.at };
+      } catch (e) { return { ...out, error: e.message, code: e.code }; }
     },
     async relays(config) {
       const out = {};
@@ -134,25 +194,60 @@ function createInputs(http, points) {
       }
       return Object.keys(out).length ? out : null;
     },
-    /** What the twin gets: measured weather and sensors, and what the equipment was seen to do. A value that is not there is left out. */
+    /** What the twin gets: measured weather and sensors, and what the equipment was seen to do. A value that is not there or not sure is left
+     *  out, and `left_out` says which and why. */
     async telemetry(config, seen) {
       const rows = [];
       const add = (point, value, at, more) => { if (Number.isFinite(value) && Number.isFinite(at)) rows.push({ point, value, event: new Date(at).toISOString(), ...more }); };
       if (seen.mode === 'bench') return rows; // a simulated house is no measurement
+      rows.left_out = [];
+      rows.rooms = ['zone_temp', ...(config.sensors || []).filter((s) => s.room).map((s) => s.id)];
+      const leave = (point, why) => rows.left_out.push({ point, why: String(why) });
       if (!seen.zone.error) add('zone_temp', seen.zone.value_c, seen.zone.at);
+      else leave('zone_temp', seen.zone.error);
       const wanted = [];
-      for (const b of config.weather || []) {
-        const p = await points.find(b, b.id).catch(() => null);
-        if (p) wanted.push({ b, p });
+      const more = new Set(config.sensors || []); // rooms, coils, valves and running states
+      const listed = [...(config.weather || []), ...more];
+      let gone = null;
+      try { await points.ahead(listed); } catch (e) { gone = e; } // no answer: not asked again five hundred times
+      for (const b of listed) {
+        try {
+          if (gone) throw gone;
+          wholeReview(b);
+          wanted.push({ b, p: await points.find(b, b.id) });
+        } catch (e) { leave(b.id, e.message || e); }
       }
-      const values = wanted.length ? await points.newest(wanted.map((w) => w.p)) : new Map();
+      const values = new Map();
+      for (let i = 0; i < wanted.length; i += AT_ONCE) for (const [k, v] of await points.newest(wanted.slice(i, i + AT_ONCE).map((w) => w.p))) values.set(k, v);
       for (const { b, p } of wanted) {
         const v = values.get(p.uuid);
-        if (v) add(b.id, b.id === 'outdoor_temp' ? toC(v.value, b.real_unit || p.units) : v.value, v.at);
+        const bad = v ? qualityProblem(p) : 'no value in the last 15 minutes';
+        const rule = WEATHER[b.id];
+        if (bad) leave(b.id, bad);
+        else if (more.has(b) && /^(valve|status):|[.]damper_fraction$/.test(b.id)) {
+          const damper = b.id.endsWith('.damper_fraction');
+          const valve = damper || b.id.startsWith('valve:'); // both are percent on the device; the model has a damper from 0 to 1
+          if (valve && !PERCENT.test(String(b.real_unit || p.units || ''))) leave(b.id, 'its unit is ' + (b.real_unit || p.units || 'not set') + ' and not percent');
+          else if (!(valve ? v.value >= 0 && v.value <= 100 : v.value === 0 || v.value === 1)) leave(b.id, v.value + ' is no reading');
+          else add(b.id, damper ? v.value / 100 : v.value, v.at);
+        } else if (more.has(b) || b.id === 'outdoor_temp') {
+          try { add(b.id, temperature(b.id === 'outdoor_temp' ? b.id : b.room ? 'zone_temp' : 'equipment_temp', v.value, b, p), v.at); } catch (e) { leave(b.id, e.message); }
+        } else if (!rule) leave(b.id, 'the twin server knows no such weather');
+        else if (![p.units, b.real_unit].filter(Boolean).length || ![p.units, b.real_unit].filter(Boolean).every((u) => rule.unit.test(u))) leave(b.id, 'its unit is ' + (b.real_unit || p.units || 'not set'));
+        else if (!(v.value >= rule.low && v.value <= rule.high)) leave(b.id, v.value + ' is no reading');
+        else add(b.id, v.value, v.at);
       }
-      const on = (role) => { const r = seen.relays && seen.relays[role]; return r && !r.problem && (r.present === 0 || r.present === 1) ? r.present === 1 : null; };
+      if (web && config.web_weather) {
+        const linked = new Set((config.weather || []).map((b) => b.id)); // one source for each: a linked sensor that fails is not replaced
+        const w = rows.web_weather = await web.read(config.web_weather);
+        if (w.why && !linked.has('outdoor_temp')) leave('outdoor_temp', w.why);
+        for (const [id, value] of Object.entries(w.values || {})) if (!linked.has(id)) add(id, value, w.at, { source: 'web' }); // the twin server and its pages say so too
+      }
+      const on = (role) => { const r = seen.relays && seen.relays[role]; return r && !r.problem && Array.isArray(r.array) && r.array.length === 16 && (r.present === 0 || r.present === 1) ? r.present === 1 : null; };
       const heating = on('heat');
       const cooling = on('cool');
+      if (heating !== null) add('heat_relay', heating ? 1 : 0, seen.now); // read back from the device, not what was asked for
+      if (cooling !== null) add('cool_relay', cooling ? 1 : 0, seen.now);
       if (heating !== null && cooling !== null && !(heating && cooling)) { // the same translation as for the thermostat of the simulated house
         const c = cdl.commands({ heating, cooling }, seen.setpoints.heat_c, seen.setpoints.cool_c, 'auto');
         for (const [name, value] of Object.entries(c)) if (value !== null) add(name, value, seen.now);
@@ -190,28 +285,15 @@ async function readRelay(http, p) {
   return { name: p.name, object: p.protocolId, device: deviceText(deviceOf(p)), array, slot: at < 0 ? null : at + 1, present, at: Date.now() };
 }
 
-/** Real outputs. `allowed` is set by the program that is built, never by a setting: see hooks/edge_twin.js. */
-function createOutputs(http, points, config, { allowed, slot = 12, pause = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+/** What can be seen of the outputs. It reads, and it has nothing to write with: that is in nf_outputs.js, which a package that only watches leaves out. */
+function createOutputReads(http, points, config, { slot = 12, pause = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   const point = async (role) => {
     if (!config[role] || !config[role].pin) throw fault('not_approved', 'the ' + role + ' output is not reviewed');
     return points.find(config[role], role + ' output');
   };
-  const guard = () => { if (!allowed) throw fault('field_disabled', 'real outputs are switched off in this version'); };
   const read = async (role) => readRelay(http, await point(role));
   return {
-    kind: 'BACnet output', slot, allowed, read,
-    async start(seconds) {
-      guard();
-      try {
-        const { data } = await http.post('/api/v2/command', { name: COMMAND_NAME, duration: seconds + 's' });
-        return String(data.id);
-      } catch (e) { if (status(e) === 409) return null; throw e; }
-    },
-    async extend(id, until) {
-      guard();
-      try { await http.post('/api/v2/command/' + id, { new_expiration: new Date(until).toISOString() }); return true; } catch (e) { if (status(e) === 404) return false; throw e; }
-    },
-    async cancel(id) { try { await http.delete('/api/v2/command/' + id); } catch (e) { if (status(e) !== 404) throw e; } }, // giving back is always allowed
+    kind: 'BACnet output', slot, point, read,
     /** The active commands with our name, whoever started them: at most one, because the platform gives the name once. */
     async holders() {
       const found = [];
@@ -222,17 +304,6 @@ function createOutputs(http, points, config, { allowed, slot = 12, pause = (ms) 
         if (data.commands.length < PAGE) break;
       }
       return found;
-    },
-    async write(id, role) {
-      guard();
-      const p = await point(role);
-      const { data } = await http.post('/api/v2/command/write', { command_id: id, cancel_on_conflict: true, cancel_on_error: true, writes: [{ point: { uuid: p.uuid, layer: LAYER }, value: { real: 1 } }] });
-      if (!data || (data.errors && data.errors.length) || !(data.writes && data.writes.length)) throw fault('write_refused', p.name + ' did not take the command: ' + String((data && data.errors && data.errors[0] && data.errors[0].error && data.errors[0].error.message) || 'no confirmation'));
-    },
-    async clear(id, role) {
-      const p = await point(role);
-      const { data } = await http.post('/api/v2/command/clear', { command_id: id, clears: [{ point: { uuid: p.uuid, layer: LAYER } }] });
-      if (data && data.errors && data.errors.length) throw fault('release_refused', p.name + ' was not released');
     },
     async settle(role, on) {
       let seen = null;
@@ -246,24 +317,126 @@ function createOutputs(http, points, config, { allowed, slot = 12, pause = (ms) 
   };
 }
 
+/** The outputs of a package that only watches. What another version left behind is looked at. Nothing is ended here either: its lease ends it. */
+function createNoOutputs(http, points, config, options) {
+  const never = async () => { throw fault('watch_only', 'this package only watches and sends no command, also none that gives back'); };
+  return { ...createOutputReads(http, points, config, options), allowed: false, start: never, extend: never, cancel: never, write: never, clear: never };
+}
+
+/** For simulated relays that another version had in its own memory: they ended with it. */
+const NO_RELAYS = { kind: 'none', slot: 12, allowed: false, cancel: async () => {}, holders: async () => [], settle: async () => ({ present: 0, slot: null, array: Array(16).fill(null) }) };
+
+/** The platform for a hook that only watches: everything can be read, and only the records of this service can be written. `refused` counts the rest. */
+function watchOnly(http, may = (path, body) => path === '/api/v1/point/configkeys' && String(body && body.key).startsWith('energyplus-twin/edge/')) {
+  const gate = {
+    refused: 0,
+    get: (path, options) => http.get(path, options),
+    async post(path, body) {
+      if (!may(path, body)) { gate.refused++; throw fault('watch_only', 'this package only watches: POST ' + path + ' was not sent'); }
+      return http.post(path, body);
+    },
+  };
+  return gate;
+}
+
+const POINTS = ['zone', 'heat', 'cool', 'weather', 'web_weather', 'sensors', 'approval', 'twin_url', 'bench_start'];
+/** A stored configuration as a package that only watches uses it: times and setpoints count, the points and the mode are those of the package. */
+function watchConfig(stored, own) {
+  const kept = Object.fromEntries(Object.entries(stored || {}).filter(([k]) => !POINTS.includes(k)));
+  const { heat, cool, approval, ...points } = own; // a package that names an output is refused where it is built, and once more here
+  return { ...kept, ...points, mode: 'shadow' };
+}
+/** Why a package that only watches does not take this configuration; empty when it does. */
+function watchRefuses(given) {
+  const named = POINTS.filter((k) => given && given[k] !== undefined);
+  if (given && given.mode !== undefined && given.mode !== 'shadow') return 'this package only watches: the mode ' + given.mode + ' is not in it';
+  return named.length ? 'this package only watches: ' + named.join(', ') + ' come with the package and are not set here' : '';
+}
+
+/** Whether what was measured is enough to compare the simulation with the building. What is missing is named and never made up. */
+function comparison(rows, twin, rooms = []) {
+  const missing = [];
+  if (!twin) missing.push('the twin server');
+  if (!rows.some((r) => r.point === 'zone_temp' || rooms.includes(r.point))) missing.push('the zone temperature');
+  if (!rows.some((r) => r.point === 'outdoor_temp')) missing.push('the outdoor temperature');
+  if (!rows.some((r) => r.point === 'heating_setpoint_c')) missing.push('what the equipment does');
+  return missing.length ? { state: 'blocked', missing, text: 'Not possible, not known: ' + missing.join(', ') + '. The calls say what the thermostat would ask for, not what the equipment did' }
+    : { state: 'ready', missing, text: 'Possible: weather, zone and equipment are measured' };
+}
+
+/** The address of a twin server, or an error. A query, a login or a path into an API could lead a request of this hook to something else, also on this platform. */
+function twinAddress(given) {
+  const text = String(given || '').trim().replace(/\/+$/, '');
+  let url = null;
+  try { url = new URL(text); } catch { /* said below */ }
+  if (!url || !/^https?:$/.test(url.protocol)) throw new Error('twin_url is required, e.g. http://192.168.1.50:5010');
+  if (/[?#\\]/.test(text) || url.username || url.password || /^\/api(\/|$)/i.test(url.pathname) || /%2e|%2f/i.test(text)) throw new Error('twin_url must be the plain address of a twin server, e.g. http://192.168.1.50:5010');
+  return text;
+}
+
+/** The name under which a service sends: always the same for the same reviewed points, so that the twin server can tell its readings from those of others. '' without a review. */
+function senderOf(config) {
+  const pins = [config.zone, ...(config.sensors || [])].map((b) => b && b.pin && b.pin.uuid).filter(Boolean).sort();
+  return pins.length ? 'nf-edge-' + require('node:crypto').createHash('sha256').update(pins.join(' ')).digest('hex').slice(0, 16) : '';
+}
+
 /** The twin server: readings go out, the newest prediction and its score come back. */
-function createTwin(fetcher, url, token, timeoutMs = 5000) {
+function createTwin(fetcher, url, token, timeoutMs = 5000, now = () => Date.now(), sender = '') {
+  let base = null; // looked at when it is used, so that a wrong address is a silent simulator and not a failed minute
   const call = async (method, path, body) => {
-    const r = await fetcher(url + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), 'X-Control-Owner': 'edge-service', 'Idempotency-Key': Date.now().toString(36) + Math.random().toString(36).slice(2) }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
+    base = base || twinAddress(url);
+    const r = await fetcher(base + path, { method, redirect: 'error', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), 'X-Control-Owner': 'edge-service', 'Idempotency-Key': Date.now().toString(36) + Math.random().toString(36).slice(2) }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
     const answer = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error('twin server: ' + (answer.detail || answer.error || 'HTTP ' + r.status)), { status: r.status });
     return answer;
   };
-  let waiting = []; // what was not taken yet, at most an hour of it
+  let waiting = []; // what was not taken yet, at most an hour of it. A restart loses it
+  let discarded = 0; // too old to wait any longer
+  let rejected = 0; // refused by the twin server as it is, so it is not sent again
+  const lost = () => ({ ...(discarded ? { discarded } : {}), ...(rejected ? { rejected } : {}) });
   return {
     call,
+    /** What became of the readings. `sent` was delivered, and that proves nothing: `accepted` and `duplicates` are in the live link, the others are
+     *  not. `usable` is counted by the twin server: what it refused or marked before is none, however often it is sent. ok is true only when something is.
+     *  `rooms`: how many room temperatures of this service the link has taken, `session` which link that is, and `sender` the name of this service there. */
     push: async (readings) => {
-      waiting = [...waiting, ...readings].slice(-600);
-      if (!waiting.length) return { sent: 0 };
-      const sending = waiting.slice(0, 200);
-      const answer = await call('POST', '/api/live/readings', { readings: sending, sent_at: new Date().toISOString() });
-      waiting = waiting.slice(sending.length);
-      return { sent: sending.length, waiting: waiting.length, live: answer.live || null };
+      const left_out = { ...(readings.web_weather ? { web_weather: readings.web_weather } : {}), ...(readings.left_out && readings.left_out.length ? { left_out: readings.left_out } : {}) };
+      const all = [...waiting, ...readings];
+      waiting = all.slice(-Math.max(600, readings.length * 60));
+      discarded += all.length - waiting.length;
+      if (!waiting.length) return { sent: 0, ...left_out };
+      const began = now();
+      let sent = 0;
+      let live = null;
+      let session = null;
+      const counts = { accepted: 0, duplicates: 0, refused: 0, marked: 0, unknown: 0 };
+      let usable = 0;
+      const strange = new Set();
+      const taken = new Set();
+      while (waiting.length && (!sent || now() - began < PUSH_MS)) { // oldest first, one accepted batch after the other
+        const sending = waiting.slice(0, MOST_IN_ONE);
+        try {
+          const got = await call('POST', '/api/live/readings', { readings: sending, sent_at: new Date().toISOString(), ...(sender ? { sender } : {}) });
+          live = got.live || null;
+          if ((got.session || null) !== session) taken.clear();
+          session = got.session || null;
+          for (const k of Object.keys(counts)) counts[k] += Number(got[k === 'accepted' ? 'new' : k]) || 0;
+          usable += Number(got.usable) || 0;
+          for (const p of got.unknown_points || []) strange.add(p);
+          for (const p of got.taken_points || []) taken.add(p);
+        } catch (e) {
+          // 409: it answers and takes nothing now, or only its practice readings. That is no fault, and the readings wait as they do when it is gone.
+          if (e.status === 409) return { sent, waiting: waiting.length, live: null, ...counts, note: 'the twin server answers, and its live predictions are off or not for these readings (' + e.message + ')', ...lost(), ...left_out };
+          if ([400, 413, 422].includes(e.status)) { rejected += sending.length; waiting = waiting.slice(sending.length); }
+          throw Object.assign(e, { counts: { sent, ...counts, waiting: waiting.length, ...lost() } });
+        }
+        waiting = waiting.slice(sending.length);
+        sent += sending.length;
+      }
+      const ok = usable > 0;
+      const names = [...strange].slice(0, 10);
+      return { sent, ...counts, ok, error: ok ? '' : 'the twin server took none of ' + sent + ' readings' + (names.length ? '. Its live link does not know ' + names.join(', ') : ''), rooms: (readings.rooms || []).filter((r) => taken.has(r)).length, session, ...(sender ? { sender } : {}),
+        ...(names.length ? { unknown_points: names } : {}), waiting: waiting.length, live, ...lost(), ...left_out };
     },
   };
 }
@@ -291,4 +464,4 @@ function createBench(twin, clock, startAt = 'now') {
   };
 }
 
-module.exports = { COMMAND_NAME, UNREADABLE, createStore, createPoints, createInputs, createOutputs, createTwin, createBench, deviceOf, deviceText, pinProblem, toC };
+module.exports = { COMMAND_NAME, LAYER, MOST_IN_ONE, UNREADABLE, fault, createStore, createPoints, createInputs, createOutputReads, createNoOutputs, NO_RELAYS, watchOnly, watchConfig, watchRefuses, comparison, createTwin, senderOf, WEATHER, createBench, deviceOf, deviceText, pinProblem };

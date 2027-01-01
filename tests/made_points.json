@@ -1,0 +1,1 @@
+{"bindings": [{"id": "zone_temp", "real_point": "MADE ZONE TEMP", "real_unit": "F", "pin": {"uuid": "u-zone", "object": "ai.301", "device": {"id": "11", "mac": "0b0b011"}, "unit": "DEG_F"}}]}

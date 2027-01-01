@@ -12,7 +12,7 @@ Credentials come from NF_TOKEN or NF_USER / NF_PASS; nothing is stored in the re
 A redeploy first stops the simulation of the running hooks, then uploads the files that changed or that Normal
 Framework no longer serves as packaged. Short errors are retried, every static file is compared by its SHA-256
 (by size only when the content is not handed out, and that is said), and files that an earlier version left
-behind are deleted, also after a deploy that stopped halfway. Hooks can not be read back, so they are not compared.
+behind are deleted, also after a deploy that stopped halfway. This script does not compare hooks; edge_release.py reads them back.
 
 Keep the folder of every package that was installed: --from-package sends one again as it is, every file, which is
 how to go back. See EDGE_RUNBOOK.md.
@@ -25,6 +25,7 @@ import contextlib
 import gzip
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -33,6 +34,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -80,6 +82,7 @@ LEGACY_APP = "boptest-twin"
 EPLUS_APP, BOPTEST_HOOK, TWIN_HOOK, EDGE_HOOK = "energyplus-twin", "boptest-twin", "eplus-twin", "edge-twin"
 EPLUS_APP_SLUG_MISTAKE = "energyplus-digital-twin"  # NF 3.10.9 derived this from the old display name
 POINT_FLAGS = {"zoneTemp": "zone_temp", "ductTemp": "supply_air_temp", "heatRelay": "heat_call", "coolRelay": "cool_call"}  # flag -> id in energyplus-twin/bindings
+SITE_SERVER = 'name="site-source" content="server"'
 CONFIG = "twin_config.json"  # settings of the EnergyPlus page, so that its plain address works
 REVISION_LINE = "const HOOK_REVISION = 'source';"
 CONTROLLER = REPO / "energyplus-twin" / "controller" / "thermostat_core.js"  # the one copy of the CDL thermostat
@@ -97,13 +100,13 @@ def script_version(unity_static: Path) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
 
-def bundle_controller(hook: Path) -> None:
+def bundle_controller(hook: Path, controller: Path | None = None) -> None:
     """Put thermostat_core.js into the packaged hook in place of its require, so Normal Framework gets one self-contained file."""
     source = hook.read_text(encoding="utf-8").replace("\r\n", "\n")
     if source.count(CONTROLLER_BEGIN) != 1 or source.count(CONTROLLER_END) != 1:
         raise SystemExit("FAIL: eplus_twin.js has no shared controller markers")
     start, stop = source.index(CONTROLLER_BEGIN), source.index(CONTROLLER_END) + len(CONTROLLER_END)
-    core = CONTROLLER.read_text(encoding="utf-8").replace("\r\n", "\n")
+    core = (controller or CONTROLLER).read_text(encoding="utf-8").replace("\r\n", "\n")
     bundled = (f"{CONTROLLER_BEGIN}: bundled from energyplus-twin/controller/thermostat_core.js by deploy_nf.py. Do not edit here.\n"
                "const {\n  BAND_K, MARGIN_K, LIMITS_C, MINUTES_TO_PROVE, POWER_ON_W, POWER_OFF_W, thermostat, commands, proveResponse,\n"
                "} = (function () {\n  const module = { exports: {} };\n" + core.rstrip("\n") + "\n  return module.exports;\n})();\n"
@@ -111,32 +114,109 @@ def bundle_controller(hook: Path) -> None:
     hook.write_text(source[:start] + bundled + source[stop:], encoding="utf-8", newline="\n")
 
 
-EDGE_FILES = ("controller/thermostat_core.js", "edge/sequence_core.js", "edge/service.js", "edge/fake_outputs.js", "edge/health.js", "edge/nf_ports.js")
+EDGE_FILES = ("controller/thermostat_core.js", "edge/sequence_core.js", "edge/service.js", "edge/fake_outputs.js", "edge/health.js", "edge/units.js", "edge/nf_ports.js", "edge/web_weather.js", "edge/nf_outputs.js")
+OUTPUT_FILES = {"edge/nf_outputs.js", "edge/fake_outputs.js"}  # a package that only watches is built without them
+SHADOW_LINE = "const SHADOW_ONLY = false;"
 EDGE_BEGIN, EDGE_END = "// EDGE_MODULES_BEGIN", "// EDGE_MODULES_END"
 EDGE_DEFAULTS = "const DEFAULT_CONFIG = {};"
 
 
+# The weather of the live link, under its names; the same list as WEATHER in edge/nf_ports.js, which a test compares.
+WEATHER_IDS = ("outdoor_temp", "outdoor_humidity", "sun_direct", "sun_diffuse", "wind_speed", "wind_direction")
+
+
+def strange_weather(settings: dict | None) -> list[str]:
+    """Weather that no part of the live link stands for. One number for all of the sun can not be split into direct and diffuse without a guess."""
+    return [r["id"] for r in (settings or {}).get("bindings", []) if re.match(r"(outdoor|outside|sun|solar|wind|irradiance|weather)(_|$)", str(r.get("id"))) and r["id"] not in WEATHER_IDS]
+
+
 def edge_defaults(settings: dict | None) -> dict:
     """The points of the page for the edge service, by name. It watches with them; an output needs a reviewed configuration."""
+    if no := strange_weather(settings):
+        raise SystemExit(f"FAIL: the edge service knows no such weather: {', '.join(no)}. It takes {', '.join(WEATHER_IDS)}")
     rows = {r["id"]: r for r in (settings or {}).get("bindings", [])}
     point = lambda name: {"name": rows[name]["real_point"], **{k: rows[name][k] for k in ("real_unit", "pin") if rows[name].get(k)}}
     out = {"mode": "shadow", **{key: point(name) for key, name in (("zone", "zone_temp"), ("heat", "heat_call"), ("cool", "cool_call")) if name in rows}}
-    weather = [{"id": name, **point(name)} for name in rows if name.startswith("outdoor_") or name in ("wind_speed", "solar")]
-    return {**out, **({"weather": weather} if weather else {}), **({"twin_url": settings["twin"]} if (settings or {}).get("twin") else {})}
+    weather = [{"id": name, **point(name)} for name in WEATHER_IDS if name in rows]
+    # Under the names of the live predictions of the twin server. A room has the limits of a room sensor.
+    sensors = [{**point(name), "id": name.split(":", 1)[1] if name.startswith(("room:", "temp:", "damper:")) else name, **({"room": True} if name.startswith("room:") else {})}
+               for name in rows if name.startswith(("room:", "temp:", "damper:", "valve:", "status:")) or name == "supply_air_temp"]
+    # This side always brings the weather: each part from a reviewed sensor, or from the web when no such sensor is linked.
+    web = (settings or {}).get("web_weather", {})
+    if web is not False:
+        out["web_weather"] = web or True
+    return {**out, **({"weather": weather} if weather else {}), **({"sensors": sensors} if sensors else {}), **({"twin_url": settings["twin"]} if (settings or {}).get("twin") else {})}
 
 
-def bundle_edge(hook: Path, settings: dict | None = None) -> None:
+OUTPUT_IDS = ("heat_call", "cool_call")
+PIN = ("uuid", "object", "device", "unit")
+OUTPUT_CODE = (r"new_expiration", r"cancel_on_conflict", r"(?i)command_?id", r"(?i)writeproperty", r"\.delete\s*\(\s*['\"`]/api/")
+# The two ways in which these programs list the active commands. The address of the commands in any other place is refused, whatever is done with it there.
+OUTPUT_LIST = r"""(?x) \bhttp\.get\(\s*(['"`])/api/v2/command\1\s*,\s*\{\s*params\b
+    | (?<![\w$.])(?!(?:post|put|patch|delete|write)\b)[\w$]+\(\s*(['"`])/api/v2/command\2\s*\)\s*,\s*(['"`])command\ list\3"""
+
+
+UNIT_NAMES = {"F": ("f", "degf", "fahr", "degfahr", "fahrenheit", "degfahrenheit", "degreef", "degreesf", "degreefahrenheit", "degreesfahrenheit"),
+              "C": ("c", "degc", "cel", "degcel", "celsius", "degcelsius", "degreec", "degreesc", "degreecelsius", "degreescelsius")}
+
+
+def unit_of(text) -> str:
+    """C, F or nothing. The same names as in edge/units.js; a test compares the two."""
+    plain = re.sub(r"[\s_.°º-]", "", str(text or "").lower())
+    return next((unit for unit, names in UNIT_NAMES.items() if plain in names), "")
+
+
+def unit_problem(row: dict) -> str:
+    """Why it is not sure what a number of this temperature means."""
+    named = {who: str(text) for who, text in (("the review", (row.get("pin") or {}).get("unit")), ("real_unit", row.get("real_unit"))) if str(text or "").strip().upper() not in ("", "UNITS_UNKNOWN", "NO_UNITS")}
+    if not named:
+        return "has no unit"
+    if strange := [text for text in named.values() if not unit_of(text)]:
+        return f"has the unit {strange[0]}, which is no known unit of a temperature"
+    return "" if len({unit_of(text) for text in named.values()}) == 1 else "has two units: " + ", ".join(f"{who} says {text}" for who, text in named.items())
+
+
+def shadow_problems(settings: dict | None) -> list[str]:
+    """Why these settings do not fit a package that only watches. The points have to be known exactly: a name can move to another device."""
+    rows, no = (settings or {}).get("bindings", []), []
+    if named := [r["id"] for r in rows if r.get("id") in OUTPUT_IDS] + [k for k in ("heatRelay", "coolRelay") if (settings or {}).get(k)]:
+        no.append(f"it names an output: {', '.join(named)}")
+    if not any(r.get("id") == "zone_temp" or str(r.get("id")).startswith("room:") for r in rows):
+        no.append("it names no zone temperature (zone_temp, or room:<name> in a building with several)")
+    for row in rows:
+        pin = row.get("pin") or {}
+        if lost := [k for k in PIN if k not in pin or (k != "unit" and not pin[k])]:
+            no.append(f"{row.get('id')} has no reviewed {', '.join(lost)} (pin)")
+        elif not isinstance(pin["device"], dict) or not pin["device"].get("id") or not (pin["device"].get("mac") or pin["device"].get("adr")):
+            no.append(f"{row.get('id')} has no whole device in its review: its number (id) and its address (mac or adr)")
+        elif (str(row.get("id")).endswith("_temp") or str(row.get("id")).startswith(("room:", "temp:"))) and (why := unit_problem(row)):
+            no.append(f"{row['id']} {why}")
+    return no
+
+
+def output_code(root: Path) -> list[str]:
+    """Every place in the scripts and pages of a package that could command an output. To list the active commands is a read."""
+    texts = {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8", errors="replace") for p in sorted(root.rglob("*")) if p.is_file() and p.suffix in (".js", ".mjs", ".html")}
+    found = [f"{rel}: {pattern}" for rel, text in texts.items() for pattern in OUTPUT_CODE if re.search(pattern, text)]
+    return found + [f"{rel}: the address of the commands, and not to list them" for rel, text in texts.items() if re.search(r"(?i)v2/+command", re.sub(OUTPUT_LIST, "", text))]
+
+
+def bundle_edge(hook: Path, settings: dict | None = None, shadow_only: bool = False) -> None:
     """Put the files of the edge service into the packaged hook, each as it is, so that the device gets one self-contained file."""
     source = hook.read_text(encoding="utf-8").replace("\r\n", "\n")
     if any(source.count(mark) != 1 for mark in (EDGE_BEGIN, EDGE_END, EDGE_DEFAULTS)):
         raise SystemExit("FAIL: edge_twin.js has no edge markers")
     start, stop = source.index(EDGE_BEGIN), source.index(EDGE_END) + len(EDGE_END)
-    files = "".join(f"  {json.dumps(name)}: function (module, require) {{\n{(REPO / 'energyplus-twin' / name).read_text(encoding='utf-8').rstrip()}\n  }},\n" for name in EDGE_FILES)
+    files = "".join(f"  {json.dumps(name)}: function (module, require) {{\n{(REPO / 'energyplus-twin' / name).read_text(encoding='utf-8').rstrip()}\n  }},\n" for name in EDGE_FILES if not (shadow_only and name in OUTPUT_FILES))
     bundled = (f"{EDGE_BEGIN}: bundled from energyplus-twin by deploy_nf.py. Do not edit here.\nconst files = {{\n{files}}};\nconst loaded = {{}};\n"
                "function load(name) {\n  if (!loaded[name]) {\n    const module = { exports: {} };\n    loaded[name] = module;\n"
                "    files[name](module, (path) => path.startsWith('node:') ? require(path) : load(path.startsWith('./') ? name.replace(/[^/]*$/, '') + path.slice(2) : path.replace('../', '')));\n  }\n"
                f"  return loaded[name].exports;\n}}\n{EDGE_END}")
     source = source[:start] + bundled + source[stop:]
+    if shadow_only:
+        if source.count(SHADOW_LINE) != 1:
+            raise SystemExit("FAIL: edge_twin.js has no line for a package that only watches")
+        source = source.replace(SHADOW_LINE, SHADOW_LINE.replace("false", "true"))
     hook.write_text(source.replace(EDGE_DEFAULTS, f"const DEFAULT_CONFIG = {json.dumps(edge_defaults(settings), ensure_ascii=True)};"), encoding="utf-8", newline="\n")
 
 
@@ -222,26 +302,26 @@ def _build_alone(wait_s: float = 900):
                 msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
-def ensure_twin_built() -> Path:
-    """Build energyplus-twin/viewer when dist/ is missing or older than sources. Whoever comes second uses the build of the first."""
-    if not twin_viewer_dist_stale():
-        return TWIN / "dist"
+def ensure_twin_built(read_only: bool = False) -> Path:
+    """Build energyplus-twin/viewer when its folder is missing or older than sources. Whoever comes second uses the build of the first."""
+    dist = TWIN / ("dist-read-only" if read_only else "dist")
+    if not twin_viewer_dist_stale(dist):
+        return dist
     with _build_alone():
-        return _build_viewer()
+        return _build_viewer(dist)
 
 
-def _build_viewer() -> Path:
-    dist = TWIN / "dist"
+def _build_viewer(dist: Path) -> Path:
     if not twin_viewer_dist_stale(dist):
         return dist
     stale = (dist / "index.html").is_file()
     node = shutil.which("node") or (shutil.which("node.exe") if os.name == "nt" else None)
     if not node:
-        reason = "dist/ is older than viewer sources" if stale else "dist/ is missing"
+        reason = f"{dist.name}/ is older than viewer sources" if stale else f"{dist.name}/ is missing"
         raise SystemExit(f"FAIL: node required to build energyplus-twin/viewer ({reason}; run npm run build in that folder)")
     if stale:
-        print("energyplus-twin/viewer: dist/ is older than sources — rebuilding…", flush=True)
-    subprocess.run([node, str(TWIN / "scripts" / "build.mjs")], check=True)
+        print(f"energyplus-twin/viewer: {dist.name}/ is older than sources — rebuilding…", flush=True)
+    subprocess.run([node, str(TWIN / "scripts" / "build.mjs"), *(["--read-only"] if dist.name == "dist-read-only" else [])], check=True)
     if not (dist / "index.html").is_file():
         raise SystemExit(f"FAIL: twin viewer build did not produce {dist / 'index.html'}")
     if twin_viewer_dist_stale(dist):
@@ -270,17 +350,81 @@ def _claim(out: Path) -> None:
     print(f"note: the package before is in {kept}")
 
 
-def package(out: Path | None = None, engine: str = "energyplus", settings: dict | None = None) -> list[Path]:
+def unknown_points(settings: dict | None, doc: dict) -> list[str]:
+    """Points of the settings that the live link of this building does not know: the twin server would leave them out without a word. Weather and outputs have rules of their own."""
+    return [r["id"] for r in (settings or {}).get("bindings", []) if r["id"] not in doc["points"] and (r["id"] == "zone_temp" or r["id"].startswith(("room:", "temp:", "damper:", "valve:", "status:")))]
+
+
+def web_place(text: str) -> dict | bool:
+    """--web-weather: "off", or latitude,longitude."""
+    if text.strip().lower() == "off":
+        return False
+    try:
+        lat, lon = (float(x) for x in text.split(","))
+    except ValueError:
+        lat = lon = math.nan
+    if not (abs(lat) <= 90 and abs(lon) <= 180) or lat == lon == 0:
+        raise SystemExit('FAIL: --web-weather takes "off" or latitude,longitude, for example 41.98,-87.92')
+    return {"latitude": lat, "longitude": lon}
+
+
+def with_place(settings: dict | None, building: Path | None) -> dict | None:
+    """The place of the building model, for the web weather of a device where nobody set a location."""
+    web = (settings or {}).get("web_weather", {})
+    try:
+        place = json.loads(building.read_text(encoding="utf-8"))["model"]["place"] if building else None
+        place = {k: float(place[k]) for k in ("latitude", "longitude")} if place else None
+    except (OSError, ValueError, KeyError, TypeError):  # add_site says what is wrong with the file
+        place = None
+    return settings if web is False or not place else {**(settings or {}), "web_weather": {**(web or {}), "model": place}}
+
+
+def add_site(out: Path, building: Path, settings: dict | None) -> None:
+    """The page of one building, with the building package from the office beside it. Its one order is the hold of the thermostat, through the hook eplus-twin."""
+    try:
+        doc = json.loads(building.read_text(encoding="utf-8"))
+        good = doc["format"] == "building-package/v1" and doc["model"]["sha256"] == doc["model_sha256"] and doc["model"]["zones"] and all(doc["days"][s]["series"] for s in ("winter", "summer"))
+    except (OSError, ValueError, KeyError, TypeError):
+        good = False
+    if not good:
+        raise SystemExit(f"FAIL: {building} is no building package. Download it from the office app")
+    if not isinstance(doc.get("points"), list):
+        raise SystemExit(f"FAIL: {building} names no points, so nobody can tell whether your settings fit it. It is from an older office app: download it again")
+    if no := unknown_points(settings, doc):
+        raise SystemExit(f"FAIL: {building} has no such points: {', '.join(no[:10])}. Use the point list of the same building from the office app")
+    npm = shutil.which("npm")
+    if not npm:
+        raise SystemExit("FAIL: Node.js and npm are needed to build the page of the building")
+    with _build_alone():
+        subprocess.run([npm, "run", "build:simple"], cwd=TWIN, check=True, stdout=subprocess.DEVNULL)
+        shutil.copytree(TWIN / "dist-simple", out, ignore=shutil.ignore_patterns("office*"))
+    page = (out / "index.html").read_text(encoding="utf-8")
+    if page.count(SITE_SERVER) != 1:
+        raise SystemExit("FAIL: the page of the building does not say where its data is")
+    (out / "index.html").write_text(page.replace(SITE_SERVER, SITE_SERVER.replace("server", "packed")), encoding="utf-8", newline="\n")
+    (out / "building.json").write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8", newline="\n")
+    (out / "site.json").write_text(json.dumps({"twin": (settings or {}).get("twin") or ""}) + "\n", encoding="utf-8", newline="\n")
+
+
+def package(out: Path | None = None, engine: str = "energyplus", settings: dict | None = None, shadow_only: bool = False, building: Path | None = None) -> list[Path]:
     """Build a package in a fresh folder and give it its name when it is whole. A folder with other files is refused, for every caller.
 
-    A build that fails changes nothing. Default is EnergyPlus only; legacy-boptest adds BOPTEST + Unity (Lesson 10 teaching)."""
+    A build that fails changes nothing. Default is EnergyPlus only; legacy-boptest adds BOPTEST + Unity (Lesson 10 teaching).
+    shadow_only builds a package that only watches: no code in it commands an output, and only reviewed points are read."""
+    settings = with_place(settings, building)
+    if shadow_only and (engine != "energyplus" or (no := shadow_problems(settings))):
+        raise SystemExit("FAIL: a package that only watches is not built: " + ("; ".join(no) if engine == "energyplus" else "it has no BOPTEST pages"))
     out = Path(out or folder_of(engine))
     if out.is_dir() and any(out.iterdir()) and out.resolve() not in {p.resolve() for p in (OUT, LEGACY_OUT)}:
         raise SystemExit(f"FAIL: {out} is not empty. Nothing was changed; name a new or an empty folder")
     out.parent.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=".package-", dir=out.parent))
     try:
-        _build(work / "package", engine, settings)
+        _build(work / "package", engine, settings, shadow_only)
+        if building:
+            add_site(work / "package" / "static" / "site", building, settings)
+            if shadow_only and (found := output_code(work / "package")):
+                raise SystemExit(f"FAIL: the package that only watches has code that commands an output: {'; '.join(found)}")
         _claim(out)
         os.rename(work / "package", out)  # fails when a folder with files came there in between
     finally:
@@ -288,14 +432,14 @@ def package(out: Path | None = None, engine: str = "energyplus", settings: dict 
     return sorted(p for p in out.rglob("*") if p.is_file())
 
 
-def _build(out: Path, engine: str, settings: dict | None) -> None:
+def _build(out: Path, engine: str, settings: dict | None, shadow_only: bool = False) -> None:
     if engine == "legacy-boptest" and not (WEBGL / "index.html").is_file():
         raise SystemExit(f"FAIL: Lesson 5 viewer missing at {WEBGL}")
-    twin_dist = ensure_twin_built()
+    twin_dist = ensure_twin_built(shadow_only)
     shutil.copytree(APP_DIR / "hooks", out / "hooks")
     bundle_controller(out / "hooks" / "eplus_twin.js")
     if engine == "energyplus":
-        bundle_edge(out / "hooks" / "edge_twin.js", settings)
+        bundle_edge(out / "hooks" / "edge_twin.js", settings, shadow_only)
     else:
         (out / "hooks" / "edge_twin.js").unlink()
     # embed/ is the viewer as a library for other host pages; this page never asks for it, so the device does not get it.
@@ -308,6 +452,8 @@ def _build(out: Path, engine: str, settings: dict | None) -> None:
     if engine == "energyplus":
         shutil.copy2(APP_DIR / "app.json", out / "app.json")
         (out / "hooks" / "boptest_twin.js").unlink(missing_ok=True)
+        if shadow_only and (found := output_code(out)):
+            raise SystemExit(f"FAIL: the package that only watches has code that commands an output: {'; '.join(found)}")
         return
     unity_root = out / "static" / UNITY_DIR
     shutil.copytree(WEBGL, unity_root)
@@ -458,13 +604,17 @@ class MemoryGuard:
 
 def deploy(base: str, token: str = "", basic: str = "", engine: str = "all", settings: dict | None = None,
            bindings: dict | None = None, from_dir: Path | None = None, replaces: Path | None = None, room=lambda last=False: None,
-           way_back: bool = True, require_stop: bool = False) -> dict:
+           way_back: bool = True, require_stop: bool = False, remove: dict | None = None, held=None, record=lambda step, **more: None) -> dict:
     """With from_dir, send that retained package unchanged and in full, without trusting the server's file list.
 
     replaces names the package whose install did not finish, so that the files only it has are removed too.
     room is asked before the first change, before every file and after the restart; it ends the install when the device has too little memory.
     With from_dir it only warns, because a way back that is refused leaves the device with half a package. way_back=False is for a reviewed
     package that goes forward: then too little memory ends it.
+    remove is the whole list of files that may be deleted, each with the SHA-256 that it must have right before (None: it was being written when
+    a release broke off). Then no list on the device and no old name adds one to it. held(path) tells what the device has. edge_release.py gives both.
+    record is told every step before it is taken. The file list is published last but for the restart: a device that shows the whole list has
+    every file and every hook of it.
     """
     if from_dir and (settings or bindings):
         raise SystemExit("FAIL: a retained package is sent as it is; it takes no new settings or bindings")
@@ -498,6 +648,7 @@ def deploy(base: str, token: str = "", basic: str = "", engine: str = "all", set
     static = f"/api/v1/apps/static/{app_id}/"
 
     def upload(rel: str, content: bytes) -> None:
+        record("send", file=rel)
         call("POST", f"/api/v1/apps/{app_id}/files/{rel}", base64.b64encode(content).decode("ascii"))
 
     by_size: list[str] = []
@@ -533,6 +684,15 @@ def deploy(base: str, token: str = "", basic: str = "", engine: str = "all", set
             print(f"note: {name} on Normal Framework can not be read as a list")
         return empty
 
+    def as_reviewed(rel: str) -> bool:
+        """The file is there and may go. Another content ends the release: somebody else wrote it."""
+        has = held(rel)
+        if has is not None and remove[rel] not in (None, has):
+            raise SystemExit(f"FAIL: {rel} is not the file that was reviewed. It was not deleted, and the release ends here")
+        return has is not None
+
+    for rel in remove or ():
+        as_reviewed(rel)
     apps = call("GET", "/api/v1/apps").get("applications", [])
     stopped, before, owned = "new app", {}, []
     if any(a.get("id") == app_id for a in apps):
@@ -541,11 +701,13 @@ def deploy(base: str, token: str = "", basic: str = "", engine: str = "all", set
         hooks = [(TWIN_HOOK, "eplus_twin.js")]
         if engine == "legacy-boptest":
             hooks.insert(0, (BOPTEST_HOOK, "boptest_twin.js"))
+        record("stop")
         states = [stop_session(call, app_id, hook) for hook, file in hooks
                   if f"hooks/{file}" in before or (not before and hook in (BOPTEST_HOOK, TWIN_HOOK))]
         if require_stop and (not states or any(state != "STATE_SUCCESS" for state in states)):
             raise SystemExit(f"FAIL: session stop was not confirmed ({', '.join(states)}). No package files were sent")
         stopped = ", ".join(states)
+        record("stopped", ok=bool(states) and all(state == "STATE_SUCCESS" for state in states), states=states)
     else:
         if eplus:
             app_id, stopped = ensure_eplus_app(call, manifest)
@@ -562,7 +724,7 @@ def deploy(base: str, token: str = "", basic: str = "", engine: str = "all", set
     extra = [p.relative_to(replaces).as_posix() for p in replaces.rglob("*") if p.is_file() and p.name != "app.json"] if replaces else []
     served = [rel for rel in local if rel.startswith("static/")]
     changed = [rel for rel in local if from_dir or before.get(rel) != digest[rel] or (rel in served and differs(rel))]
-    known = set(before) | set(owned) | set(extra)
+    known = set(before) | set(owned) | set(extra) if remove is None else set(remove)
     stale = sorted(known - set(local))
     if changed or stale:
         upload(OWNED, json.dumps(sorted(known | set(local))).encode("utf-8"))  # before anything changes
@@ -577,8 +739,22 @@ def deploy(base: str, token: str = "", basic: str = "", engine: str = "all", set
                 raise SystemExit(f"FAIL: Normal Framework serves {rel} {problem}; run deploy_nf.py again")
     if by_size:
         print(f"note: Normal Framework did not hand out {len(by_size)} file(s); they were compared by size only")
+    for hook in manifest["hooks"]:
+        record("hook", hook=hook["id"])
+        call("POST", f"/api/v1/apps/{app_id}/hooks", hook)
+    if eplus:  # a hook of ours that this package does not have, for example the scheduled one after a rollback. Before its file goes
+        for old_hook in sorted({BOPTEST_HOOK, EDGE_HOOK} - {h["id"] for h in manifest["hooks"]}):
+            record("unhook", hook=old_hook)
+            try:
+                call("DELETE", f"/api/v1/apps/{app_id}/hooks/{old_hook}")
+            except urllib.error.HTTPError as exc:
+                if exc.code not in (400, 404):
+                    raise
     removed, left = [], []
-    for rel in sorted(set(stale) | (set(LEFTOVERS) - set(local))):
+    for rel in sorted(set(stale) | (set(LEFTOVERS) - set(local))) if remove is None else stale:
+        if remove is not None and not as_reviewed(rel):
+            continue
+        record("delete", file=rel)
         try:
             call("DELETE", f"/api/v1/apps/{app_id}/files/{rel}")
             removed.append(rel)
@@ -591,21 +767,36 @@ def deploy(base: str, token: str = "", basic: str = "", engine: str = "all", set
         if left:
             upload(OWNED, json.dumps(sorted(set(local) | set(left))).encode("utf-8"))  # for the next deploy
         else:
+            record("delete", file=OWNED)
             call("DELETE", f"/api/v1/apps/{app_id}/files/{OWNED}")
-    for hook in manifest["hooks"]:
-        call("POST", f"/api/v1/apps/{app_id}/hooks", hook)
-    if eplus:  # a hook of ours that this package does not have, for example the scheduled one after a rollback
-        for old_hook in {BOPTEST_HOOK, EDGE_HOOK} - {h["id"] for h in manifest["hooks"]}:
-            try:
-                call("DELETE", f"/api/v1/apps/{app_id}/hooks/{old_hook}")
-            except urllib.error.HTTPError as exc:
-                if exc.code not in (400, 404):
-                    raise
+    record("restart")
     call("PATCH", f"/api/v1/apps/{app_id}/restart", {})
     room(True)
     return {"app_id": app_id, "session_stop": stopped, "files_uploaded": len(changed), "files_unchanged": len(local) - len(changed),
             "old_files_removed": removed, "checked_by_size_only": by_size,
             "viewer": f"{base.rstrip('/')}/api/v1/apps/static/{app_id}/index.html"}
+
+
+LOOPBACK = ("127.0.0.1", "localhost", "[::1]", "::1")
+DEVICE_LAYERS = "hpl:"  # the layers in which the drivers of BACnet, Modbus and other field devices keep their points
+
+
+def in_place_problem(base: str, token: str, basic: str, app_id: str, disposable: bool) -> str:
+    """Why this command may not write to the platform. An app that is there is replaced by edge_release.py only, which looks, asks for an approval
+    and keeps the way back. A test instance is one that a person calls disposable, on this computer, without a single point of a field device."""
+    apps = api(base, "GET", "/api/v1/apps", token=token, basic=basic).get("applications", [])
+    if not any(a.get("id") == app_id for a in apps):
+        return ""
+    if not disposable:
+        return f"{app_id} is installed there already. Replace it with edge_release.py (EDGE_RUNBOOK.md), or say --disposable-instance for a test instance that nobody needs"
+    if urllib.parse.urlsplit(base).hostname not in LOOPBACK:
+        return "a disposable instance is on this computer, and this address is not"
+    layers = {x.get("name"): x.get("pointCount") for x in api(base, "GET", "/api/v1/point/layers", token=token, basic=basic).get("layers") or []}
+    field = {name: count for name, count in layers.items() if str(name).startswith(DEVICE_LAYERS)}
+    if not field:
+        return "it does not say whether it has points of field devices"
+    used = sorted(name for name, count in field.items() if str(count) != "0")
+    return f"it has points of field devices ({', '.join(used)}), so it is no disposable instance" if used else ""
 
 
 def main() -> int:
@@ -621,28 +812,39 @@ def main() -> int:
     ap.add_argument("--heat-relay", dest="heatRelay", help="binary output for the heating call: name, bo.<n> or UUID")
     ap.add_argument("--cool-relay", dest="coolRelay", help="binary output for the cooling call")
     ap.add_argument("--bindings", type=Path, help="bindings file with real_point filled in (energyplus-twin/bindings)")
+    ap.add_argument("--web-weather", dest="web_weather", type=web_place, help='location for the weather from the web (Open-Meteo), as latitude,longitude. "off": no request to the internet. Without it the location of the site in Normal Framework counts, then that of the building model. A linked outdoor sensor is used instead of its part')
     ap.add_argument("--from-package", type=Path, help="send this retained package as it is (rollback)")
     ap.add_argument("--replaces", type=Path, help="with --from-package: the package whose install failed; its extra files are removed")
     ap.add_argument("--memory-command", help=f"command that prints the free memory of the device in MB; the install stops below {MIN_MEMORY_MB}")
+    ap.add_argument("--building", type=Path, help="with --package-only: building package of the office app; its page is at site/ in the package. It holds the shape of the building, so keep the result private")
+    ap.add_argument("--shadow-only", action="store_true", help="with --package-only: a package without any code that commands an output. This is the one that edge_release.py takes")
+    ap.add_argument("--disposable-instance", action="store_true", help="replace an installed app without a review: only on a test instance of this computer that has no points of field devices")
     args = ap.parse_args()
     if args.replaces and not (args.from_package and args.replaces.is_dir()):
         raise SystemExit("FAIL: --replaces needs --from-package and an existing folder")
     if args.from_package and args.package_only:
         raise SystemExit("FAIL: --from-package sends a package; --package-only builds one")
-    settings = {k: getattr(args, k) for k in ("twin", *POINT_FLAGS) if getattr(args, k) is not None}
+    settings = {k: getattr(args, k) for k in ("twin", "web_weather", *POINT_FLAGS) if getattr(args, k) is not None}
     bindings = json.loads(args.bindings.read_text(encoding="utf-8")) if args.bindings else None
+    if args.shadow_only and not args.package_only:
+        raise SystemExit("FAIL: --shadow-only builds a package; edge_release.py brings it to a device")
     if args.out and not args.package_only:
         raise SystemExit("FAIL: --out needs --package-only")
+    if args.building and (not args.package_only or args.engine != "energyplus"):
+        raise SystemExit("FAIL: --building needs --package-only and the energyplus engine")
     if args.package_only:
         out = args.out or folder_of(args.engine)
-        files = package(out, engine=args.engine, settings=point_settings({}, settings, bindings))
+        files = package(out, engine=args.engine, settings=point_settings({}, settings, bindings), shadow_only=args.shadow_only, building=args.building)
         size = sum(p.stat().st_size for p in files)
         print(f"PASS: packaged {len(files)} files ({size / 1e6:.1f} MB) into {out}")
         return 0
     user, pw = os.environ.get("NF_USER", ""), os.environ.get("NF_PASS", "")
+    target = json.loads((args.from_package / "app.json").read_text(encoding="utf-8"))["id"] if args.from_package else EPLUS_APP if args.engine == "energyplus" else LEGACY_APP
+    if why := in_place_problem(args.url, os.environ.get("NF_TOKEN", ""), f"{user}:{pw}" if user and pw else "", target, args.disposable_instance):
+        raise SystemExit(f"REFUSED, nothing was sent: {why}")
     print(json.dumps(deploy(args.url, os.environ.get("NF_TOKEN", ""), f"{user}:{pw}" if user and pw else "",
                             args.engine, settings, bindings, args.from_package, args.replaces,
-                            MemoryGuard(args.memory_command) if args.memory_command else lambda: None), indent=2))
+                            MemoryGuard(args.memory_command) if args.memory_command else lambda last=False: None), indent=2))
     return 0
 
 

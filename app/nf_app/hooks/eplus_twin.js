@@ -25,6 +25,8 @@ const {
 } = require('../../../../../energyplus-twin/controller/thermostat_core.js');
 // SHARED_CONTROLLER_END
 const ANSWER_CHARS = 6000;
+const EDGE_HOLD = 'energyplus-twin/edge/hold'; // the records of the edge service; a test compares the names
+const EDGE_AUDIT = 'energyplus-twin/edge/orders-audit';
 
 const fresh = () => ({
   url: null, runId: null, clock: null, owner: null, status: 'idle', heatSpC: 20, coolSpC: 22, fan: 'auto',
@@ -36,7 +38,16 @@ let busy = null;
 
 const message = (e) => String(e && e.message ? e.message : e);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const clean = (url) => String(url || '').replace(/\/+$/, '');
+/** The address of a twin server, or an error. A query, a login or a path into an API could lead a request of this hook to something else, also on this platform. */
+function twinAddress(given) {
+  const text = String(given || '').trim().replace(/\/+$/, '');
+  let url = null;
+  try { url = new URL(text); } catch { /* said below */ }
+  if (!url || !/^https?:$/.test(url.protocol)) throw new Error('twin_url is required, e.g. http://192.168.1.50:5010');
+  if (/[?#\\]/.test(text) || url.username || url.password || /^\/api(\/|$)/i.test(url.pathname) || /%2e|%2f/i.test(text)) throw new Error('twin_url must be the plain address of a twin server, e.g. http://192.168.1.50:5010');
+  return text;
+}
+const runName = (id) => { if (!/^[\w-]{1,64}$/.test(String(id))) throw new Error('run_id is not the name of a run'); return String(id); };
 
 async function call(method, path, body, timeoutMs = 30000) {
   let res;
@@ -51,6 +62,7 @@ async function call(method, path, body, timeoutMs = 30000) {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
+      redirect: 'error', // an answer that leads elsewhere, for example back to this platform, is not followed
     });
     answer = await res.json();
   } catch (e) {
@@ -118,8 +130,7 @@ async function stopRun() {
 }
 
 async function start(args) {
-  const url = clean(args.twin_url || session.url);
-  if (!/^https?:\/\//.test(url)) throw new Error('twin_url is required, e.g. http://192.168.1.50:5010');
+  const url = twinAddress(args.twin_url || session.url);
   const clock = String(args.clock || 'live');
   if (!['live', 'fast'].includes(clock)) throw new Error('clock must be live or fast');
   const hours = number(args, 'hours', 24);
@@ -158,7 +169,7 @@ const write = (inputs) => call('POST', '/api/runs/' + session.runId + '/inputs',
 async function adopt(args) {
   if (session.runId) return;
   if (!args.run_id || !args.twin_url) throw new Error('no run; action=start first');
-  Object.assign(session, fresh(), { url: clean(args.twin_url), runId: String(args.run_id), clock: String(args.clock || 'live'), owner: args.owner ? String(args.owner) : null, status: 'running' });
+  Object.assign(session, fresh(), { url: twinAddress(args.twin_url), runId: runName(args.run_id), clock: String(args.clock || 'live'), owner: args.owner ? String(args.owner) : null, status: 'running' });
   try { await readLatest(); } catch (e) { session.runId = null; throw e; }
 }
 
@@ -237,6 +248,7 @@ const snapshot = () => ({
 async function runHook({ sdk, globalVariables, args } = {}) {
   args = args || {};
   const action = String(args.action || 'status');
+  if (action === 'hold' || action === 'resume') return holdThermostat(sdk.http, action, args);
   if (action === 'status') return { ok: true, action, ...snapshot() };
   if (busy) throw new Error('another action is still running (' + busy + ')');
   const owner = args.owner ? String(args.owner) : null;
@@ -247,7 +259,7 @@ async function runHook({ sdk, globalVariables, args } = {}) {
     if (action === 'start') await start(args);
     else if (action === 'run' || action === 'control') await work(action, args);
     else if (action === 'stop') {
-      if (!session.runId && args.run_id && args.twin_url) Object.assign(session, { url: clean(args.twin_url), runId: String(args.run_id) });
+      if (!session.runId && args.run_id && args.twin_url) Object.assign(session, { url: twinAddress(args.twin_url), runId: runName(args.run_id) });
       extra = { stop: await stopRun() };
       session.status = 'stopped';
       session.memory = { heating: false, cooling: false };
@@ -261,6 +273,37 @@ async function runHook({ sdk, globalVariables, args } = {}) {
   } finally {
     busy = null;
   }
+}
+
+/**
+ * The arrows of the site page. The edge service runs on a schedule, and the platform promises a direct call only for a hook like this one.
+ * This stores the setpoints where the edge service reads them (the same record as its own action hold, see energyplus-twin/edge/service.js).
+ * It switches nothing: the thermostat there checks them again and decides at its next minute.
+ */
+async function holdThermostat(http, action, args) {
+  const by = String(args.by || '').trim().slice(0, 80);
+  if (!by) throw new Error('by is required: who asks for this?');
+  const now = Date.now();
+  const row = { at: now, what: action, by };
+  const id = String(args.hold_id || args.request_id || '').slice(0, 80); // the page finds its own order again by this, also when no answer reaches it
+  let hold = { id, by };
+  if (action === 'hold') {
+    const [heat, cool, hours] = [args.heat_c, args.cool_c, args.hours === undefined ? 2 : args.hours].map((v) => (String(v === undefined || v === null ? '' : v).trim() === '' ? NaN : Number(v)));
+    if (!(heat >= LIMITS_C.low && cool <= LIMITS_C.high && cool - heat >= LIMITS_C.gap - 1e-6)) throw new Error('setpoints must stay from ' + LIMITS_C.low + ' to ' + LIMITS_C.high + ' °C, heating at least ' + LIMITS_C.gap + ' K below cooling');
+    if (!(hours > 0 && hours <= 24)) throw new Error('hours must be more than 0 and at most 24');
+    hold = { heat_c: heat, cool_c: cool, until: now + hours * 3600000, by, id };
+    row.why = heat + ' / ' + cool + ' °C';
+  }
+  const url = '/api/v1/point/configkeys';
+  const set = (key, value) => http.post(url, { key, value: Buffer.from(JSON.stringify(value)).toString('base64') });
+  await set(EDGE_HOLD, hold);
+  let audited = true;
+  try { // the order is in force from here on: a missing line in the list does not make it fail
+    const { data } = await http.get(url, { params: { keys: EDGE_AUDIT } });
+    const raw = data && data.values && data.values[EDGE_AUDIT];
+    await set(EDGE_AUDIT, [...(raw ? JSON.parse(Buffer.from(raw, 'base64').toString()) : []), row].slice(-200));
+  } catch { audited = false; }
+  return { ok: true, action, hold, audited };
 }
 
 /** Normal Framework drops return values, so the answer travels as log events of the run (same as boptest_twin.js). */

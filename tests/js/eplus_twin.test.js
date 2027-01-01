@@ -124,3 +124,31 @@ test('a server that has gone does not block a start on another one', async () =>
     await act({ action: 'stop', owner: 'a' });
   } finally { await two.close(); }
 });
+
+test('only the plain address of a twin server and the plain name of a run are taken, before anything is sent', async (t) => {
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (url) => { asked.push(String(url)); throw new Error('no answer'); });
+  for (const twin_url of ['ftp://made:1', 'made:5010', 'http://made:1?x=', 'http://made:1/#', 'http://a:b@made:1', 'http://made:1/api/v2/command/write', 'http://made:1/api/v2/command?x=', 'http://made:1/API/v2', 'http://made:1/x/..%2fapi', 'http://made:1\\api', 'http://made:1/x/../api/v2/command']) {
+    await assert.rejects(act({ action: 'start', twin_url, clock: 'live', takeover: true }), /twin_url/, twin_url);
+    await assert.rejects(act({ action: 'control', twin_url, run_id: 'r1', clock: 'live', takeover: true }), /twin_url|no run/, twin_url);
+  }
+  for (const run_id of ['../../v2/command/1', 'r1/../..', 'r1?x=', '%2e%2e']) await assert.rejects(act({ action: 'control', twin_url: 'http://made:1', run_id, clock: 'live', takeover: true }), /run_id/, run_id);
+  assert.deepEqual(asked, []);
+  await assert.rejects(act({ action: 'start', twin_url: 'http://made:1/twin/', clock: 'live', takeover: true }), /no answer/); // behind a path of its own is fine
+  assert.equal(asked[0], 'http://made:1/twin/api/runs');
+});
+
+test('a twin server that sends the hook elsewhere is not followed', async () => {
+  const got = [];
+  const platform = http.createServer((q, r) => { got.push(q.method + ' ' + q.url); r.end('{}'); });
+  await new Promise((ok) => platform.listen(0, '127.0.0.1', ok));
+  const twin = http.createServer((q, r) => { r.writeHead(307, { Location: `http://127.0.0.1:${platform.address().port}/api/v2/command` }); r.end(); });
+  await new Promise((ok) => twin.listen(0, '127.0.0.1', ok));
+  const url = 'http://127.0.0.1:' + twin.address().port;
+  try {
+    await assert.rejects(act({ action: 'start', twin_url: url, clock: 'live', takeover: true }), /twin server/);
+    const ports = require(path.resolve(__dirname, '..', '..', 'energyplus-twin', 'edge', 'nf_ports.js'));
+    await assert.rejects(ports.createTwin(fetch, url, '').push([{ point: 'zone_temp', value: 20 }]));
+    assert.deepEqual(got, []);
+  } finally { for (const s of [platform, twin]) { s.closeAllConnections(); await new Promise((ok) => s.close(ok)); } }
+});

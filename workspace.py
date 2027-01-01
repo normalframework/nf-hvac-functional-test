@@ -59,6 +59,8 @@ def main():
             run(viewer, npm, *args)
         run(dest / LESSON, sys.executable, "deploy_nf.py", "--engine", "energyplus", "--package-only",
             "--out", dest / "package")
+        run(dest / LESSON, sys.executable, "deploy_nf.py", "--package-only", "--shadow-only", "--bindings", dest / "tests" / "made_points.json",
+            "--out", dest / "package-watch-only")
         modules = sorted(p.stem for p in (ROOT / "tests").glob("test_*.py") if (dest / "tests" / p.name).exists())
         if not modules:
             raise SystemExit("Missing platform tests")

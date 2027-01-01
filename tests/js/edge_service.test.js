@@ -9,6 +9,7 @@ const edge = path.join(root, 'energyplus-twin', 'edge');
 const core = require(path.join(edge, 'sequence_core.js'));
 const service = require(path.join(edge, 'service.js'));
 const nfPorts = require(path.join(edge, 'nf_ports.js'));
+const { createOutputs } = require(path.join(edge, 'nf_outputs.js'));
 const { createFakeOutputs } = require(path.join(edge, 'fake_outputs.js'));
 const { createDouble } = require('./nf_edge_double.js');
 
@@ -215,7 +216,7 @@ function stalled(d, what = 'write') {
   let first = true;
   const points = nfPorts.createPoints(d.nf.http, d.clock);
   gate.edge = d.instance({ outputs: (c) => {
-    const real = nfPorts.createOutputs(d.nf.http, points, c, { allowed: true, pause: async () => {} });
+    const real = createOutputs(d.nf.http, points, c, { allowed: true, pause: async () => {} });
     return { ...real, [what]: async (...args) => { if (first) { first = false; gate.here(); await held; } return real[what](...args); } };
   } });
   return gate;

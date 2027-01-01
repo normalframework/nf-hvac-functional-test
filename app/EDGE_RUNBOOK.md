@@ -2,7 +2,7 @@
 
 [Lesson 10](README.md) | [Twin viewer](https://github.com/bbartling/open-building-twin/blob/main/energyplus-twin/viewer/README.md) | [Operating the twin service](https://github.com/bbartling/open-building-twin/blob/main/energyplus-twin/OPERATIONS.md)
 
-**Nothing has been deployed with this runbook.** It was written from the code and rehearsed on one computer against a disposable test double on `127.0.0.1`. No device, no Normal Framework server and no BACnet network was contacted.
+**Nothing has been deployed with this runbook.** It was written from the code and rehearsed on one computer: against a disposable test double on `127.0.0.1`, and against an isolated Normal Framework 3.10 without a way out of its network. No device and no BACnet network was contacted.
 
 Only the static app `energyplus-twin` (viewer and `eplus-twin` hook) goes to the device. EnergyPlus and the twin server stay on their own host and do not depend on Normal Framework. Commands below run on your PC, in `demystifying-modelica-boptest-cdl/labs/tutorial10`, unless they say "on the device". Replace `<edge-host>`, `<twin-host>` and `<kept>`.
 
@@ -23,35 +23,120 @@ It proves, for `deploy_nf.py` as it is in this checkout:
 - After a lost connection, a full disk or a damaged file, the retained earlier package restores files, file list and hooks byte for byte. A wrong token changes nothing.
 - A second install of the same package changes no file. It still stops the hook's simulation and restarts the app.
 
-It does **not** prove anything about Normal Framework. The test double answers only the calls that `deploy_nf.py` makes, as that script expects them. It does not run the hook, draw the page, use the device's memory or disk, or enforce real permissions.
+It does **not** prove anything about Normal Framework. The test double answers only the calls that these scripts make, in the shape that the API definitions of Normal Framework 3.10 give. It does not run the hook, draw the page, use the device's memory or disk, or enforce real permissions.
 
 Limits of the deployer:
 
-- It can not read hooks back, so it does not compare them. It trusts its own list for them.
+- It does not compare hooks. It trusts its own list for them. `edge_release.py` reads hook files and registered hooks back and compares both.
 - If Normal Framework does not hand out a page file (HTTP 403, 405 or 501 on reading it), only its size is compared. The deployer says so, and lists the files in `checked_by_size_only`. Then a damaged file of the right size passes.
 - It writes files in place, one by one. An install that stops halfway leaves a mix of two versions. Roll back, or finish the install; do not leave it.
 - If your own page loads `embed/house-viewer.js` from this app, it will no longer be there.
 
 ## The short way
 
-[`edge_release.py`](edge_release.py) does the steps below and refuses when one is missing. It sends the reviewed folder byte for byte and refuses a package whose edge hook could switch a real output. On an existing app the deployer requests a simulator session stop before uploading. The stop can publish virtual point samples, including a final sample from an active simulator. It does not issue a physical relay command. A stop without confirmed success prevents package uploads. Obtain explicit approval for this stop and its virtual point effects.
+[`edge_release.py`](edge_release.py) does the steps below and refuses when one is missing. It sends the reviewed folder byte for byte and takes only [a package that only watches](#a-package-that-only-watches). On an existing app the deployer requests a simulator session stop before uploading. The stop can publish virtual point samples, including a final sample from an active simulator. It does not issue a physical relay command. A stop without confirmed success prevents package uploads. Obtain explicit approval for this stop and its virtual point effects.
 
 | Step | Command | Writes to the device |
 | --- | --- | --- |
 | Look | `python edge_release.py look --out <kept>/before --package <kept>/<old-version>` | no |
 | Preflight | `python rehearse_deploy.py preflight facts.json` | no |
+| Plan | `python edge_release.py plan --package <kept>/<new-version> --before <kept>/before` | no |
 | Approve | a person writes `approval.json`, see below | no |
 | Install | `python edge_release.py install --package <kept>/<new-version> --before <kept>/before --facts facts.json --approval approval.json --memory-command "..."` | yes |
 | Check | `python edge_release.py check --package <kept>/<new-version> --before <kept>/before` | no |
+| Watch | `python edge_release.py check ... --watch-minutes 60` | no |
 | Go back | `python edge_release.py back --package <kept>/<old-version> --before <kept>/before --replaces <kept>/<new-version> --approval approval.json` | yes |
 
 ~~~json
-{"by": "<name>", "device": "http://<edge-host>:8090", "package": "<what edge_release.py number --package <kept>/<new-version> prints>", "physical_outputs": false, "session_stop": true, "valid_until": "<date and time with zone>"}
+{"by": "<name>", "device": "http://<edge-host>:8090", "package": "<what edge_release.py number --package <kept>/<new-version> prints>",
+ "look": "<printed by look>", "recovery": "<printed by look>", "removes": ["<printed by plan>"],
+ "physical_outputs": false, "session_stop": true, "valid_until": "<date and time with zone>"}
 ~~~
 
-Build the new package with the settings that the device has now, or add `"settings_change": true`. The look holds for one hour. The check compares every page file by content, the other apps with the look, and the settings of the edge service. It can not read hook files back.
+`look` prints the last lines for the approval. `look` stands for everything that was found on the device: every file of the app by content, also those of nobody, the list of an earlier release, registered hooks, settings, keys and other apps. `recovery` is the package of the way back. For an imported old installation it also prints `legacy`, see below; copy it whole.
 
-The approval hash includes `app.json`. Install reopens the retained folder and compares its files with the original installed inventory for this device. Go back requires the same approval for the replacement package and verifies the original folder again. The new package must have both intended hooks and the output gate switched off. A retained legacy package may contain only the approved viewer hook. An incomplete or changed replacement inventory is refused by this command. If an upload was interrupted, preserve both folders and the device inventory for an operator-led recovery. Do not bypass the identity checks.
+Build the new package with the settings that the device has now, or add `"settings_change": true`. `plan` prints the files that the install deletes, for `removes`. These are only files of the kept package with its bytes that the new package does not have. A name in a list on the device or an old name of a release never deletes a file. The plan also names the files that stay because they are of nobody we know: they are compared again after the install and after the way back. The install is refused when the list of an earlier release (`static/owned_files.json`) names a file that is not of the kept package, or when the new package would replace such a file. Then a person finds out whose file it is. To keep it, remove only that list in the console, and look again.
+
+The look holds for one hour, and the edge service must be in shadow mode. Install reads everything again right before the first change and refuses when anything differs.
+
+The check compares every file by content, hook files too, the registered hooks with the manifest, the other apps, and the settings of the edge service. It does not know whether the schedule works: `--watch-minutes 60` follows the stored status of the service until it saw 60 completed minutes one after the other. The first may take 3 minutes. Each has to be of now, in shadow mode, from a package that only watches, with `refused` 0 and with a zone temperature that could be used; the platform may list no command of this app; and the service may count no missed and no second decision. The clock of your computer has to be right, because the times are compared with it. The watch says what it did not compare: whether the platform would deny a command, and the receipts of the twin server. When the twin server takes readings, compare point and time of each with its receipts by themselves. The watch fails when live predictions are on without a measured outdoor temperature and equipment state. For a package without a schedule it reports any minute that is still worked.
+
+### A package that only watches
+
+~~~bash
+python deploy_nf.py --package-only --shadow-only --out <kept>/<new-version> --twin http://<twin-host>:5010 --bindings reviewed.json
+~~~
+
+~~~json
+{"bindings": [{"id": "zone_temp", "real_point": "<name>", "real_unit": "F",
+  "pin": {"uuid": "<uuid on this platform>", "object": "ai.301", "device": {"id": "<device instance>", "mac": "<address>"}, "unit": "<unit as the platform writes it>"}}]}
+~~~
+
+Settings alone do not make a package safe: the page of an ordinary package can arm outputs that its settings or its address name, and that path does not look at `FIELD_OUTPUTS`. `--shadow-only` leaves the code out:
+
+- The page is built without the relay controller. Its address and older settings can name no output and no other sensor.
+- The hook has no `nf_outputs.js`. It reads the platform, writes only its own records under `energyplus-twin/edge/`, and counts what it refused (`refused` in its status, which has to stay 0). Mode and points come from the package. A stored configuration keeps its setpoints and its schedule; `enable`, other modes and other points are refused.
+- It also gives nothing back. A command that another version left is shown, and the platform ends it with its lease.
+- A temperature is converted once, for the decision and for the twin server, by the rule of the core (`edge/units.js`) that the page uses too. `unit` is what the platform shows, for example `DEGREES_FAHRENHEIT`, and `real_unit` has to say the same. When the platform shows `UNITS_UNKNOWN` or `NO_UNITS`, `real_unit` is needed. Two units, none or an unknown one stop the build, and on the device they stop the reading. So does a value that a sensor can not measure. `left_out` in the status of the twin says what was not sent and why.
+- Every point needs its whole `pin`, and the device in it needs its number and its address. Another UUID, object, device or unit gives no decision, and neither does a reading that is missing, older than 5 minutes or marked by the platform as stale, dead or broken.
+- Outdoor temperature, humidity, sun and wind come from reviewed sensors, or from Open-Meteo over HTTPS where none is linked. That is the one address outside of the building. `--web-weather off` leaves it out. Then EnergyPlus gets no sun, 50 % humidity and a light wind, and the pages say that these are assumed.
+- In the status of the twin, `sent` is what was delivered and `accepted` what the live link took. `ok` is false when nothing of it counts, also when readings that were refused before come again, `sender` is the name of this service at the twin server, and `unknown_points` names points that the link does not have.
+
+Without an outdoor temperature and without a measured state of the equipment, the status says **Comparison: not possible** and what is missing. The calls are then only what the thermostat would ask for. Do not switch on live predictions of the twin server before both are there.
+
+`install` searches every script of the package again and refuses one that can do more. `tests/js/edge_watch_only.test.js` runs the packaged hook for two hours of made time, `check-watch-only.mjs` runs the packaged page in a browser. Both count every try to change something on a made platform. This does not show what the real platform permits.
+
+#### Rights on Normal Framework
+
+The package can not command an output. The platform should not permit it either, so give the application and the people who look at it no more than this:
+
+| Who | Needs | Does not need |
+| --- | --- | --- |
+| Hook `edge-twin` | read `/api/v1/point/points`, `/point/data`, `/point/configkeys`; write `/point/configkeys` | `/api/v2/command` other than reading the list, any BACnet write |
+| Hook `eplus-twin` (simulated house) | write samples of its own `ept_` points with `/api/v1/point/data` | the same |
+| Browser of an operator | read the files of the app, points, values, keys, and the list `/api/v2/command`; start the hook `eplus-twin` | the same |
+| Who installs | change this one application | points, commands, BACnet |
+
+Normal Framework 3.10 has no read-only scope that also writes keys, and its [documentation](https://docs.normal.dev/howto/auth/) says that scopes in a token are not checked when access is given. So before the first install the administrator has to find out what applies here, only by reading: `GET /api/v1/auth/scopes`, the rights of the application in `GET /api/v1/apps`, and `GET /api/v2/command/guardrails`. When the platform can not deny commands to this application, that is an open risk and a person has to accept it by name. Do not try a command to see whether it is refused.
+
+### When an install breaks off
+
+Nothing has to be known by heart. `install` writes `<kept>/before/operation.jsonl`: first both packages, the device, the look and the approval, then every step before it is taken. Keep that folder. Run the same `back` command, on any computer that has the folders. It goes on only when everything on the device is explained by these two packages: each file is the old one, the new one or not there (only a file that was being sent may be half), each hook is registered as in one of them, and other apps and stored settings are as before. The runtime and the shown rights of the app have to be as before. Anything else is listed and nothing is sent. Then a person has to look.
+
+Normal Framework keeps a file `hooks-update/<hook>.json` for each registered hook. It comes and goes with the hook and is in no package. Only the file of a hook of these packages, that is registered, and that says exactly what the manifest says, counts as one of the platform. Any other file in that folder is a file of nobody.
+
+#### When the hook can not confirm its stop
+
+A finished install can have a hook that does not work. Then `back` ends with *session stop was not confirmed* and sends no file, because a restart would leave a simulation on the twin server. The message ends with the number of this release.
+
+1. Look at the twin server: its list of runs, or its own page. When a run of `eplus-twin` still works, stop it there. This is a run of the simulator, no equipment.
+2. A second person reviews what was seen. Write `statement.json`:
+
+   ~~~json
+   {"by": "<name>", "seen": "<what the twin server shows>", "run_is_over": true, "release": "<number from the message>", "device": "http://<edge-host>:8090", "at": "<now, with time zone>"}
+   ~~~
+
+3. Run the same `back` with `--statement statement.json` within an hour. It still asks the hook to stop, and goes on without its answer. Every other check stays. The statement is written into `operation.jsonl`.
+
+`back` can break off too. Run it again. A second `install` is refused until the way back is complete. An approval that ran out meanwhile does not stop `back`: it was checked when the release began.
+
+What stays behind after a way back: the edge service stored its status and readings under `energyplus-twin/edge/` in the keys of the platform. Nothing reads them without the hook.
+
+### An old installation without a kept package
+
+An app from before this tool has no kept package. Its files can be copied from the device, but not everything about its hooks is in the files. Never write such an entry by hand, and do not take a package that has other bytes.
+
+~~~bash
+python edge_release.py look --out <kept>/before          # ends with 2: there is no way back yet
+python legacy_import.py --capture <kept>/raw.tar --sha256 <number of raw.tar> --before <kept>/before --core <checkout of open-building-twin with its history> --commit <full commit> --out <kept>/legacy
+python edge_release.py look --out <kept>/before-2 --package <kept>/legacy
+~~~
+
+`raw.tar` is the folder of the app as the platform keeps it: `app.json`, `app/app.json` and `app/` with the hook and the page. The import works without the device. It takes the manifest from the given commit, and only when the hook built from the same commit is the installed one byte for byte. It refuses links, unsafe or repeated paths, extra or missing files, other settings, and hooks that the device registered in another way. `raw.tar` stays as it is.
+
+The import ends with the fields that the device does not show. A reviewer has to accept these by name in `legacy`. Neither the upgrade nor the way back sends the runtime and the rights of the app. Both send the fields of the hook, so a value that somebody changed in the console, and that the device does not show, would be replaced by the one from the history.
+
+Install, nine interruptions and the way back were rehearsed on an isolated Normal Framework 3.10 with a made app and one made point, on a PC. The imported package itself, a Pi, field devices and a loss of power were not part of it. This version does not show `auth` in its list of apps, so the comparison of rights covers the runtime only and an administrator has to look at the rest.
 
 The twin server keeps its models and runs on its own computer. This procedure does not touch them; back them up as in [OPERATIONS.md](https://github.com/bbartling/open-building-twin/blob/main/energyplus-twin/OPERATIONS.md) when that server changes too.
 
@@ -66,7 +151,7 @@ Get each in writing from the person who owns it:
 | Traffic from the device and from browsers to the twin server, and its origin in `TWIN_CORS` | network owner and twin server operator |
 | A time window, and who decides to roll back | building operator |
 
-This procedure commands no equipment. Do not give `--heat-relay` or `--cool-relay`, and do not press **Arm relays**. A redeploy keeps the saved settings, so read `twin_config.json` first: if it names relay points, stop and ask.
+This procedure commands no equipment. A package that only watches takes no `--heat-relay` or `--cool-relay` and has no **Arm relays**. When the installed page has one, do not press it. When the installed `twin_config.json` names relay points, tell the owner that they go away with this package.
 
 When the twin server changes too, first run the [paired rehearsal](https://github.com/bbartling/open-building-twin/blob/main/energyplus-twin/OPERATIONS.md#upgrade-from-020-together-with-the-page-on-an-edge-device).
 
@@ -147,22 +232,22 @@ Also note the names of the other installed apps and that each one works.
 1. Build and check the package without touching the device:
 
    ~~~bash
-   python deploy_nf.py --package-only --twin http://<twin-host>:5010
-   python rehearse_deploy.py scan results/nf_app
-   python rehearse_deploy.py hashes results/nf_app
+   python deploy_nf.py --package-only --shadow-only --out <kept>/<new-version> --twin http://<twin-host>:5010 --bindings reviewed.json
+   python rehearse_deploy.py scan <kept>/<new-version>
+   python rehearse_deploy.py hashes <kept>/<new-version>
    ~~~
 
    With a private twin address, the scan reports `static/twin_config.json: private address`. That is your setting. Any other finding stops the install. Do not share the folder.
 
-2. Install. `deploy_nf.py` packages again, and builds the viewer with `npm ci` when its build is older than its sources.
+2. Install with `edge_release.py install` as in [the short way](#the-short-way). `deploy_nf.py` by itself only installs where the app is not there yet, and refuses to replace it. The exception is a test instance that nobody needs, on this computer and without a single point of BACnet, Modbus or another field driver: say `--disposable-instance`. That has none of the checks above, writes no record, and is never an edge device, also not through a tunnel. It packages again, and builds the viewer with `npm ci` when its build is older than its sources.
 
    ~~~bash
-   NF_URL=http://<edge-host>:8090 python deploy_nf.py --twin http://<twin-host>:5010 --memory-command "ssh <edge-host> \"free -m | awk '/^Mem:/ {print \\$7}'\""
+   NF_URL=http://127.0.0.1:8080 python deploy_nf.py --twin http://127.0.0.1:<port> --disposable-instance
    ~~~
 
-   The memory command runs on your PC and only reads. It is asked before the first change, at most every 5 s during the upload and after the restart. Below 120 MB, or without an answer, the install stops; then roll back.
+   The memory command of `install`, for example `ssh <edge-host> "free -m | awk '/^Mem:/ {print \$7}'"`, runs on your PC and only reads. It is asked before the first change, at most every 5 s during the upload and after the restart. Below 120 MB, or without an answer, the install stops; then roll back.
 
-3. Copy `results/nf_app` to `<kept>/<new-version>` at once, also when the install failed.
+3. Keep `<kept>/<new-version>` and `<kept>/before`, also when the install failed.
 
 ## Checks after the install
 
@@ -199,7 +284,7 @@ NF_URL=http://<edge-host>:8090 python edge_release.py back --package <kept>/<old
 
 With `--memory-command` a rollback only warns when memory is low, and goes on: half a package is worse. An install stops.
 
-Use the newer deployer for this: it also removes the scheduled hook `edge-twin`, which an earlier version does not know. It sends every file of the old package again, registers its hooks, removes the files that only the new one has, and restarts the app. It takes no new settings. Then do the checks above against `<old-version>`. If the failure was a full disk, free space first: the rollback must write too.
+Use the newer version of the tool for this: it also removes the scheduled hook `edge-twin`, which an earlier version does not know. It sends every file of the old package again, registers its hooks, removes the files that only the new one has, and restarts the app. It takes no new settings. Then do the checks above against `<old-version>`. If the failure was a full disk, free space first: the rollback must write too.
 
 After a **first** install there is no old version. A person removes the app in the Normal Framework console. That step was not rehearsed.
 
@@ -209,9 +294,9 @@ None of this can be settled on a desk:
 
 - Run every preflight command and confirm the architecture and data folder of Normal Framework.
 - Confirm that this Normal Framework release answers the API calls as the deployer expects: create, upload, delete, hooks, restart, and the error codes.
-- Find out whether it can export an app, hook file included. The static address serves only the page files.
+- Confirm that `GET /api/v1/apps` shows the hooks with their mode and entry point, and that `GET /api/v1/apps/energyplus-twin/files/hooks/eplus_twin.js` hands out the hook file. Without both, `edge_release.py` refuses.
 - Confirm that the hook starts, keeps within its memory limit and writes its points.
 - Open the page in the browsers that will be used; check 3D drawing and speed.
 - Watch memory, swap, heat and power while the page loads and runs, and after a reboot.
 - Check `TWIN_CORS`, tokens and TLS. The hook does not send a twin token: see [Who may do what](https://github.com/bbartling/open-building-twin/blob/main/energyplus-twin/OPERATIONS.md#who-may-do-what).
-- Rehearse the rollback once on a spare device before relying on it.
+- Rehearse the rollback, also after a broken install, once on a spare device or a licensed separate instance before relying on it.

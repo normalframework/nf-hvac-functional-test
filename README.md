@@ -14,18 +14,9 @@ The pictures show made-up buildings with practice readings.
 
 ## How it works
 
-```mermaid
-flowchart LR
-  FEC[BACnet controller<br/>sensors and relays] <-->|BACnet| HOOK
-  subgraph EDGE[Edge device with Normal Framework]
-    HOOK[CDL thermostat<br/>once a minute] --> STORE[Stored values]
-    STORE --> PAGE[Page: 3D and HVAC]
-    PAGE -->|one setpoint| HOOK
-  end
-  WEB[Open-Meteo] -->|weather| HOOK
-  HOOK <-->|readings out, predictions in| TWIN[EnergyPlus server<br/>Windows or Linux]
-  TWIN -.->|building file, once| PAGE
-```
+[![One CDL file becomes an FMU for the EnergyPlus server and JavaScript for the edge. The server sends one building file and then predictions; the edge sends readings](https://raw.githubusercontent.com/bbartling/open-building-twin/main/energyplus-twin/images/steps.svg)](https://github.com/bbartling/open-building-twin)
+
+This repository is step 4. Steps 1 to 3 are in [Open Building Twin](https://github.com/bbartling/open-building-twin), which depends on no IoT framework.
 
 - **The thermostat** has one setpoint, 72 °F at first. It heats and cools 1 °F to each side of it. It needs no browser, no weather and no EnergyPlus.
 - **Its logic** is CDL, translated to JavaScript with [obc](https://github.com/normalframework/obc), the translator of Normal Framework. Nobody writes it by hand ([how](https://github.com/bbartling/open-building-twin/blob/main/energyplus-twin/controller/CDL.md)).
@@ -34,6 +25,23 @@ flowchart LR
 - **The building file** comes from the EnergyPlus app of [Open Building Twin](https://github.com/bbartling/open-building-twin), once its model fits the bills. It holds the rooms, the systems and the points, so this app draws any system without code for it.
 
 A package only watches or commands relays, and that is decided when it is built. With relays, a press on the arrows switches them within seconds. A package that only watches has no code that could write.
+
+### The files on the device
+
+~~~text
+hooks/edge_twin.js                       starts every minute and connects the parts
+lib/controller/heating_thermostat.cdl.js the control, translated from CDL. Never edited
+lib/controller/thermostat_core.js        setpoints and limits around it
+lib/edge/service.js                      the work of one minute
+         sequence_core.js                the decision: sensor checks, schedule, minimum times
+         ownership.js                    takes and frees the relays, with proof
+         operator_orders.js, records.js  what people ask for, and what is remembered
+         nf_points.js, nf_inputs.js      find BACnet points and read them
+         nf_relays.js, nf_outputs.js     read relays, command relays
+         web_weather.js, twin_link.js    weather, and the EnergyPlus server
+lib/settings.json                        the points and addresses of this site
+static/                                  the page
+~~~
 
 ## Make the package
 

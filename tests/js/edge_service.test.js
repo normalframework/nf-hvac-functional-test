@@ -521,20 +521,13 @@ test('stored data stays small over two weeks', async () => {
 });
 
 test('the packaged hook as it is: every action and a full review in the store lead to no command', async () => {
-  const { spawnSync } = require('node:child_process');
-  const { findPython } = require('./find_python.js');
+  const { pack, scripts, fresh } = require('./packaged.js');
   const os = require('node:os');
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'edge-hook-'));
   try {
-    const source = path.join(root, 'demystifying-modelica-boptest-cdl', 'labs', 'tutorial10', 'nf_app', 'hooks', 'edge_twin.js');
-    fs.copyFileSync(source, path.join(out, 'edge_twin.js'));
-    const code = "import sys, pathlib; sys.path.insert(0, sys.argv[1]); import deploy_nf as d; d.bundle_edge(pathlib.Path(sys.argv[2]), {'bindings': [{'id': 'zone_temp', 'real_point': 'MADE ZONE TEMP'}, {'id': 'heat_call', 'real_point': 'MADE HEAT'}, {'id': 'cool_call', 'real_point': 'MADE COOL'}]})";
-    const made = spawnSync(findPython(), ['-c', code, path.dirname(path.dirname(path.dirname(source))), path.join(out, 'edge_twin.js')], { encoding: 'utf8' });
-    assert.equal(made.status, 0, made.stderr);
-    const text = fs.readFileSync(path.join(out, 'edge_twin.js'), 'utf8');
-    assert.match(text, /const FIELD_OUTPUTS = false;/);
-    assert.doesNotMatch(text, /energyplus-twin\/' \+ name/);
-    const hook = require(path.join(out, 'edge_twin.js'));
+    const file = pack(out, 'package', { bindings: [{ id: 'zone_temp', real_point: 'MADE ZONE TEMP' }, { id: 'heat_call', real_point: 'MADE HEAT' }, { id: 'cool_call', real_point: 'MADE COOL' }] });
+    assert.match(scripts(file)['hooks/edge_twin.js'], /const FIELD_OUTPUTS = false;/);
+    const hook = fresh(file);
     const nf = createDouble();
     const events = [];
     const run = (args) => hook({ sdk: { http: nf.http, logEvent: (e) => events.push(e) }, args });

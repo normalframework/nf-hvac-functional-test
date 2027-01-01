@@ -47,4 +47,12 @@ function device({ config = REVIEWED, allowed = true } = {}) {
   };
   return d;
 }
-module.exports = { START, MIN, toF, pin, REVIEWED, device, enable };
+/** What the twin server answers to readings that its live link takes, as in twin_server/api_live.py. `knows` says which points the link has. */
+function taken(body, knows = () => true, session = 'made link') {
+  const rows = JSON.parse(body || '{}').readings || [];
+  const good = rows.filter((r) => knows(r.point));
+  const names = (of) => [...new Set(of.map((r) => r.point))].sort();
+  return { new: good.length, duplicates: 0, refused: 0, marked: 0, unknown: rows.length - good.length, unknown_points: names(rows.filter((r) => !knows(r.point))), taken_points: names(good), session, live: null };
+}
+
+module.exports = { taken, START, MIN, toF, pin, REVIEWED, device, enable };

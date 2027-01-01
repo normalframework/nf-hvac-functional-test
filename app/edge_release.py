@@ -660,12 +660,12 @@ def active_commands(device: Device) -> list[dict]:
 def told_apart(docs: list[dict], say) -> list[str]:
     """What the watch says about the twin server and about commands, and what it leaves open."""
     twin = [d.get("twin") or {} for d in docs]
-    sent, on = sum(t.get("sent") or 0 for t in twin), [t for t in twin if t.get("live")]
+    taken, sent, on = sum(t.get("accepted") or 0 for t in twin), sum(t.get("sent") or 0 for t in twin), [t for t in twin if t.get("live")]
     say("commands: the package tried none, and the platform lists none of it. That the platform or the gateway would deny one is not shown here: it is a fact of the preflight")
     if not on:
         say("twin server: no readings were taken, so nothing was compared there" + (f" ({twin[-1]['note']})" if twin[-1].get("note") else ""))
         return []
-    say(f"twin server: took {sent} readings. Compare their point and time with its receipts by themselves; this watch did not")
+    say(f"twin server: took {taken} of {sent} delivered readings. Compare their point and time with its receipts by themselves; this watch did not")
     short = [d for d in docs if (d.get("comparison") or {}).get("state") != "ready"]
     return ["live predictions are on, and the service says that a comparison is not possible. Switch them off"] if short else []
 

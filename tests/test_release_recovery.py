@@ -370,10 +370,10 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(self.run_watch(lambda n: 10 + n), [])
         self.assertIn("nothing was compared there (off)", " ".join(self.said))
         self.assertIn("is not shown here", " ".join(self.said))
-        on = {"sent": 1, "live": {"state": "running"}}
+        on = {"sent": 3, "accepted": 1, "live": {"state": "running"}}
         self.assert_bad(self.run_watch(lambda n: 10 + n, twin=on), "Switch them off")
         self.assertEqual(self.run_watch(lambda n: 10 + n, twin=on, comparison={"state": "ready"}), [])
-        self.assertIn("took 5 readings. Compare their point and time", " ".join(self.said))
+        self.assertIn("took 5 of 15 delivered readings. Compare their point and time", " ".join(self.said))
 
     def test_after_a_way_back_nothing_may_move(self):
         self.assertEqual(self.run_watch(lambda n: 100, scheduled=False), [])

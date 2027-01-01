@@ -86,7 +86,7 @@ test('sending ends within its part of the minute, and what is lost is counted', 
   assert.deepEqual(await slow.push(many(5000)).then(({ sent, waiting }) => [sent, waiting]), [3000, 2000]);
   const twin = ports.createTwin(server.fetch, 'http://made', '');
   server.up = false;
-  for (let i = 0; i < 61; i++) await twin.push(many(20)).catch((e) => { if (i === 60) assert.deepEqual(e.counts, { sent: 0, waiting: 1200, discarded: 20 }); });
+  for (let i = 0; i < 61; i++) await twin.push(many(20)).catch((e) => { if (i === 60) assert.deepEqual(e.counts, { sent: 0, accepted: 0, duplicates: 0, refused: 0, marked: 0, unknown: 0, waiting: 1200, discarded: 20 }); });
   server.up = true;
   server.status = 422; // refused as it is: sending it again would stop everything behind it for good
   await assert.rejects(twin.push(many(20)), (e) => e.counts.rejected === 1000 && e.counts.waiting === 200);

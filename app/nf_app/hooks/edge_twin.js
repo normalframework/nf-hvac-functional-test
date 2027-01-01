@@ -32,6 +32,7 @@ let points = null;
 let running = null;
 let platform = null; // the http client of the hook, for a package that only watches behind a gate
 let sent = []; // the readings of the newest minute
+const weather = {}; // what the web said last, and a request that may still hang
 
 function clientOf(sdk) {
   if (!SHADOW_ONLY) return sdk.http;
@@ -58,7 +59,7 @@ function build(sdk, config) {
     twinFor = url + config.twin_token;
   }
   const store = storeOf(http, !!twin);
-  const inputs = nf.createInputs(http, points, createWebWeather({ http, store, clock, fetcher: fetch }));
+  const inputs = nf.createInputs(http, points, createWebWeather({ http, store, clock, fetcher: fetch, memory: weather }));
   const { telemetry } = inputs;
   inputs.telemetry = async (...of) => (sent = await telemetry(...of));
   const none = { read: async () => { throw new Error('twin_url is not set'); }, write: async () => {} };

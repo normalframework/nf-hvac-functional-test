@@ -199,6 +199,7 @@ function createInputs(http, points, web = null) {
       const add = (point, value, at, more) => { if (Number.isFinite(value) && Number.isFinite(at)) rows.push({ point, value, event: new Date(at).toISOString(), ...more }); };
       if (seen.mode === 'bench') return rows; // a simulated house is no measurement
       rows.left_out = [];
+      rows.rooms = ['zone_temp', ...(config.sensors || []).filter((s) => s.room).map((s) => s.id)];
       const leave = (point, why) => rows.left_out.push({ point, why: String(why) });
       if (!seen.zone.error) add('zone_temp', seen.zone.value_c, seen.zone.at);
       else leave('zone_temp', seen.zone.error);
@@ -234,10 +235,11 @@ function createInputs(http, points, web = null) {
         else if (!(v.value >= rule.low && v.value <= rule.high)) leave(b.id, v.value + ' is no reading');
         else add(b.id, v.value, v.at);
       }
-      if (web && config.web_weather && !(config.weather || []).some((b) => b.id === 'outdoor_temp')) { // one source: a linked outdoor sensor that fails is not replaced
+      if (web && config.web_weather) {
+        const linked = new Set((config.weather || []).map((b) => b.id)); // one source for each: a linked sensor that fails is not replaced
         const w = rows.web_weather = await web.read(config.web_weather);
-        if (w.why) leave('outdoor_temp', w.why);
-        else add('outdoor_temp', w.value_c, w.at);
+        if (w.why && !linked.has('outdoor_temp')) leave('outdoor_temp', w.why);
+        for (const [id, value] of Object.entries(w.values || {})) if (!linked.has(id)) add(id, value, w.at, { source: 'web' }); // the twin server and its pages say so too
       }
       const on = (role) => { const r = seen.relays && seen.relays[role]; return r && !r.problem && Array.isArray(r.array) && r.array.length === 16 && (r.present === 0 || r.present === 1) ? r.present === 1 : null; };
       const heating = on('heat');
@@ -386,6 +388,8 @@ function createTwin(fetcher, url, token, timeoutMs = 5000, now = () => Date.now(
   const lost = () => ({ ...(discarded ? { discarded } : {}), ...(rejected ? { rejected } : {}) });
   return {
     call,
+    /** What became of the readings. `sent` was delivered, and that proves nothing: `accepted` and `duplicates` are in the live link, the others are
+     *  not. `rooms`: how many room temperatures of this service the link has taken, and `session` which link that is. ok is true only when it took something. */
     push: async (readings) => {
       const left_out = { ...(readings.web_weather ? { web_weather: readings.web_weather } : {}), ...(readings.left_out && readings.left_out.length ? { left_out: readings.left_out } : {}) };
       const all = [...waiting, ...readings];
@@ -395,20 +399,33 @@ function createTwin(fetcher, url, token, timeoutMs = 5000, now = () => Date.now(
       const began = now();
       let sent = 0;
       let live = null;
+      let session = null;
+      const counts = { accepted: 0, duplicates: 0, refused: 0, marked: 0, unknown: 0 };
+      const strange = new Set();
+      const taken = new Set();
       while (waiting.length && (!sent || now() - began < PUSH_MS)) { // oldest first, one accepted batch after the other
         const sending = waiting.slice(0, MOST_IN_ONE);
         try {
-          ({ live = null } = await call('POST', '/api/live/readings', { readings: sending, sent_at: new Date().toISOString() }));
+          const got = await call('POST', '/api/live/readings', { readings: sending, sent_at: new Date().toISOString() });
+          live = got.live || null;
+          if ((got.session || null) !== session) taken.clear();
+          session = got.session || null;
+          for (const k of Object.keys(counts)) counts[k] += Number(got[k === 'accepted' ? 'new' : k]) || 0;
+          for (const p of got.unknown_points || []) strange.add(p);
+          for (const p of got.taken_points || []) taken.add(p);
         } catch (e) {
           // 409: it answers and takes nothing now, or only its practice readings. That is no fault, and the readings wait as they do when it is gone.
-          if (e.status === 409) return { sent, waiting: waiting.length, live: null, note: 'the twin server answers, and its live predictions are off or not for these readings (' + e.message + ')', ...lost(), ...left_out };
+          if (e.status === 409) return { sent, waiting: waiting.length, live: null, ...counts, note: 'the twin server answers, and its live predictions are off or not for these readings (' + e.message + ')', ...lost(), ...left_out };
           if ([400, 413, 422].includes(e.status)) { rejected += sending.length; waiting = waiting.slice(sending.length); }
-          throw Object.assign(e, { counts: { sent, waiting: waiting.length, ...lost() } });
+          throw Object.assign(e, { counts: { sent, ...counts, waiting: waiting.length, ...lost() } });
         }
         waiting = waiting.slice(sending.length);
         sent += sending.length;
       }
-      return { sent, waiting: waiting.length, live, ...lost(), ...left_out };
+      const ok = counts.accepted + counts.duplicates > counts.marked;
+      const names = [...strange].slice(0, 10);
+      return { sent, ...counts, ok, error: ok ? '' : 'the twin server took none of ' + sent + ' readings' + (names.length ? '. Its live link does not know ' + names.join(', ') : ''), rooms: (readings.rooms || []).filter((r) => taken.has(r)).length, session,
+        ...(names.length ? { unknown_points: names } : {}), waiting: waiting.length, live, ...lost(), ...left_out };
     },
   };
 }

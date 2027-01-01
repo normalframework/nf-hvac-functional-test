@@ -14,7 +14,7 @@ sys.path.insert(0, str(LABS / "tutorial10"))
 import deploy_nf  # noqa: E402
 
 DAY = {"date": "2026-01-15", "step_min": 10, "series": {"zone_temp_c": [20.0] * 145}}
-SHED = {"format": "building-package/v1", "id": "shed", "name": "Shed", "model_sha256": "a" * 64, "calibration": {"pass": True},
+SHED = {"format": "building-package/v1", "id": "shed", "name": "Shed", "model_sha256": "a" * 64, "calibration": {"pass": True}, "points": [],
         "model": {"sha256": "a" * 64, "zones": [{"name": "Z"}], "surfaces": [{"name": "S"}]}, "days": {"winter": DAY, "summer": DAY}}
 
 
@@ -58,6 +58,9 @@ class SitePageTests(unittest.TestCase):
         (self.root / "shed.building").write_text(json.dumps({**SHED, "points": house}), encoding="utf-8")
         with self.assertRaisesRegex(SystemExit, "no such points: room:a"):
             deploy_nf.add_site(self.root / "site", self.root / "shed.building", settings)
+        (self.root / "old.building").write_text(json.dumps({k: v for k, v in SHED.items() if k != "points"}), encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "names no points"):  # an older package can not be checked, so it is not built
+            deploy_nf.add_site(self.root / "site", self.root / "old.building", settings)
         self.assertFalse((self.root / "site").exists())
         self.assertTrue(any("no zone temperature" in p for p in deploy_nf.shadow_problems({"bindings": [review("outdoor_temp", 1, "DEG_F")]})))
 
@@ -75,7 +78,7 @@ class SitePageTests(unittest.TestCase):
         self.assertEqual(web({}, self.root / "shed.building"), model)
         self.assertEqual(web({"web_weather": deploy_nf.web_place("50, 8.5")}, self.root / "shed.building"), {"latitude": 50.0, "longitude": 8.5, **model})
         self.assertIsNone(web({"web_weather": deploy_nf.web_place("off")}, self.root / "shed.building"))
-        self.assertIsNone(web({"bindings": [{"id": "outdoor_temp", "real_point": "MADE OUTDOOR"}]}, self.root / "shed.building"))
+        self.assertEqual(web({"bindings": [{"id": "outdoor_temp", "real_point": "MADE OUTDOOR"}]}, self.root / "shed.building"), model)  # for humidity, sun and wind
         for wrong in ("", "50", "91,0", "0,0", "nan,1", "here"):
             with self.assertRaises(SystemExit):
                 deploy_nf.web_place(wrong)

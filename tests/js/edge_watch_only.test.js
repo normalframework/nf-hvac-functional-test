@@ -9,7 +9,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { findPython, pythonArgs } = require('./find_python.js');
 const { createDouble } = require('./nf_edge_double.js');
-const { START, MIN, pin, REVIEWED } = require('./edge_device.js');
+const { START, MIN, pin, REVIEWED, taken } = require('./edge_device.js');
 
 const LESSON = path.resolve(__dirname, '..', '..', 'demystifying-modelica-boptest-cdl', 'labs', 'tutorial10');
 const ZONE = { id: 'zone_temp', real_point: 'MADE ZONE TEMP', pin: { ...pin('u-zone', 'ai.301'), unit: 'DEG_F' } };
@@ -41,7 +41,7 @@ function device(t, file, { twinUp = true } = {}) {
   t.mock.method(globalThis, 'fetch', async (url, o) => {
     if (!d.twinUp) throw new Error('connect ECONNREFUSED');
     d.sent.push(...JSON.parse(o.body || '{}').readings || []);
-    return new Response(JSON.stringify({ live: null }), { status: 200 });
+    return new Response(JSON.stringify(taken(o.body)), { status: 200 });
   });
   d.start = () => { delete require.cache[require.resolve(file)]; d.hook = require(file); };
   d.ask = (args) => d.hook({ sdk: { http, logEvent: () => {} }, args });

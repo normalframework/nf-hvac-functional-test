@@ -5,7 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { device, enable, MIN } = require('./edge_device.js');
+const { taken, device, enable, MIN } = require('./edge_device.js');
 const { createTwin } = require(path.resolve(__dirname, '..', '..', 'energyplus-twin', 'edge', 'nf_ports.js'));
 
 /** A twin server that keeps readings once each, can be gone, and can forget everything as after a new installation. */
@@ -16,7 +16,7 @@ function twinServer() {
     s.asked.push([init.method, new URL(url).pathname]);
     if (!s.up) throw new Error('fetch failed');
     for (const r of JSON.parse(init.body).readings) { const key = r.point + ' ' + r.event; if (s.kept.has(key)) s.twice++; else s.kept.set(key, r.value); }
-    return { ok: true, status: 202, json: async () => ({}) };
+    return { ok: true, status: 202, json: async () => taken(init.body) };
   };
   s.of = (name) => [...s.kept.keys()].filter((k) => k.startsWith(name + ' ')).map((k) => Date.parse(k.slice(name.length + 1))).sort((a, b) => a - b);
   return s;

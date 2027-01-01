@@ -130,9 +130,9 @@ def edge_defaults(settings: dict | None) -> dict:
     # Under the names of the live predictions of the twin server. A room has the limits of a room sensor.
     sensors = [{**point(name), "id": name.split(":", 1)[1] if name.startswith(("room:", "temp:", "damper:")) else name, **({"room": True} if name.startswith("room:") else {})}
                for name in rows if name.startswith(("room:", "temp:", "damper:", "valve:", "status:")) or name == "supply_air_temp"]
-    # This side always brings the weather: from a reviewed outdoor sensor, or from the web when no such sensor is linked.
+    # This side always brings the weather: each part from a reviewed sensor, or from the web when no such sensor is linked.
     web = (settings or {}).get("web_weather", {})
-    if web is not False and "outdoor_temp" not in rows:
+    if web is not False:
         out["web_weather"] = web or True
     return {**out, **({"weather": weather} if weather else {}), **({"sensors": sensors} if sensors else {}), **({"twin_url": settings["twin"]} if (settings or {}).get("twin") else {})}
 
@@ -341,8 +341,6 @@ def _claim(out: Path) -> None:
 
 def unknown_points(settings: dict | None, doc: dict) -> list[str]:
     """Points of the settings that the live link of this building does not know: the twin server would leave them out without a word. Weather and outputs have rules of their own."""
-    if "points" not in doc:  # a building package from before the list was in it
-        return []
     return [r["id"] for r in (settings or {}).get("bindings", []) if r["id"] not in doc["points"] and (r["id"] == "zone_temp" or r["id"].startswith(("room:", "temp:", "damper:", "valve:", "status:")))]
 
 
@@ -379,6 +377,8 @@ def add_site(out: Path, building: Path, settings: dict | None) -> None:
         good = False
     if not good:
         raise SystemExit(f"FAIL: {building} is no building package. Download it from the office app")
+    if not isinstance(doc.get("points"), list):
+        raise SystemExit(f"FAIL: {building} names no points, so nobody can tell whether your settings fit it. It is from an older office app: download it again")
     if no := unknown_points(settings, doc):
         raise SystemExit(f"FAIL: {building} has no such points: {', '.join(no[:10])}. Use the point list of the same building from the office app")
     npm = shutil.which("npm")
@@ -801,7 +801,7 @@ def main() -> int:
     ap.add_argument("--heat-relay", dest="heatRelay", help="binary output for the heating call: name, bo.<n> or UUID")
     ap.add_argument("--cool-relay", dest="coolRelay", help="binary output for the cooling call")
     ap.add_argument("--bindings", type=Path, help="bindings file with real_point filled in (energyplus-twin/bindings)")
-    ap.add_argument("--web-weather", dest="web_weather", type=web_place, help='location for the outdoor temperature from the web (Open-Meteo), as latitude,longitude. "off": no request to the internet. Without it the location of the site in Normal Framework counts, then that of the building model. A linked outdoor sensor is used instead')
+    ap.add_argument("--web-weather", dest="web_weather", type=web_place, help='location for the weather from the web (Open-Meteo), as latitude,longitude. "off": no request to the internet. Without it the location of the site in Normal Framework counts, then that of the building model. A linked outdoor sensor is used instead of its part')
     ap.add_argument("--from-package", type=Path, help="send this retained package as it is (rollback)")
     ap.add_argument("--replaces", type=Path, help="with --from-package: the package whose install failed; its extra files are removed")
     ap.add_argument("--memory-command", help=f"command that prints the free memory of the device in MB; the install stops below {MIN_MEMORY_MB}")

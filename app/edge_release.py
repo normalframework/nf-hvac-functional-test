@@ -711,7 +711,7 @@ def main(argv: list[str] | None = None) -> int:
     read = lambda p: json.loads(p.read_text(encoding="utf-8-sig"))
 
     if args.command == "look":
-        doc = device.look()
+        doc = {**device.look(), "kept": None, "kept_sha": None, "receipt": None}
         why = keep(doc, args.package) if args.package else ["no --package"]
         args.out.mkdir(parents=True)
         (args.out / "before.json").write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8", newline="\n")

@@ -2,14 +2,95 @@
 
 Run a thermostat sequence, inspect the chain from sensor to command and feedback, and compare an HVAC system with an EnergyPlus simulation. The browser displays the operator view. A scheduled hook keeps working when the browser closes. The default demonstration uses simulated outputs.
 
+![64 rooms of a made-up office: the sensor, EnergyPlus and the difference of each, now](app/images/site_live.jpg)
+
+| The air handler of the same office | A simulated summer day, floor by floor |
+| --- | --- |
+| ![Air handler with fan, coils and its rooms](app/images/site_system.jpg) | ![Rooms of the fourth floor in the morning](app/images/site_day.jpg) |
+
+The pictures show a made-up building with practice readings. Click a room, and the view flies to the thermostat on its wall.
+
+## How it works
+
+Two computers, or one. The edge device talks to the equipment and keeps control. EnergyPlus runs beside it or elsewhere, and only ever answers questions.
+
 ```mermaid
 flowchart LR
-  UI[Operator browser] <--> NF[Normal Framework hook and point adapter]
-  NF <--> D[Simulated points or reviewed device bindings]
-  NF <-->|REST| T[Open Building Twin]
-  T --> E[EnergyPlus]
-  T --> H[Forecast and residual history]
+  subgraph BLD[Building]
+    FEC[BACnet controller<br/>sensors and relays]
+  end
+  subgraph EDGE[IoT edge device, for example a Raspberry Pi]
+    NF[Normal Framework<br/>BACnet, points, schedule]
+    HOOK[Edge service, once a minute<br/>CDL thermostat]
+    SITE[Site page]
+  end
+  subgraph SRV[Server: Windows with Docker for a test, Linux in production]
+    TWIN[Twin server<br/>HTTP API]
+    EP[EnergyPlus]
+    OFF[Office page<br/>model and calibration]
+  end
+  WEB[Open-Meteo<br/>weather]
+  FEC <-->|BACnet| NF
+  NF <--> HOOK
+  WEB -->|every 10 minutes| HOOK
+  HOOK -->|readings| TWIN
+  TWIN <--> EP
+  OFF --> TWIN
+  OFF -.->|building package| SITE
+  USER((Operator)) --> SITE
+  SITE -->|setpoint| HOOK
+  SITE -->|compare| TWIN
 ```
+
+One minute, step by step:
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as BACnet controller
+  participant N as Normal Framework
+  participant H as Edge service (CDL)
+  participant T as Twin server
+  participant E as EnergyPlus
+  participant P as Site page
+  N->>H: start, once a minute
+  H->>N: read the points
+  N->>B: BACnet read
+  B-->>N: temperatures
+  N-->>H: values with their times
+  H->>H: CDL decides heat or cool
+  alt package that only watches (today)
+    H->>H: store the decision, write nothing
+  else outputs reviewed and switched on by a person
+    H->>N: relay command
+    N->>B: BACnet write
+  end
+  H->>T: readings and weather
+  T->>E: simulate the next minute
+  E-->>T: temperature without the sensor
+  T->>T: store the prediction, judge it when the reading comes
+  P->>T: sensor, model and difference
+  P->>N: status and setpoints of the thermostat
+  opt the operator presses an arrow
+    P->>H: hold this setpoint
+    H->>H: the next minute decides with it
+  end
+```
+
+When the server or the network is gone, the thermostat on the edge goes on. It keeps up to an hour of readings and sends them later.
+
+**Everything on the edge.** The twin server is a container with an HTTP address, so it can also run beside Normal Framework on the same device. Only `--twin` changes.
+
+```mermaid
+flowchart LR
+  FEC[BACnet controller] <-->|BACnet| NF
+  subgraph PC[One edge computer with Docker, 64-bit Intel or AMD]
+    NF[Normal Framework<br/>edge service and site page] <-->|HTTP| TWIN[Twin container<br/>EnergyPlus]
+  end
+  USER((Operator)) --> NF
+```
+
+The twin image is built for 64-bit Intel and AMD processors. A Raspberry Pi 3 has neither the processor for this image nor the memory for EnergyPlus: there, keep the twin on a server.
 
 ## Build and test without a device
 

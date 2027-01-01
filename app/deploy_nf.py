@@ -124,7 +124,9 @@ def edge_defaults(settings: dict | None, link: dict | None = None) -> dict:
     point = lambda name: {"name": rows[name]["real_point"], **{k: rows[name][k] for k in ("real_unit", "pin") if rows[name].get(k)}}
     out = {"mode": "shadow", **{key: point(name) for key, name in (("zone", "zone_temp"), ("heat", "heat_call"), ("cool", "cool_call"), ("fan", "fan_call")) if name in rows}}
     if outputs := (settings or {}).get("outputs"):
-        out |= {"mode": "field", "approval": {k: outputs[k] for k in ("by", "valid_until")}, "limits": outputs.get("limits", {}), "pretend_cooling": "cool_call" not in rows}
+        out |= {"mode": "field", "approval": {k: outputs[k] for k in ("by", "valid_until")}, "limits": outputs.get("limits", {}), "pretend_cooling": outputs.get("pretend_cooling") is True}
+        if out["pretend_cooling"] and "cool_call" in rows:
+            raise SystemExit("FAIL: pretend_cooling is for a bench without a cooling relay, and cool_call names one")
     weather = [{"id": name, **point(name)} for name in WEATHER_IDS if name in rows]
     # Under the names of the live predictions of the twin server. A room has the limits of a room sensor.
     sensors = [{**point(name), "id": name.split(":", 1)[1] if name.startswith(("room:", "temp:", "damper:")) else name, **({"room": True} if name.startswith("room:") else {})}

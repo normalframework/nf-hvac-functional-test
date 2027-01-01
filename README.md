@@ -79,7 +79,7 @@ Add the outputs and the review to `points.json`, each point with its `pin` (UUID
 "outputs": {"by": "who reviewed it", "valid_until": "2028-01-01T00:00:00Z"}
 ```
 
-Without `cool_call`, cooling is only pretended. `limits` in `outputs` changes the minimum times; only a bench with bare relays may set them to 0. Such a package starts switched off: add `--switch-on <your name>` when you install it. To switch off: `POST /api/v1/apps/energyplus-twin/hooks/thermostat` with `{"action": "disable", "by": "<you>"}`.
+Without `cool_call` the equipment only heats: a call for cooling moves nothing, and EnergyPlus is not told to cool. On a test bench, `"pretend_cooling": true` in `outputs` lets it cool on paper, with the real fan running. `limits` in `outputs` changes the minimum times; only a bench with bare relays may set them to 0. Such a package starts switched off: add `--switch-on <your name>` when you install it. To switch off: `POST /api/v1/apps/energyplus-twin/hooks/thermostat` with `{"action": "disable", "by": "<you>"}`.
 
 The code on the device is in Normal Framework under Applications, energyplus-twin, Hooks, edge-twin, Edit. Change it here and not there: the next install replaces it.
 

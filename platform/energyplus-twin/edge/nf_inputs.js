@@ -108,7 +108,7 @@ function createInputs(http, points, web = null) {
       }
       const on = (role) => { const r = seen.relays && seen.relays[role]; return r && !r.problem && Array.isArray(r.array) && r.array.length === 16 && (r.present === 0 || r.present === 1) ? r.present === 1 : null; };
       const heating = on('heat');
-      const cooling = on('cool');
+      const cooling = config.mode === 'field' && !config.cool && !config.pretend_cooling ? false : on('cool'); // equipment that only heats never cools
       const order = (call) => { // what EnergyPlus is told to do
         // In one step of ten minutes a relay goes on and off. So EnergyPlus gets the setpoints then and works out the mean by itself. It stays off when a call is not followed.
         const wanted = seen.call || {}, ignored = (wanted.heat && !call.heating) || (wanted.cool && !call.cooling);
@@ -119,7 +119,7 @@ function createInputs(http, points, web = null) {
       };
       if (heating !== null) add('heat_relay', heating ? 1 : 0, seen.now); // read back from the device, not what was asked for
       if (on('fan') !== null) add('fan_relay', on('fan') ? 1 : 0, seen.now, { local: true }); // for the page: EnergyPlus runs its own fan
-      if (cooling !== null && !seen.relays.cool.pretend) add('cool_relay', cooling ? 1 : 0, seen.now);
+      if (cooling !== null && seen.relays && seen.relays.cool && !seen.relays.cool.pretend) add('cool_relay', cooling ? 1 : 0, seen.now);
       if (heating !== null && cooling !== null && !(heating && cooling)) order({ heating, cooling });
       else if (!config.heat && !config.cool && seen.call) { // no relay is linked: EnergyPlus follows the thermostat itself
         order({ heating: seen.call.heat, cooling: seen.call.cool });

@@ -45,11 +45,13 @@ function createTwin(fetcher, url, token, timeoutMs = 5000, now = () => Date.now(
   }
   return {
     call,
-    /** What EnergyPlus says to the newest minute, by point, or null while it says nothing. */
+    /** What EnergyPlus says to the newest minute, by point, or null while it says nothing. `at` is the minute that it is for, on the clock of this
+     *  device: a server that answers while its simulation stands still gives old values, and the page has to see that they are old. */
     answers: async () => {
       const got = await call('GET', '/api/live/latest');
       const values = Object.fromEntries((got.points || []).filter((p) => typeof p.simulated === 'number' && Number.isFinite(p.simulated)).map((p) => [p.point, p.simulated]));
-      return got.session && Object.keys(values).length ? { at: now(), values } : null;
+      const age = got.simulated_age_s, other = link && link.building && got.building && got.building !== link.building;
+      return got.session && !other && Number.isFinite(age) && Object.keys(values).length ? { at: Math.round(now() - age * 1000), values } : null;
     },
     /** What became of the readings. `sent` was delivered, and that proves nothing: `accepted` and `duplicates` are in the live link, the others are
      *  not. `usable` is counted by the twin server: what it refused or marked before is none, however often it is sent. ok is true only when something is.
@@ -72,7 +74,7 @@ function createTwin(fetcher, url, token, timeoutMs = 5000, now = () => Date.now(
       while (waiting.length && (!sent || now() - began < PUSH_MS)) { // oldest first, one accepted batch after the other
         const sending = waiting.slice(0, MOST_IN_ONE);
         try {
-          const got = await call('POST', '/api/live/readings', { readings: sending, sent_at: new Date().toISOString(), ...(sender ? { sender } : {}) });
+          const got = await call('POST', '/api/live/readings', { readings: sending, sent_at: new Date().toISOString(), ...(sender ? { sender } : {}), ...(link && link.building ? { building: link.building } : {}) });
           live = got.live || null;
           if ((got.session || null) !== session) taken.clear();
           session = got.session || null;

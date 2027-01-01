@@ -2,6 +2,8 @@
 
 Run a thermostat sequence, inspect the chain from sensor to command and feedback, and compare an HVAC system with an EnergyPlus simulation. The browser displays the operator view. A scheduled hook keeps working when the browser closes. The default demonstration uses simulated outputs.
 
+> **Status: concept.** Tested with simulated buildings and simulated devices. It still needs validation in a real building. Until then, use it to watch and compare, not to control equipment.
+
 ![64 rooms of a made-up office: the sensor, EnergyPlus and the difference of each, now](app/images/site_live.jpg)
 
 | The air handler of the same office | A simulated summer day, floor by floor |

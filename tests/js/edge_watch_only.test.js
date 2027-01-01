@@ -102,7 +102,7 @@ test('older settings on the device do not count: modes, outputs, another sensor,
     const { status } = await d.minute(60);
     assert.deepEqual([status.mode, status.zone.name, status.relays, status.call.heat, status.on.heat, status.setpoints.heat_c], ['shadow', 'MADE ZONE TEMP', null, true, false, 21], mode);
   }
-  assert.ok(!d.sent.some((r) => r.point === 'outdoor_temp' || r.point.endsWith('setpoint_c')));
+  assert.ok(!d.sent.some((r) => r.point === 'outdoor_temp'));
   quiet(d);
 });
 
@@ -197,17 +197,18 @@ test('when the values can not be read, no earlier reading counts as measured', a
   assert.deepEqual(d.status().comparison.missing, ['the zone temperature', 'the outdoor temperature', 'what the equipment does']);
 });
 
-test('no weather and no equipment state: the comparison is blocked and says what is missing', async (t) => {
+test('no weather: the comparison is blocked and says what is missing', async (t) => {
   const d = device(t, zoneOnly);
   await d.minute(60);
-  assert.deepEqual(d.status().comparison.missing, ['the outdoor temperature', 'what the equipment does']);
+  assert.deepEqual(d.status().comparison.missing, ['the outdoor temperature']);
   assert.equal(d.status().comparison.state, 'blocked');
-  assert.deepEqual([...new Set(d.sent.map((r) => r.point))], ['zone_temp']); // a decision of its own is no observation
+  assert.deepEqual([...new Set(d.sent.map((r) => r.point))], ['zone_temp', 'heating_setpoint_c', 'cooling_setpoint_c', 'unit_enable']); // EnergyPlus gets the order, and no relay is claimed to have followed
   t.mock.restoreAll();
   const w = device(t, withWeather);
   w.nf.see('u-oat', 30, w.now() + MIN);
   await w.minute(60);
-  assert.deepEqual(w.status().comparison.missing, ['what the equipment does']);
+  assert.equal(w.status().comparison.state, 'ready');
+  assert.match(w.status().comparison.text, /No relay is linked/);
   quiet(w);
 });
 

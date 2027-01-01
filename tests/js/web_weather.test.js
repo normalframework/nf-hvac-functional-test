@@ -71,7 +71,7 @@ test('the weather comes along every minute with the time of the service, and is 
   assert.deepEqual(d.sent.filter((r) => r.source === 'web').map((r) => [r.point, r.value]), [['outdoor_temp', -3.5], ['outdoor_humidity', 64], ['sun_direct', 610.5], ['sun_diffuse', 88], ['wind_speed', 3.2], ['wind_direction', 179]]);
   assert.ok(d.sent.filter((r) => r.point === 'zone_temp').every((r) => r.source === undefined));
   assert.deepEqual([s.twin.web_weather.place, s.twin.left_out, s.call.heat], ['the building model', undefined, true]);
-  assert.deepEqual(d.nf.stored(KEY + 'status').comparison.missing, ['what the equipment does']);
+  assert.deepEqual(d.nf.stored(KEY + 'status').comparison.missing, []);
   d.start(); // a new process goes on with what is stored
   await d.minute(29);
   assert.equal(d.outdoor().length, 28); // another process waits two minutes before it takes over
@@ -247,14 +247,14 @@ test('delivered is not taken: the status says what the live link did with the re
   const d = device(t, fromModel);
   d.knows = () => false;
   let s = await d.minute();
-  assert.deepEqual([s.twin.ok, s.twin.sent, s.twin.accepted, s.twin.unknown, s.twin.rooms], [false, 7, 0, 7, 0]);
-  assert.match(s.twin.error, /took none of 7 readings.*outdoor_temp/);
+  assert.deepEqual([s.twin.ok, s.twin.sent, s.twin.accepted, s.twin.unknown, s.twin.rooms], [false, 10, 0, 10, 0]);
+  assert.match(s.twin.error, /took none of 10 readings.*outdoor_temp/);
   d.knows = (p) => p === 'outdoor_temp'; // partly: weather arrived, and no room
   s = await d.minute();
-  assert.deepEqual([s.twin.ok, s.twin.accepted, s.twin.unknown, s.twin.rooms, s.twin.session], [true, 1, 6, 0, 'made link']);
+  assert.deepEqual([s.twin.ok, s.twin.accepted, s.twin.unknown, s.twin.rooms, s.twin.session], [true, 1, 9, 0, 'made link']);
   d.knows = undefined;
   s = await d.minute();
-  assert.deepEqual([s.twin.ok, s.twin.accepted, s.twin.rooms, s.twin.unknown_points], [true, 7, 1, undefined]);
+  assert.deepEqual([s.twin.ok, s.twin.accepted, s.twin.rooms, s.twin.unknown_points], [true, 10, 1, undefined]);
 });
 
 test('stored settings can not move the place of a package that only watches', async (t) => {

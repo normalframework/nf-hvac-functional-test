@@ -13,17 +13,13 @@ test('fahrenheit and celsius convert both ways', () => {
   assert.ok(Math.abs(TwinUi.cToF(21.035) - 69.863) < 1e-3);
 });
 
-test('legacy Unity routes still load the shared overlay; the default twin is R3F', () => {
+test('the Unity pages load the shared overlay', () => {
   const flask = fs.readFileSync(path.join(ROOT, 'demystifying-modelica-boptest-cdl/labs/tutorial09/flask_app.py'), 'utf8');
-  assert.ok(flask.includes('find_twin_dist'));
   assert.ok(flask.includes('/unity/'));
   assert.ok(flask.includes('/twin_ui.js'));
   const deploy = fs.readFileSync(path.join(ROOT, 'demystifying-modelica-boptest-cdl/labs/tutorial10/deploy_nf.py'), 'utf8');
-  assert.ok(deploy.includes('ensure_twin_built'));
-  assert.ok(deploy.includes('twin_viewer_dist_stale'));
   assert.ok(deploy.indexOf('twin_ui.js?v={v}') < deploy.indexOf('twin_bar.js?v={v}'));
   assert.ok(fs.readFileSync(path.join(ROOT, 'demystifying-modelica-boptest-cdl/labs/tutorial10/nf_app/static/twin_bar.js'), 'utf8').includes('TwinUi.mount('));
-  assert.ok(fs.existsSync(path.join(ROOT, 'energyplus-twin/viewer/package.json')));
 });
 
 test('the bench point is chosen at run time, never stored in the repository', () => {

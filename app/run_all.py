@@ -1,4 +1,4 @@
-"""Lesson 10 runner: package the EnergyPlus NF app (energyplus-twin id), optional BOPTEST FPT when NF_URL is set.
+"""Lesson 10 runner: package the edge app (energyplus-twin id), optional BOPTEST FPT when NF_URL is set.
 
 results/runner_status.txt holds RUNNING while the FPT runs and PASS, FAIL, INCONCLUSIVE or SKIP afterwards.
 results/runner_status.json adds the reason and the evidence tier:
@@ -68,7 +68,7 @@ def report_tier() -> str:
 def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory() as folder:  # never the folder of a package that somebody means to install
         files = deploy_nf.package(Path(folder) / "package")
-    print(f"Lesson 10: packaged {len(files)} NF app files (eplus-twin hook + React viewer, app id energyplus-twin)")
+    print(f"Lesson 10: packaged {len(files)} NF app files (edge-twin hook and page, app id energyplus-twin)")
     nf = os.environ.get("NF_URL", "")
     state, detail = preflight(nf)
     if state == "unconfigured":

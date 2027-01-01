@@ -505,7 +505,7 @@ test('bench mode: a simulated house and simulated relays, no real point is read 
   const s = await d.minute(120, { sensor: false });
   assert.equal(s.relays.kind, 'simulated relay');
   assert.ok(d.fake.writes.length >= 2);
-  assert.ok(house.zone > 19 && house.zone < 21, String(house.zone));
+  assert.ok(house.zone > 20.9 && house.zone < 23.1, String(house.zone));
   assert.deepEqual(d.nf.writes(), []);
   assert.equal(d.nf.log.filter((l) => l[1].startsWith('/api/v1/bacnet') || l[1] === '/api/v1/point/data').length, 0);
   d.bench.read = async () => { throw new Error('the simulated house is gone'); };

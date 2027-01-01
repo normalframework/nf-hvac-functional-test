@@ -246,11 +246,16 @@ function createInputs(http, points, web = null) {
       const on = (role) => { const r = seen.relays && seen.relays[role]; return r && !r.problem && Array.isArray(r.array) && r.array.length === 16 && (r.present === 0 || r.present === 1) ? r.present === 1 : null; };
       const heating = on('heat');
       const cooling = on('cool');
+      const order = (call) => { // what EnergyPlus is told to do
+        const c = cdl.commands(call, seen.setpoints.heat_c, seen.setpoints.cool_c, 'auto'), takes = config.link && new Set(config.link.points.map((p) => p.point));
+        for (const [name, value] of Object.entries(c)) if (value !== null && !(takes && !takes.has(name))) add(name, value, seen.now);
+      };
       if (heating !== null) add('heat_relay', heating ? 1 : 0, seen.now); // read back from the device, not what was asked for
       if (cooling !== null) add('cool_relay', cooling ? 1 : 0, seen.now);
-      if (heating !== null && cooling !== null && !(heating && cooling)) { // the same translation as for the thermostat of the simulated house
-        const c = cdl.commands({ heating, cooling }, seen.setpoints.heat_c, seen.setpoints.cool_c, 'auto');
-        for (const [name, value] of Object.entries(c)) if (value !== null) add(name, value, seen.now);
+      if (heating !== null && cooling !== null && !(heating && cooling)) order({ heating, cooling });
+      else if (!config.heat && !config.cool && seen.call) { // no relay is linked: EnergyPlus follows the thermostat itself
+        order({ heating: seen.call.heat, cooling: seen.call.cool });
+        rows.asked = true;
       }
       return rows;
     },
@@ -339,7 +344,7 @@ function watchOnly(http, may = (path, body) => path === '/api/v1/point/configkey
   return gate;
 }
 
-const POINTS = ['zone', 'heat', 'cool', 'weather', 'web_weather', 'sensors', 'approval', 'twin_url', 'bench_start'];
+const POINTS = ['zone', 'heat', 'cool', 'weather', 'web_weather', 'sensors', 'approval', 'twin_url', 'bench_start', 'link'];
 /** A stored configuration as a package that only watches uses it: times and setpoints count, the points and the mode are those of the package. */
 function watchConfig(stored, own) {
   const kept = Object.fromEntries(Object.entries(stored || {}).filter(([k]) => !POINTS.includes(k)));
@@ -360,8 +365,9 @@ function comparison(rows, twin, rooms = []) {
   if (!rows.some((r) => r.point === 'zone_temp' || rooms.includes(r.point))) missing.push('the zone temperature');
   if (!rows.some((r) => r.point === 'outdoor_temp')) missing.push('the outdoor temperature');
   if (!rows.some((r) => r.point === 'heating_setpoint_c')) missing.push('what the equipment does');
+  const asked = rows.asked === true;
   return missing.length ? { state: 'blocked', missing, text: 'Not possible, not known: ' + missing.join(', ') + '. The calls say what the thermostat would ask for, not what the equipment did' }
-    : { state: 'ready', missing, text: 'Possible: weather, zone and equipment are measured' };
+    : { state: 'ready', missing, text: asked ? 'Possible: weather and zone are measured. No relay is linked, so EnergyPlus does what the thermostat asks for' : 'Possible: weather, zone and equipment are measured' };
 }
 
 /** The address of a twin server, or an error. A query, a login or a path into an API could lead a request of this hook to something else, also on this platform. */
@@ -381,7 +387,7 @@ function senderOf(config) {
 }
 
 /** The twin server: readings go out, the newest prediction and its score come back. */
-function createTwin(fetcher, url, token, timeoutMs = 5000, now = () => Date.now(), sender = '') {
+function createTwin(fetcher, url, token, timeoutMs = 5000, now = () => Date.now(), sender = '', link = null) {
   let base = null; // looked at when it is used, so that a wrong address is a silent simulator and not a failed minute
   const call = async (method, path, body) => {
     base = base || twinAddress(url);
@@ -394,8 +400,21 @@ function createTwin(fetcher, url, token, timeoutMs = 5000, now = () => Date.now(
   let discarded = 0; // too old to wait any longer
   let rejected = 0; // refused by the twin server as it is, so it is not sent again
   const lost = () => ({ ...(discarded ? { discarded } : {}), ...(rejected ? { rejected } : {}) });
+  /** The first time, this device switches its link on with the points of its building file. A link that somebody stopped or replaced is left alone. */
+  async function begin() {
+    const is = link && await call('GET', '/api/live');
+    if (!is || is.on || is.model) return false;
+    await call('POST', '/api/live/start', { header: link, replaces: '', by: sender || 'edge device' });
+    return true;
+  }
   return {
     call,
+    /** What EnergyPlus says to the newest minute, by point, or null while it says nothing. */
+    answers: async () => {
+      const got = await call('GET', '/api/live/latest');
+      const values = Object.fromEntries((got.points || []).filter((p) => typeof p.simulated === 'number' && Number.isFinite(p.simulated)).map((p) => [p.point, p.simulated]));
+      return got.session && Object.keys(values).length ? { at: now(), values } : null;
+    },
     /** What became of the readings. `sent` was delivered, and that proves nothing: `accepted` and `duplicates` are in the live link, the others are
      *  not. `usable` is counted by the twin server: what it refused or marked before is none, however often it is sent. ok is true only when something is.
      *  `rooms`: how many room temperatures of this service the link has taken, `session` which link that is, and `sender` the name of this service there. */
@@ -407,6 +426,7 @@ function createTwin(fetcher, url, token, timeoutMs = 5000, now = () => Date.now(
       if (!waiting.length) return { sent: 0, ...left_out };
       const began = now();
       let sent = 0;
+      let began_link = false;
       let live = null;
       let session = null;
       const counts = { accepted: 0, duplicates: 0, refused: 0, marked: 0, unknown: 0 };
@@ -426,6 +446,7 @@ function createTwin(fetcher, url, token, timeoutMs = 5000, now = () => Date.now(
           for (const p of got.taken_points || []) taken.add(p);
         } catch (e) {
           // 409: it answers and takes nothing now, or only its practice readings. That is no fault, and the readings wait as they do when it is gone.
+          if (e.status === 409 && !began_link && (began_link = await begin().catch(() => false))) continue;
           if (e.status === 409) return { sent, waiting: waiting.length, live: null, ...counts, note: 'the twin server answers, and its live predictions are off or not for these readings (' + e.message + ')', ...lost(), ...left_out };
           if ([400, 413, 422].includes(e.status)) { rejected += sending.length; waiting = waiting.slice(sending.length); }
           throw Object.assign(e, { counts: { sent, ...counts, waiting: waiting.length, ...lost() } });

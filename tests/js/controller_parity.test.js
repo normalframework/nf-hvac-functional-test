@@ -18,8 +18,10 @@ test('deploy_nf.py packages one self-contained hook with the shared thermostat i
   const python = findPython();
   execFileSync(python, pythonArgs(python, ['-c', code, path.join(ROOT, 'demystifying-modelica-boptest-cdl', 'labs', 'tutorial10'), out]), { stdio: 'pipe' });
   const text = fs.readFileSync(path.join(out, 'hooks', 'edge_twin.js'), 'utf8');
-  const shared = fs.readFileSync(path.join(ROOT, 'energyplus-twin', 'controller', 'thermostat_core.js'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
-  assert.equal(text.replace(/\r\n/g, '\n').split(shared).length, 2);
+  for (const name of ['heating_thermostat.cdl.js', 'thermostat_core.js']) { // the translated CDL and what stands around it
+    const shared = fs.readFileSync(path.join(ROOT, 'energyplus-twin', 'controller', name), 'utf8').replace(/\r\n/g, '\n').trimEnd();
+    assert.equal(text.replace(/\r\n/g, '\n').split(shared).length, 2, name);
+  }
   assert.equal((text.match(/function thermostat\(/g) || []).length, 1);
   assert.doesNotMatch(text, /require\('\.\.\/\.\.\/\.\./, 'Normal Framework loads one file');
   assert.equal(typeof require(path.join(out, 'hooks', 'edge_twin.js')), 'function');

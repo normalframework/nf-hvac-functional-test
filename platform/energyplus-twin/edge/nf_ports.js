@@ -247,7 +247,11 @@ function createInputs(http, points, web = null) {
       const heating = on('heat');
       const cooling = on('cool');
       const order = (call) => { // what EnergyPlus is told to do
-        const c = cdl.commands(call, seen.setpoints.heat_c, seen.setpoints.cool_c, 'auto'), takes = config.link && new Set(config.link.points.map((p) => p.point));
+        // In one step of ten minutes a relay goes on and off. So EnergyPlus gets the setpoints then and works out the mean by itself. It stays off when a call is not followed.
+        const wanted = seen.call || {}, ignored = (wanted.heat && !call.heating) || (wanted.cool && !call.cooling);
+        const c = config.link && config.link.step_minutes > 1 ? { heating_setpoint_c: seen.setpoints.heat_c, cooling_setpoint_c: seen.setpoints.cool_c, unit_enable: ignored ? 0 : 1 }
+          : cdl.commands(call, seen.setpoints.heat_c, seen.setpoints.cool_c, 'auto');
+        const takes = config.link && new Set(config.link.points.map((p) => p.point));
         for (const [name, value] of Object.entries(c)) if (value !== null && !(takes && !takes.has(name))) add(name, value, seen.now);
       };
       if (heating !== null) add('heat_relay', heating ? 1 : 0, seen.now); // read back from the device, not what was asked for

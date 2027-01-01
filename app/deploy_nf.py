@@ -91,7 +91,7 @@ def script_version(unity_static: Path) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
 
-EDGE_FILES = ("controller/thermostat_core.js", "edge/sequence_core.js", "edge/service.js", "edge/fake_outputs.js", "edge/health.js", "edge/units.js", "edge/nf_ports.js", "edge/web_weather.js", "edge/nf_outputs.js")
+EDGE_FILES = ("controller/heating_thermostat.cdl.js", "controller/thermostat_core.js", "edge/sequence_core.js", "edge/service.js", "edge/fake_outputs.js", "edge/health.js", "edge/units.js", "edge/nf_ports.js", "edge/web_weather.js", "edge/nf_outputs.js")
 OUTPUT_FILES = {"edge/nf_outputs.js", "edge/fake_outputs.js"}  # a package that only watches is built without them
 SHADOW_LINE = "const SHADOW_ONLY = false;"
 FIELD_LINE = "const FIELD_OUTPUTS = false;"  # --outputs switches it on in the package, and nothing else can

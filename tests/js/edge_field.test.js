@@ -102,3 +102,30 @@ test('EnergyPlus is told what the relays do; the fan stays with the page', async
   assert.deepEqual([last.heat_relay, last.unit_enable, 'fan_relay' in last, 'cool_relay' in last], [1, 1, false, false]);
   assert.equal(d.nf.stored(service.KEYS.values).values.fan_relay.value, 1);
 });
+
+const HEATS = (({ pretend_cooling, ...c }) => c)(BENCH); // eslint-disable-line no-unused-vars
+test('equipment that only heats: a call for cooling moves nothing, not even the fan', async () => {
+  const d = await bench(HEATS);
+  d.zone = 27;
+  for (let i = 0; i < 5; i++) {
+    const s = await d.minute();
+    assert.deepEqual([s.on.cool, d.relays(), written(d)], [false, [null, null], []]);
+  }
+  d.zone = 19;
+  assert.deepEqual([(await d.minute()).on.heat, d.relays()], [true, [1, 1]]);
+  d.zone = 23;
+  await d.minute();
+  assert.deepEqual(d.relays(), [null, null]);
+});
+
+test('a cooling that was pretended before does not keep the heat off when it is no longer pretended', async () => {
+  const d = await bench();
+  d.zone = 26;
+  assert.equal((await d.minute()).on.cool, true);
+  await d.edge.operate({ action: 'configure', by: 'test', config: HEATS });
+  const stop = (await d.edge.operate({ action: 'status' })).stop;
+  if (stop) await d.edge.operate({ action: 'enable', by: 'test', stop: stop.id });
+  d.zone = 19;
+  const s = await d.minute(2);
+  assert.deepEqual([s.on.heat, d.relays()], [true, [1, 1]]);
+});

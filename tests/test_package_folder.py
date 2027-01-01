@@ -71,8 +71,12 @@ class PackageFolderTests(unittest.TestCase):
         self.assertIn("\nconst FIELD_OUTPUTS = true;", on[0])
         self.assertIn("\nconst FIELD_OUTPUTS = false;", off[0])
         config = lambda made: json.loads(made[1])
-        self.assertEqual((config(on)["mode"], config(on)["pretend_cooling"], config(on)["fan"]["name"], config(on)["approval"]["by"]), ("field", True, "MADE FAN", "a reviewer"))
+        self.assertEqual((config(on)["mode"], config(on)["pretend_cooling"], config(on)["fan"]["name"], config(on)["approval"]["by"]), ("field", False, "MADE FAN", "a reviewer"))
         self.assertEqual(config(off)["mode"], "shadow")
+        bench = {**review, "pretend_cooling": True}
+        self.assertIs(config(build({"bindings": rows, "outputs": bench}, "--outputs"))["pretend_cooling"], True)
+        with self.assertRaisesRegex(SystemExit, "without a cooling relay"):
+            build({"bindings": [*rows, row("cool_call", "MADE COOL", "bo.402")], "outputs": bench}, "--outputs")
         self.assertNotEqual(config(on)["revision"], config(build({"bindings": rows, "outputs": {**review, "limits": {}}}, "--outputs"))["revision"])
         for doc, why in (({"bindings": rows}, "who reviewed them"), ({"bindings": rows[:2], "outputs": review}, "heat_call is not linked"),
                          ({"bindings": [*rows[:2], row("heat_call", "MADE HEAT", "av.1")], "outputs": review}, "no binary output"),

@@ -419,6 +419,18 @@ test('a renewal that fails, and a program that holds the outputs', async () => {
   assert.equal(e.nf.commands.size, 1);
 });
 
+test('a relay never stays on past the review, also when this device dies', async () => {
+  const end = START + 1500000;
+  const d = await device({ config: { ...REVIEWED, approval: { by: 'x', valid_until: new Date(end).toISOString() } } }).ready();
+  d.zone = 19;
+  await d.minute();
+  assert.equal(d.on().heat, true);
+  assert.ok([...d.nf.commands.values()].every((c) => c.until <= end), 'a lease outlasts the review');
+  d.clock.t = end + 1000; // no tick any more
+  d.nf.lapse();
+  assert.equal(d.on().heat, false);
+});
+
 test('the review ends, or was never given', async () => {
   const d = await device({ config: { ...REVIEWED, approval: { by: 'x', valid_until: new Date(START + 1500000).toISOString() } } }).ready();
   d.zone = 19;

@@ -5,7 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { taken, device, enable, MIN } = require('./edge_device.js');
+const { taken, device, enable, MIN, START } = require('./edge_device.js');
 const { createTwin } = require(path.resolve(__dirname, '..', '..', 'energyplus-twin', 'edge', 'nf_ports.js'));
 
 /** A twin server that keeps readings once each, can be gone, and can forget everything as after a new installation. */
@@ -173,4 +173,17 @@ test('an address that leads elsewhere is never asked', async () => {
   const asked = [];
   for (const url of ['http://nf:1/api/v2/command/write?x=', 'http://nf:1/api', 'http://a:b@nf:1', 'nonsense']) await assert.rejects(createTwin(async (u) => { asked.push(u); }, url, '').push([{}]), /twin_url/);
   assert.deepEqual(asked, []);
+});
+
+test('an old answer of EnergyPlus keeps its age, and the answer of another building is not shown', async () => {
+  let said = {};
+  const twin = (link) => createTwin(async () => ({ ok: true, status: 200, json: async () => said }), 'http://made', '', undefined, () => START, '', link);
+  const points = [{ point: 'zone_temp', simulated: 21.5 }], mine = { points: [], building: 'house_a-1' };
+  said = { session: 's', building: 'house_a-1', simulated_age_s: -20, points };
+  assert.deepEqual(await twin(mine).answers(), { at: START + 20000, values: { zone_temp: 21.5 } });
+  said.simulated_age_s = 1800; // the server answers, and its simulation stood still
+  assert.equal((await twin(mine).answers()).at, START - 1800000);
+  for (const wrong of [{ simulated_age_s: null }, { simulated_age_s: undefined }, { building: 'house_b-2' }, { session: null }]) assert.equal(await (async (keep) => { said = { ...said, ...wrong }; const got = await twin(mine).answers(); said = keep; return got; })(said), null);
+  said.building = null; // a link that was started without a name
+  assert.ok(await twin(mine).answers());
 });

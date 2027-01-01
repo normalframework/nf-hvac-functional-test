@@ -52,7 +52,7 @@ function device(t, file) {
     if (d.web) return d.web(answer);
     return new Response(JSON.stringify(answer), { status: 200 });
   });
-  d.start = () => { delete require.cache[require.resolve(file)]; d.hook = require(file); };
+  d.start = () => { delete require.cache[require.resolve(file)]; d.hook = require(file); d.hook.timing.watch_until_s = 0; };
   d.minute = async (n = 1) => { let r; for (let i = 0; i < n; i++) { now += MIN; nf.see('u-zone', 60, now); r = await d.hook({ sdk: { http: d.http, logEvent: () => {} } }); } return r.status; };
   d.outdoor = () => d.sent.filter((r) => r.point === 'outdoor_temp');
   d.left = (s) => ((s.twin.left_out || []).find((r) => r.point === 'outdoor_temp') || {}).why;

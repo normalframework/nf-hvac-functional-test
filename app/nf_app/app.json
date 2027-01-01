@@ -23,7 +23,7 @@
       "schedule": {
         "rrule": "DTSTART:20260101T000000Z\nRRULE:FREQ=MINUTELY;INTERVAL=1"
       },
-      "invokeTimeout": "50s",
+      "invokeTimeout": "58s",
       "status": "HOOK_STATUS_STARTED",
       "runtimeConfig": {
         "memoryLimit": 96,
@@ -41,7 +41,7 @@
       "name": "thermostat",
       "entryPoint": "/hooks/edge_twin.js",
       "mode": "MODE_ON_REQUEST",
-      "invokeTimeout": "50s",
+      "invokeTimeout": "58s",
       "status": "HOOK_STATUS_STARTED",
       "runtimeConfig": {
         "memoryLimit": 96,

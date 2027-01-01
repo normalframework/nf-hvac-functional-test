@@ -43,7 +43,7 @@ function device(t, file, { twinUp = true } = {}) {
     d.sent.push(...JSON.parse(o.body || '{}').readings || []);
     return new Response(JSON.stringify(taken(o.body)), { status: 200 });
   });
-  d.start = () => { delete require.cache[require.resolve(file)]; d.hook = require(file); };
+  d.start = () => { delete require.cache[require.resolve(file)]; d.hook = require(file); d.hook.timing.watch_until_s = 0; };
   d.ask = (args) => d.hook({ sdk: { http, logEvent: () => {} }, args });
   d.minute = async (f = 68) => { now += MIN; if (f !== null) nf.see('u-zone', f, now); return d.ask(); };
   d.store = (key, value) => nf.keys.set(KEY + key, Buffer.from(JSON.stringify(value)).toString('base64'));

@@ -189,7 +189,7 @@ function createInputs(http, points, web = null) {
     },
     async relays(config) {
       const out = {};
-      for (const role of ['heat', 'cool']) {
+      for (const role of ['heat', 'cool', 'fan']) {
         if (config[role]) out[role] = await relayOf(config[role], role + ' output').then((r) => r.state).catch((e) => ({ name: config[role].name, problem: String(e.message || e), code: e.code || 'communication' }));
       }
       return Object.keys(out).length ? out : null;
@@ -251,7 +251,8 @@ function createInputs(http, points, web = null) {
         for (const [name, value] of Object.entries(c)) if (value !== null && !(takes && !takes.has(name))) add(name, value, seen.now);
       };
       if (heating !== null) add('heat_relay', heating ? 1 : 0, seen.now); // read back from the device, not what was asked for
-      if (cooling !== null) add('cool_relay', cooling ? 1 : 0, seen.now);
+      if (on('fan') !== null) add('fan_relay', on('fan') ? 1 : 0, seen.now, { local: true }); // for the page: EnergyPlus runs its own fan
+      if (cooling !== null && !seen.relays.cool.pretend) add('cool_relay', cooling ? 1 : 0, seen.now);
       if (heating !== null && cooling !== null && !(heating && cooling)) order({ heating, cooling });
       else if (!config.heat && !config.cool && seen.call) { // no relay is linked: EnergyPlus follows the thermostat itself
         order({ heating: seen.call.heat, cooling: seen.call.cool });
@@ -344,11 +345,11 @@ function watchOnly(http, may = (path, body) => path === '/api/v1/point/configkey
   return gate;
 }
 
-const POINTS = ['zone', 'heat', 'cool', 'weather', 'web_weather', 'sensors', 'approval', 'twin_url', 'bench_start', 'link'];
+const POINTS = ['zone', 'heat', 'cool', 'fan', 'pretend_cooling', 'weather', 'web_weather', 'sensors', 'approval', 'twin_url', 'bench_start', 'link'];
 /** A stored configuration as a package that only watches uses it: times and setpoints count, the points and the mode are those of the package. */
 function watchConfig(stored, own) {
   const kept = Object.fromEntries(Object.entries(stored || {}).filter(([k]) => !POINTS.includes(k)));
-  const { heat, cool, approval, ...points } = own; // a package that names an output is refused where it is built, and once more here
+  const { heat, cool, fan, approval, ...points } = own; // a package that names an output is refused where it is built, and once more here
   return { ...kept, ...points, mode: 'shadow' };
 }
 /** Why a package that only watches does not take this configuration; empty when it does. */

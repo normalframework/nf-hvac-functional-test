@@ -1,8 +1,11 @@
 // The unattended edge service on Normal Framework: a scheduled hook that runs energyplus-twin/edge once a minute.
 //
 // It needs no browser. Out of the box it only watches (shadow mode): it reads the points that are set, decides, stores its status and has
-// nothing to write with. Bench mode drives simulated relays from the simulated house. Field mode exists for reviews and tests and is
-// switched off in the code below: no setting, argument or stored value can switch it on.
+// nothing to write with. Bench mode drives simulated relays from the simulated house. Field mode commands the real outputs over BACnet. It is
+// switched off in the code below, and no setting, argument or stored value can switch it on: only deploy_nf.py --outputs builds a package with it.
+//
+// The logic: thermostat_core.js is the CDL thermostat, sequence_core.js decides once a minute, service.js does it. All three are in this file
+// of a package. After its minute the run stays and looks for orders every second, so a press on the page switches the relays at once.
 //
 // Trigger:  the schedule in app.json, without arguments: one minute of work.
 //           POST /api/v1/apps/energyplus-twin/hooks/thermostat (the same file; the platform promises a direct call only for a hook on request)
@@ -24,6 +27,7 @@ const real = SHADOW_ONLY ? null : load('edge/nf_outputs.js');
 const fake = SHADOW_ONLY ? null : load('edge/fake_outputs.js');
 const { createHealth } = load('edge/health.js');
 const clock = { now: () => Date.now() };
+const timing = { watch_until_s: 53 }; // of the minute; then there is time to finish before the next one. Tests shorten it
 const fakeOutputs = fake ? fake.createFakeOutputs({ clock }) : nf.NO_RELAYS; // lives as long as this process, like the instance
 const instance = Math.random().toString(36).slice(2, 12);
 const health = createHealth({ clock });
@@ -89,8 +93,13 @@ async function main({ sdk, args } = {}) {
   }
   if (running) return { ok: true, skipped: 'busy' }; // the minute before is not done
   sent = [];
-  running = edge.tick();
+  running = (async () => {
+    const done = await edge.tick();
+    const end = (Math.floor(clock.now() / 60000) * 60 + timing.watch_until_s) * 1000;
+    if (config.at_once && done.skipped !== 'standby') await edge.watch(end, (ms) => new Promise((r) => setTimeout(r, ms)));
+    return done;
+  })();
   try { return await running; } finally { running = null; }
 }
 
-module.exports = Object.assign(main, { FIELD_OUTPUTS, SHADOW_ONLY, instance });
+module.exports = Object.assign(main, { FIELD_OUTPUTS, SHADOW_ONLY, instance, timing });

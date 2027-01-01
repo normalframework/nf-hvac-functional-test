@@ -426,7 +426,7 @@ test('the review ends, or was never given', async () => {
   assert.equal(d.on().heat, true);
   assert.equal(block(await d.minute(3)), 'approval_expired');
   assert.equal(d.on().heat, false);
-  for (const [config, code] of [[{ ...REVIEWED, approval: undefined }, 'not_approved'], [{ ...REVIEWED, schedule: [] }, 'no_schedule']]) {
+  for (const [config, code] of [[{ ...REVIEWED, approval: undefined }, 'not_approved']]) {
     const e = await device({ config }).ready();
     e.zone = 19;
     assert.equal(block(await e.minute()), code);

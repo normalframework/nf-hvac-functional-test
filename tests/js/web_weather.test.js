@@ -45,7 +45,7 @@ function device(t, file) {
   d.http = d.plain = http;
   t.mock.method(Date, 'now', () => now);
   t.mock.method(globalThis, 'fetch', async (url, o) => {
-    if (new URL(url).hostname !== 'api.open-meteo.com') { d.sent.push(...JSON.parse(o.body || '{}').readings || []); return new Response(JSON.stringify(taken(o.body, d.knows)), { status: 200 }); }
+    if (new URL(url).hostname !== 'api.open-meteo.com') { d.sent.push(...JSON.parse(o.body || '{}').readings || []); d.sender = JSON.parse(o.body).sender; return new Response(JSON.stringify(d.answer || taken(o.body, d.knows)), { status: 200 }); }
     d.asked.push({ at: now, q: Object.fromEntries(new URL(url).searchParams), redirect: o.redirect });
     const answer = { current_units: { temperature_2m: '°C', relative_humidity_2m: '%', wind_speed_10m: 'm/s', wind_direction_10m: '°', direct_normal_irradiance: 'W/m²', diffuse_radiation: 'W/m²' },
       current: { time: Math.floor(now / 900000) * 900, interval: 900, temperature_2m: -3.5, relative_humidity_2m: 64, wind_speed_10m: 3.2, wind_direction_10m: 179, direct_normal_irradiance: 610.5, diffuse_radiation: 88 } };
@@ -144,6 +144,15 @@ test('a linked outdoor sensor is the only source of its part, also when it fails
   }
 });
 
+test('a linked sun or wind sensor goes before the web, also when it fails', async (t) => {
+  const SUN = { id: 'sun_direct', real_point: 'MADE OUTDOOR', pin: { ...OUTDOOR.pin, unit: 'WATTS_PER_SQUARE_METER' } };
+  const d = device(t, build('sun', { web_weather: MODEL }, [ZONE, SUN]));
+  const s = await d.minute(); // the device says °F, which is no unit of the sun: the value is not used, and the web does not stand in for it
+  const web = d.sent.filter((r) => r.source === 'web').map((r) => r.point);
+  assert.deepEqual([web.includes('sun_direct'), web.includes('sun_diffuse'), d.sent.some((r) => r.point === 'sun_direct')], [false, true, false]);
+  assert.match(s.twin.left_out.find((x) => x.point === 'sun_direct').why, /unit/);
+});
+
 test('a part of the weather that is missing or strange is left out, and the rest goes on', async (t) => {
   const d = device(t, fromModel);
   d.web = (a) => { a.current.wind_speed_10m = 900; a.current.relative_humidity_2m = null; a.current_units.diffuse_radiation = 'kW/m²'; return new Response(JSON.stringify(a), { status: 200 }); };
@@ -223,6 +232,15 @@ test('weather of a place before is never that of a new place', async () => {
   assert.equal(await read({ model: own(30) }, 3), 10);
   sites = [own(10), own(11)];
   assert.match(await read({ model: own(30) }, 11), /several sites/); // nobody knows which one: no value instead of the last one
+});
+
+test('what was refused before is no success when it comes again', async (t) => {
+  const d = device(t, fromModel);
+  d.answer = { new: 0, duplicates: 7, refused: 0, marked: 0, usable: 0, unknown: 0, unknown_points: [], taken_points: [], session: 's' };
+  const s = await d.minute();
+  assert.deepEqual([s.twin.ok, s.twin.rooms], [false, 0]);
+  assert.match(s.twin.sender, /^nf-edge-[0-9a-f]{16}$/); // from the reviewed points, so it is the same after a restart
+  assert.equal(d.sender, s.twin.sender);
 });
 
 test('delivered is not taken: the status says what the live link did with the readings', async (t) => {

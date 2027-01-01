@@ -121,12 +121,23 @@ EDGE_BEGIN, EDGE_END = "// EDGE_MODULES_BEGIN", "// EDGE_MODULES_END"
 EDGE_DEFAULTS = "const DEFAULT_CONFIG = {};"
 
 
+# The weather of the live link, under its names; the same list as WEATHER in edge/nf_ports.js, which a test compares.
+WEATHER_IDS = ("outdoor_temp", "outdoor_humidity", "sun_direct", "sun_diffuse", "wind_speed", "wind_direction")
+
+
+def strange_weather(settings: dict | None) -> list[str]:
+    """Weather that no part of the live link stands for. One number for all of the sun can not be split into direct and diffuse without a guess."""
+    return [r["id"] for r in (settings or {}).get("bindings", []) if re.match(r"(outdoor|outside|sun|solar|wind|irradiance|weather)(_|$)", str(r.get("id"))) and r["id"] not in WEATHER_IDS]
+
+
 def edge_defaults(settings: dict | None) -> dict:
     """The points of the page for the edge service, by name. It watches with them; an output needs a reviewed configuration."""
+    if no := strange_weather(settings):
+        raise SystemExit(f"FAIL: the edge service knows no such weather: {', '.join(no)}. It takes {', '.join(WEATHER_IDS)}")
     rows = {r["id"]: r for r in (settings or {}).get("bindings", [])}
     point = lambda name: {"name": rows[name]["real_point"], **{k: rows[name][k] for k in ("real_unit", "pin") if rows[name].get(k)}}
     out = {"mode": "shadow", **{key: point(name) for key, name in (("zone", "zone_temp"), ("heat", "heat_call"), ("cool", "cool_call")) if name in rows}}
-    weather = [{"id": name, **point(name)} for name in rows if name.startswith("outdoor_") or name in ("wind_speed", "solar")]
+    weather = [{"id": name, **point(name)} for name in WEATHER_IDS if name in rows]
     # Under the names of the live predictions of the twin server. A room has the limits of a room sensor.
     sensors = [{**point(name), "id": name.split(":", 1)[1] if name.startswith(("room:", "temp:", "damper:")) else name, **({"room": True} if name.startswith("room:") else {})}
                for name in rows if name.startswith(("room:", "temp:", "damper:", "valve:", "status:")) or name == "supply_air_temp"]

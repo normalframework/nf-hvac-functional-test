@@ -54,9 +54,10 @@ function build(sdk, config) {
   const http = clientOf(sdk);
   points = points || nf.createPoints(http, clock);
   const url = String(config.twin_url || '').replace(/\/+$/, '');
-  if (url + config.twin_token !== twinFor) {
-    twin = url ? nf.createTwin(fetch, url, config.twin_token || '') : null;
-    twinFor = url + config.twin_token;
+  const sender = nf.senderOf(config) || 'nf-edge-' + instance; // without a review: a name for as long as this process lives
+  if (url + config.twin_token + sender !== twinFor) {
+    twin = url ? nf.createTwin(fetch, url, config.twin_token || '', undefined, undefined, sender) : null;
+    twinFor = url + config.twin_token + sender;
   }
   const store = storeOf(http, !!twin);
   const inputs = nf.createInputs(http, points, createWebWeather({ http, store, clock, fetcher: fetch, memory: weather }));

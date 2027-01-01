@@ -92,7 +92,17 @@ test('other weather is sent only in the unit that the twin server counts with', 
   assert.deepEqual(await sent('wind_speed', 'METERS_PER_SECOND'), [7]);
   assert.deepEqual(await sent('wind_speed', 'MILES_PER_HOUR'), []);
   assert.deepEqual(await sent('outdoor_humidity', 'PERCENT_RELATIVE_HUMIDITY'), [7]);
-  assert.deepEqual(await sent('solar', ''), []);
+  for (const id of ['sun_direct', 'sun_diffuse']) assert.deepEqual([await sent(id, 'WATTS_PER_SQUARE_METER'), await sent(id, ''), await sent(id, 'BTU_PER_HOUR_PER_SQUARE_FOOT')], [[7], [], []]);
+  assert.deepEqual([await sent('wind_direction', 'DEGREES_ANGULAR'), await sent('wind_direction', 'DEGREES_CELSIUS'), await sent('solar', 'WATTS_PER_SQUARE_METER')], [[7], [], []]);
+});
+
+test('the packager knows the weather that the device and the web know', () => {
+  const python = findPython();
+  const done = spawnSync(python, pythonArgs(python, ['-c', 'import json, sys; sys.path.insert(0, sys.argv[1]); import deploy_nf; print(json.dumps(sorted(deploy_nf.WEATHER_IDS)))', LESSON]), { encoding: 'utf8' });
+  assert.equal(done.status, 0, done.stderr);
+  const ids = JSON.parse(done.stdout);
+  assert.deepEqual(['outdoor_temp', ...Object.keys(ports.WEATHER)].sort(), ids);
+  assert.deepEqual(Object.keys(require('../../energyplus-twin/edge/web_weather.js').FIELDS).sort(), ids);
 });
 
 test('the packager and the device use the same names of units', () => {

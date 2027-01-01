@@ -24,8 +24,10 @@ const qualityProblem = (p) => { const bad = (p.quality_flags || p.qualityFlags |
 /** Other weather is not converted: it is sent in the unit that the twin server counts with, or not at all. */
 const WEATHER = {
   outdoor_humidity: { unit: /^(%|%_?rh|percent(_?relative_?humidity)?)$/i, low: 0, high: 100 },
+  sun_direct: { unit: /^(w\/m2|w\/m²|watts?_?per_?square_?met(er|re))$/i, low: 0, high: 1500 }, // at a right angle to its rays
+  sun_diffuse: { unit: /^(w\/m2|w\/m²|watts?_?per_?square_?met(er|re))$/i, low: 0, high: 1500 }, // on the ground
   wind_speed: { unit: /^(m\/s|meters?_?per_?second)$/i, low: 0, high: 75 },
-  solar: { unit: /^(w\/m2|w\/m²|watts?_?per_?square_?met(er|re))$/i, low: 0, high: 1500 },
+  wind_direction: { unit: /^(°|deg|degrees?|degrees?_?angular)$/i, low: 0, high: 360 }, // from where it blows, north is 0
 };
 
 const fault = (code, text) => Object.assign(new Error(text), { code });
@@ -372,8 +374,14 @@ function twinAddress(given) {
   return text;
 }
 
+/** The name under which a service sends: always the same for the same reviewed points, so that the twin server can tell its readings from those of others. '' without a review. */
+function senderOf(config) {
+  const pins = [config.zone, ...(config.sensors || [])].map((b) => b && b.pin && b.pin.uuid).filter(Boolean).sort();
+  return pins.length ? 'nf-edge-' + require('node:crypto').createHash('sha256').update(pins.join(' ')).digest('hex').slice(0, 16) : '';
+}
+
 /** The twin server: readings go out, the newest prediction and its score come back. */
-function createTwin(fetcher, url, token, timeoutMs = 5000, now = () => Date.now()) {
+function createTwin(fetcher, url, token, timeoutMs = 5000, now = () => Date.now(), sender = '') {
   let base = null; // looked at when it is used, so that a wrong address is a silent simulator and not a failed minute
   const call = async (method, path, body) => {
     base = base || twinAddress(url);
@@ -389,7 +397,8 @@ function createTwin(fetcher, url, token, timeoutMs = 5000, now = () => Date.now(
   return {
     call,
     /** What became of the readings. `sent` was delivered, and that proves nothing: `accepted` and `duplicates` are in the live link, the others are
-     *  not. `rooms`: how many room temperatures of this service the link has taken, and `session` which link that is. ok is true only when it took something. */
+     *  not. `usable` is counted by the twin server: what it refused or marked before is none, however often it is sent. ok is true only when something is.
+     *  `rooms`: how many room temperatures of this service the link has taken, `session` which link that is, and `sender` the name of this service there. */
     push: async (readings) => {
       const left_out = { ...(readings.web_weather ? { web_weather: readings.web_weather } : {}), ...(readings.left_out && readings.left_out.length ? { left_out: readings.left_out } : {}) };
       const all = [...waiting, ...readings];
@@ -401,16 +410,18 @@ function createTwin(fetcher, url, token, timeoutMs = 5000, now = () => Date.now(
       let live = null;
       let session = null;
       const counts = { accepted: 0, duplicates: 0, refused: 0, marked: 0, unknown: 0 };
+      let usable = 0;
       const strange = new Set();
       const taken = new Set();
       while (waiting.length && (!sent || now() - began < PUSH_MS)) { // oldest first, one accepted batch after the other
         const sending = waiting.slice(0, MOST_IN_ONE);
         try {
-          const got = await call('POST', '/api/live/readings', { readings: sending, sent_at: new Date().toISOString() });
+          const got = await call('POST', '/api/live/readings', { readings: sending, sent_at: new Date().toISOString(), ...(sender ? { sender } : {}) });
           live = got.live || null;
           if ((got.session || null) !== session) taken.clear();
           session = got.session || null;
           for (const k of Object.keys(counts)) counts[k] += Number(got[k === 'accepted' ? 'new' : k]) || 0;
+          usable += Number(got.usable) || 0;
           for (const p of got.unknown_points || []) strange.add(p);
           for (const p of got.taken_points || []) taken.add(p);
         } catch (e) {
@@ -422,9 +433,9 @@ function createTwin(fetcher, url, token, timeoutMs = 5000, now = () => Date.now(
         waiting = waiting.slice(sending.length);
         sent += sending.length;
       }
-      const ok = counts.accepted + counts.duplicates > counts.marked;
+      const ok = usable > 0;
       const names = [...strange].slice(0, 10);
-      return { sent, ...counts, ok, error: ok ? '' : 'the twin server took none of ' + sent + ' readings' + (names.length ? '. Its live link does not know ' + names.join(', ') : ''), rooms: (readings.rooms || []).filter((r) => taken.has(r)).length, session,
+      return { sent, ...counts, ok, error: ok ? '' : 'the twin server took none of ' + sent + ' readings' + (names.length ? '. Its live link does not know ' + names.join(', ') : ''), rooms: (readings.rooms || []).filter((r) => taken.has(r)).length, session, ...(sender ? { sender } : {}),
         ...(names.length ? { unknown_points: names } : {}), waiting: waiting.length, live, ...lost(), ...left_out };
     },
   };
@@ -453,4 +464,4 @@ function createBench(twin, clock, startAt = 'now') {
   };
 }
 
-module.exports = { COMMAND_NAME, LAYER, MOST_IN_ONE, UNREADABLE, fault, createStore, createPoints, createInputs, createOutputReads, createNoOutputs, NO_RELAYS, watchOnly, watchConfig, watchRefuses, comparison, createTwin, createBench, deviceOf, deviceText, pinProblem };
+module.exports = { COMMAND_NAME, LAYER, MOST_IN_ONE, UNREADABLE, fault, createStore, createPoints, createInputs, createOutputReads, createNoOutputs, NO_RELAYS, watchOnly, watchConfig, watchRefuses, comparison, createTwin, senderOf, WEATHER, createBench, deviceOf, deviceText, pinProblem };

@@ -55,6 +55,12 @@ class SitePageTests(unittest.TestCase):
             self.assertEqual(deploy_nf.shadow_problems(settings), [])
             self.assertEqual(deploy_nf.unknown_points(settings, {**SHED, "points": points}), [])
         self.assertEqual(deploy_nf.unknown_points(settings, {**SHED, "points": house}), many[1:])  # the list of another building
+        # every weather that the live link knows reaches the device, and what it does not know is refused instead of lost
+        every = {"bindings": [review("zone_temp", 1, "DEG_F"), *(review(n, i + 2, "") for i, n in enumerate(deploy_nf.WEATHER_IDS))]}
+        self.assertEqual([w["id"] for w in deploy_nf.edge_defaults(every)["weather"]], ["outdoor_temp", "outdoor_humidity", "sun_direct", "sun_diffuse", "wind_speed", "wind_direction"])
+        for name in ("solar", "outdoor_pressure", "wind_gust"):
+            with self.assertRaisesRegex(SystemExit, f"no such weather: {name}"):
+                deploy_nf.edge_defaults({"bindings": [review(name, 1, "")]})
         (self.root / "shed.building").write_text(json.dumps({**SHED, "points": house}), encoding="utf-8")
         with self.assertRaisesRegex(SystemExit, "no such points: room:a"):
             deploy_nf.add_site(self.root / "site", self.root / "shed.building", settings)

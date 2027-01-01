@@ -7,6 +7,8 @@
 //
 // It only runs after the thermostat has decided, and all of it together, platform calls included, has ALL_MS. What comes later is thrown away,
 // and while a call hangs no second one is made. So an internet or a platform that is slow or gone delays no decision, not even the next one.
+// Only the waiting is limited. A request to the platform that was made already is not called back: one that hung for long may still store its
+// older record. This process goes by what it remembers; after a restart the older record counts until the next request, with its own time.
 'use strict';
 
 const Units = require('./units.js');
@@ -120,4 +122,4 @@ function createWebWeather({ http, store, clock, fetcher, memory = {}, allMs = AL
   };
 }
 
-module.exports = { createWebWeather, placeOf, KEY, EVERY_MS, OLD_MS, STUCK_MS };
+module.exports = { createWebWeather, FIELDS, placeOf, KEY, EVERY_MS, OLD_MS, STUCK_MS };

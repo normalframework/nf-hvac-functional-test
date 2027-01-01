@@ -5,12 +5,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { findPython, pythonArgs } = require('./find_python.js');
+const { pack, fresh } = require('./packaged.js');
 const { createDouble } = require('./nf_edge_double.js');
 const { START, MIN, pin, taken } = require('./edge_device.js');
 
-const LESSON = path.resolve(__dirname, '..', '..', 'demystifying-modelica-boptest-cdl', 'labs', 'tutorial10');
 const ZONE = { id: 'zone_temp', real_point: 'MADE ZONE TEMP', pin: { ...pin('u-zone', 'ai.301'), unit: 'DEG_F' } };
 const OUTDOOR = { id: 'outdoor_temp', real_point: 'MADE OUTDOOR', pin: { ...pin('u-oat', 'ai.1'), unit: 'DEG_F' } };
 const MODEL = { model: { latitude: 41.98, longitude: -87.92 } };
@@ -19,14 +17,7 @@ const { createWebWeather } = require('../../energyplus-twin/edge/web_weather.js'
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'web-weather-'));
 test.after(() => fs.rmSync(folder, { recursive: true, force: true }));
 
-function build(name, more = {}, bindings = [ZONE]) {
-  const file = path.join(folder, name + '.js');
-  const code = 'import json, shutil, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import deploy_nf; s = json.loads(sys.argv[3]); h = Path(sys.argv[2]); shutil.copyfile(deploy_nf.APP_DIR / "hooks" / "edge_twin.js", h); deploy_nf.bundle_edge(h, s, True)';
-  const python = findPython();
-  const done = spawnSync(python, pythonArgs(python, ['-c', code, LESSON, file, JSON.stringify({ bindings, twin: 'http://made:1', ...more })]), { encoding: 'utf8' });
-  assert.equal(done.status, 0, done.stderr);
-  return file;
-}
+const build = (name, more = {}, bindings = [ZONE]) => pack(folder, name, { bindings, twin: 'http://made:1', ...more }, true);
 const fromModel = build('model', { web_weather: MODEL });
 
 /** The hook, a platform and a weather service with a new value every 15 minutes. `d.web` changes its answer, `d.sites` are those of the platform. */
@@ -52,7 +43,7 @@ function device(t, file) {
     if (d.web) return d.web(answer);
     return new Response(JSON.stringify(answer), { status: 200 });
   });
-  d.start = () => { delete require.cache[require.resolve(file)]; d.hook = require(file); d.hook.timing.watch_until_s = 0; };
+  d.start = () => { d.hook = fresh(file); d.hook.timing.watch_until_s = 0; };
   d.minute = async (n = 1) => { let r; for (let i = 0; i < n; i++) { now += MIN; nf.see('u-zone', 60, now); r = await d.hook({ sdk: { http: d.http, logEvent: () => {} } }); } return r.status; };
   d.outdoor = () => d.sent.filter((r) => r.point === 'outdoor_temp');
   d.left = (s) => ((s.twin.left_out || []).find((r) => r.point === 'outdoor_temp') || {}).why;

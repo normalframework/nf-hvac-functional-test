@@ -91,15 +91,23 @@ def script_version(unity_static: Path) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
 
-EDGE_FILES = ("controller/heating_thermostat.cdl.js", "controller/thermostat_core.js", "edge/sequence_core.js", "edge/service.js", "edge/fake_outputs.js", "edge/health.js", "edge/units.js", "edge/nf_ports.js", "edge/web_weather.js", "edge/nf_outputs.js")
+# What the device gets in lib/, as it is in the sources. The entry hooks/edge_twin.js only connects it.
+EDGE_FILES = (
+    "controller/heating_thermostat.cdl.js",  # translated from CDL, never edited
+    "controller/thermostat_core.js",
+    "edge/sequence_core.js", "edge/service.js", "edge/records.js", "edge/ownership.js", "edge/operator_orders.js", "edge/gates.js",
+    "edge/health.js", "edge/units.js", "edge/fake_outputs.js",
+    "edge/nf_ports.js", "edge/nf_store.js", "edge/nf_points.js", "edge/nf_inputs.js", "edge/nf_relays.js", "edge/nf_watch_only.js", "edge/nf_outputs.js",
+    "edge/web_weather.js", "edge/twin_link.js",
+)
 OUTPUT_FILES = {"edge/nf_outputs.js", "edge/fake_outputs.js"}  # a package that only watches is built without them
 SHADOW_LINE = "const SHADOW_ONLY = false;"
 FIELD_LINE = "const FIELD_OUTPUTS = false;"  # --outputs switches it on in the package, and nothing else can
-EDGE_BEGIN, EDGE_END = "// EDGE_MODULES_BEGIN", "// EDGE_MODULES_END"
+EDGE_SOURCES = "../../../../../energyplus-twin/"  # where the hook finds its parts in the sources
 EDGE_DEFAULTS = "const DEFAULT_CONFIG = {};"
 
 
-# The weather of the live link, under its names; the same list as WEATHER in edge/nf_ports.js, which a test compares.
+# The weather of the live link, under its names; the same list as WEATHER in edge/nf_inputs.js, which a test compares.
 WEATHER_IDS = ("outdoor_temp", "outdoor_humidity", "sun_direct", "sun_diffuse", "wind_speed", "wind_direction")
 
 
@@ -194,27 +202,31 @@ def output_code(root: Path) -> list[str]:
     return found + [f"{rel}: the address of the commands, and not to list them" for rel, text in texts.items() if re.search(r"(?i)v2/+command", re.sub(OUTPUT_LIST, "", text))]
 
 
-def bundle_edge(hook: Path, settings: dict | None = None, shadow_only: bool = False, link: dict | None = None, outputs: bool = False) -> None:
-    """Put the files of the edge service into the packaged hook, each as it is, so that the device gets one self-contained file."""
-    source = hook.read_text(encoding="utf-8").replace("\r\n", "\n")
-    if any(source.count(mark) != 1 for mark in (EDGE_BEGIN, EDGE_END, EDGE_DEFAULTS)):
-        raise SystemExit("FAIL: edge_twin.js has no edge markers")
-    start, stop = source.index(EDGE_BEGIN), source.index(EDGE_END) + len(EDGE_END)
-    files = "".join(f"  {json.dumps(name)}: function (module, require) {{\n{(REPO / 'energyplus-twin' / name).read_text(encoding='utf-8').rstrip()}\n  }},\n" for name in EDGE_FILES if not (shadow_only and name in OUTPUT_FILES))
-    bundled = (f"{EDGE_BEGIN}: bundled from energyplus-twin by deploy_nf.py. Do not edit here.\nconst files = {{\n{files}}};\nconst loaded = {{}};\n"
-               "function load(name) {\n  if (!loaded[name]) {\n    const module = { exports: {} };\n    loaded[name] = module;\n"
-               "    files[name](module, (path) => path.startsWith('node:') ? require(path) : load(path.startsWith('./') ? name.replace(/[^/]*$/, '') + path.slice(2) : path.replace('../', '')));\n  }\n"
-               f"  return loaded[name].exports;\n}}\n{EDGE_END}")
-    source = source[:start] + bundled + source[stop:]
+def pack_edge(out: Path, settings: dict | None = None, shadow_only: bool = False, link: dict | None = None, outputs: bool = False) -> None:
+    """Write hooks/edge_twin.js and the files that it loads into lib/, each as it is in the sources. The settings of the site are in lib/settings.json."""
+    source = (APP_DIR / "hooks" / "edge_twin.js").read_text(encoding="utf-8").replace("\r\n", "\n")
+
+    def change(old: str, new: str) -> None:
+        nonlocal source
+        if source.count(old) != 1:
+            raise SystemExit(f"FAIL: edge_twin.js has not exactly one line {old}")
+        source = source.replace(old, new)
+
+    change(EDGE_DEFAULTS, "const DEFAULT_CONFIG = require('../lib/settings.json');")
     if shadow_only:
-        if source.count(SHADOW_LINE) != 1:
-            raise SystemExit("FAIL: edge_twin.js has no line for a package that only watches")
-        source = source.replace(SHADOW_LINE, SHADOW_LINE.replace("false", "true"))
+        change(SHADOW_LINE, SHADOW_LINE.replace("false", "true"))
     if outputs:
-        if source.count(FIELD_LINE) != 1:
-            raise SystemExit("FAIL: edge_twin.js has no line for the real outputs")
-        source = source.replace(FIELD_LINE, FIELD_LINE.replace("false", "true"))
-    hook.write_text(source.replace(EDGE_DEFAULTS, f"const DEFAULT_CONFIG = {json.dumps(edge_defaults(settings, link), ensure_ascii=True)};"), encoding="utf-8", newline="\n")
+        change(FIELD_LINE, FIELD_LINE.replace("false", "true"))
+    if EDGE_SOURCES not in source:
+        raise SystemExit("FAIL: edge_twin.js does not load its parts from the sources")
+    for name in EDGE_FILES:
+        if not (shadow_only and name in OUTPUT_FILES):
+            target = out / "lib" / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text((REPO / "energyplus-twin" / name).read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+    (out / "lib" / "settings.json").write_text(json.dumps(edge_defaults(settings, link), indent=1, ensure_ascii=True) + "\n", encoding="utf-8", newline="\n")
+    (out / "hooks").mkdir(exist_ok=True)
+    (out / "hooks" / "edge_twin.js").write_text(source.replace(EDGE_SOURCES, "../lib/"), encoding="utf-8", newline="\n")
 
 
 def point_settings(old: dict, given: dict, bindings: dict | None = None) -> dict:
@@ -403,9 +415,7 @@ def package(out: Path | None = None, engine: str = "energyplus", settings: dict 
 
 def _build(out: Path, engine: str, settings: dict | None, shadow_only: bool = False, doc: dict | None = None, outputs: bool = False) -> None:
     if engine == "energyplus":
-        (out / "hooks").mkdir(parents=True)
-        shutil.copy2(APP_DIR / "hooks" / "edge_twin.js", out / "hooks")
-        bundle_edge(out / "hooks" / "edge_twin.js", settings, shadow_only, doc["link"], outputs)
+        pack_edge(out, settings, shadow_only, doc["link"], outputs)
         add_page(out / "static", doc, settings)
         (out / "static" / CONFIG).write_text(json.dumps(settings or {}, indent=1) + "\n", encoding="utf-8", newline="\n")
         shutil.copy2(APP_DIR / "app.json", out / "app.json")
@@ -653,7 +663,7 @@ def deploy(base: str, token: str = "", basic: str = "", engine: str = "energyplu
     if changed or stale:
         upload(OWNED, json.dumps(sorted(known | set(local))).encode("utf-8"))  # before anything changes
         upload(MANIFEST, b"{}")  # an interrupted deploy must not leave a list that claims more than is there
-    for rel in changed:
+    for rel in sorted(changed, key=lambda r: r.startswith("hooks/")):  # the entry last, so that it never starts before its parts are there
         room()
         upload(rel, local[rel].read_bytes())
     for rel in served:

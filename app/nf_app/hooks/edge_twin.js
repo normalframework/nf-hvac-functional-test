@@ -4,8 +4,14 @@
 // nothing to write with. Bench mode drives simulated relays from the simulated house. Field mode commands the real outputs over BACnet. It is
 // switched off in the code below, and no setting, argument or stored value can switch it on: only deploy_nf.py --outputs builds a package with it.
 //
-// The logic: thermostat_core.js is the CDL thermostat, sequence_core.js decides once a minute, service.js does it. All three are in this file
-// of a package. After its minute the run stays and looks for orders every second, so a press on the page switches the relays at once.
+// This file only connects the parts. On the device they are in lib/, each with one job:
+//   lib/controller/heating_thermostat.cdl.js   the CDL sequence, translated from HeatingThermostat.mo. Never edited
+//   lib/controller/thermostat_core.js          setpoints and limits around it
+//   lib/edge/sequence_core.js, service.js      one decision a minute, and the work of a minute
+//   lib/edge/nf_*.js                           Normal Framework: points, readings, relays, memory
+//   lib/edge/web_weather.js, twin_link.js      outdoor weather, and the EnergyPlus server
+//   lib/settings.json                          the points and the addresses of this site
+// After its minute the run stays and looks for orders every second, so a press on the page switches the relays at once.
 //
 // Trigger:  the schedule in app.json, without arguments: one minute of work.
 //           POST /api/v1/apps/energyplus-twin/hooks/thermostat (the same file; the platform promises a direct call only for a hook on request)
@@ -15,17 +21,14 @@
 
 const FIELD_OUTPUTS = false;
 const SHADOW_ONLY = false; // deploy_nf.py --shadow-only sets this in the package and leaves out nf_outputs.js and fake_outputs.js
-// EDGE_MODULES_BEGIN: deploy_nf.py bundles these files into this place when it packages the app.
-const load = (name) => require('../../../../../energyplus-twin/' + name);
-// EDGE_MODULES_END
-const DEFAULT_CONFIG = {}; // deploy_nf.py fills in the points of the page: names only, and always shadow mode
+const DEFAULT_CONFIG = {}; // lib/settings.json in a package: the points of the page, and always shadow mode
 
-const service = load('edge/service.js');
-const nf = load('edge/nf_ports.js');
-const { createWebWeather } = load('edge/web_weather.js');
-const real = SHADOW_ONLY ? null : load('edge/nf_outputs.js');
-const fake = SHADOW_ONLY ? null : load('edge/fake_outputs.js');
-const { createHealth } = load('edge/health.js');
+const service = require('../../../../../energyplus-twin/edge/service.js'); // deploy_nf.py turns these paths into ../lib/ and copies the files there
+const nf = require('../../../../../energyplus-twin/edge/nf_ports.js');
+const { createWebWeather } = require('../../../../../energyplus-twin/edge/web_weather.js');
+const real = SHADOW_ONLY ? null : require('../../../../../energyplus-twin/edge/nf_outputs.js');
+const fake = SHADOW_ONLY ? null : require('../../../../../energyplus-twin/edge/fake_outputs.js');
+const { createHealth } = require('../../../../../energyplus-twin/edge/health.js');
 const clock = { now: () => Date.now() };
 const timing = { watch_until_s: 53 }; // of the minute; then there is time to finish before the next one. Tests shorten it
 const fakeOutputs = fake ? fake.createFakeOutputs({ clock }) : nf.NO_RELAYS; // lives as long as this process, like the instance

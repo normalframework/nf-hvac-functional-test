@@ -6,12 +6,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { findPython, pythonArgs } = require('./find_python.js');
+const { pack, scripts, fresh } = require('./packaged.js');
 const { createDouble } = require('./nf_edge_double.js');
 const { START, MIN, pin, REVIEWED, taken } = require('./edge_device.js');
 
-const LESSON = path.resolve(__dirname, '..', '..', 'demystifying-modelica-boptest-cdl', 'labs', 'tutorial10');
 const ZONE = { id: 'zone_temp', real_point: 'MADE ZONE TEMP', pin: { ...pin('u-zone', 'ai.301'), unit: 'DEG_F' } };
 const OUTDOOR = { id: 'outdoor_temp', real_point: 'MADE OUTDOOR', pin: { ...pin('u-oat', 'ai.1'), unit: 'DEG_F' } };
 const KEY = 'energyplus-twin/edge/';
@@ -19,14 +17,7 @@ const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'watch-only-'));
 test.after(() => fs.rmSync(folder, { recursive: true, force: true }));
 
 /** The hook as it is packaged, by the packager itself. */
-function build(name, bindings, more = {}) {
-  const file = path.join(folder, name + '.js');
-  const code = 'import json, shutil, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import deploy_nf; s = json.loads(sys.argv[3]); no = deploy_nf.shadow_problems(s); assert not no, no; h = Path(sys.argv[2]); shutil.copyfile(deploy_nf.APP_DIR / "hooks" / "edge_twin.js", h); deploy_nf.bundle_edge(h, s, True)';
-  const python = findPython();
-  const done = spawnSync(python, pythonArgs(python, ['-c', code, LESSON, file, JSON.stringify({ bindings, twin: 'http://made:1', ...more })]), { encoding: 'utf8' });
-  assert.equal(done.status, 0, done.stderr);
-  return file;
-}
+const build = (name, bindings, more = {}) => pack(folder, name, { bindings, twin: 'http://made:1', ...more }, true);
 const zoneOnly = build('zone', [ZONE]);
 const withWeather = build('weather', [ZONE, OUTDOOR]);
 
@@ -43,7 +34,7 @@ function device(t, file, { twinUp = true } = {}) {
     d.sent.push(...JSON.parse(o.body || '{}').readings || []);
     return new Response(JSON.stringify(taken(o.body)), { status: 200 });
   });
-  d.start = () => { delete require.cache[require.resolve(file)]; d.hook = require(file); d.hook.timing.watch_until_s = 0; };
+  d.start = () => { d.hook = fresh(file); d.hook.timing.watch_until_s = 0; };
   d.ask = (args) => d.hook({ sdk: { http, logEvent: () => {} }, args });
   d.minute = async (f = 68) => { now += MIN; if (f !== null) nf.see('u-zone', f, now); return d.ask(); };
   d.store = (key, value) => nf.keys.set(KEY + key, Buffer.from(JSON.stringify(value)).toString('base64'));
@@ -56,11 +47,15 @@ function device(t, file, { twinUp = true } = {}) {
 const quiet = (d) => { assert.deepEqual(d.commands(), [], 'a command reached the platform'); assert.deepEqual(d.tried, [], 'a command was tried'); };
 
 test('the packaged hook has no code that commands an output', () => {
-  const text = fs.readFileSync(zoneOnly, 'utf8');
-  for (const word of ['/api/v2/command/', 'new_expiration', 'cancel_on_conflict', 'command_id', '.delete(', 'nf_outputs.js": function', 'fake_outputs.js": function']) assert.ok(!text.includes(word), word);
+  const files = scripts(zoneOnly);
+  const text = files['hooks/edge_twin.js'];
+  for (const name of ['lib/edge/nf_outputs.js', 'lib/edge/fake_outputs.js']) assert.ok(!(name in files), name);
+  assert.ok('lib/controller/heating_thermostat.cdl.js' in files && 'lib/edge/nf_relays.js' in files);
+  for (const [name, code] of Object.entries(files)) for (const word of ['/api/v2/command/', 'new_expiration', 'cancel_on_conflict', 'command_id', '.delete(']) assert.ok(!code.includes(word), name + ': ' + word);
   assert.match(text, /^const SHADOW_ONLY = true;/m);
   assert.match(text, /^const FIELD_OUTPUTS = false;/m);
-  assert.ok(!/"(heat|cool)": \{"name"/.test(text));
+  const settings = JSON.parse(fs.readFileSync(path.join(path.dirname(zoneOnly), '..', 'lib', 'settings.json'), 'utf8'));
+  assert.deepEqual([settings.heat, settings.cool, settings.zone.name], [undefined, undefined, 'MADE ZONE TEMP']);
 });
 
 test('two hours without a browser: one decision a minute, and nothing is commanded in cold, heat or in between', async (t) => {

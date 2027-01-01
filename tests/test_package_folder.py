@@ -66,11 +66,11 @@ class PackageFolderTests(unittest.TestCase):
             file.write_text(json.dumps(doc), encoding="utf-8")
             out = Path(tempfile.mkdtemp(dir=self.root)) / "package"
             self.run_main("--package-only", "--bindings", str(file), "--out", str(out), *more)
-            return (out / "hooks" / "edge_twin.js").read_text(encoding="utf-8")
+            return [(out / name).read_text(encoding="utf-8") for name in ("hooks/edge_twin.js", "lib/settings.json")]
         on, off = build({"bindings": rows, "outputs": review}, "--outputs"), build({"bindings": rows, "outputs": review})
-        self.assertIn("\nconst FIELD_OUTPUTS = true;", on)
-        self.assertIn("\nconst FIELD_OUTPUTS = false;", off)
-        config = lambda text: json.loads(re.search(r"^const DEFAULT_CONFIG = (.*?); \/\/", text, re.M)[1])
+        self.assertIn("\nconst FIELD_OUTPUTS = true;", on[0])
+        self.assertIn("\nconst FIELD_OUTPUTS = false;", off[0])
+        config = lambda made: json.loads(made[1])
         self.assertEqual((config(on)["mode"], config(on)["pretend_cooling"], config(on)["fan"]["name"], config(on)["approval"]["by"]), ("field", True, "MADE FAN", "a reviewer"))
         self.assertEqual(config(off)["mode"], "shadow")
         self.assertNotEqual(config(on)["revision"], config(build({"bindings": rows, "outputs": {**review, "limits": {}}}, "--outputs"))["revision"])
@@ -114,7 +114,7 @@ class PackageFolderTests(unittest.TestCase):
         self.assertTrue(deploy_nf.package(empty))
         self.run_main("--package-only", "--twin", "http://twin.example:5010")
         before = self.hashes(deploy_nf.OUT)
-        with mock.patch.object(deploy_nf, "bundle_edge", side_effect=SystemExit("FAIL: made")), self.assertRaises(SystemExit):
+        with mock.patch.object(deploy_nf, "pack_edge", side_effect=SystemExit("FAIL: made")), self.assertRaises(SystemExit):
             deploy_nf.package()
         self.assertEqual(self.hashes(deploy_nf.OUT), before)
         with contextlib.redirect_stdout(io.StringIO()):

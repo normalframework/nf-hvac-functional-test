@@ -94,6 +94,7 @@ def script_version(unity_static: Path) -> str:
 EDGE_FILES = ("controller/thermostat_core.js", "edge/sequence_core.js", "edge/service.js", "edge/fake_outputs.js", "edge/health.js", "edge/units.js", "edge/nf_ports.js", "edge/web_weather.js", "edge/nf_outputs.js")
 OUTPUT_FILES = {"edge/nf_outputs.js", "edge/fake_outputs.js"}  # a package that only watches is built without them
 SHADOW_LINE = "const SHADOW_ONLY = false;"
+FIELD_LINE = "const FIELD_OUTPUTS = false;"  # --outputs switches it on in the package, and nothing else can
 EDGE_BEGIN, EDGE_END = "// EDGE_MODULES_BEGIN", "// EDGE_MODULES_END"
 EDGE_DEFAULTS = "const DEFAULT_CONFIG = {};"
 
@@ -113,7 +114,9 @@ def edge_defaults(settings: dict | None, link: dict | None = None) -> dict:
         raise SystemExit(f"FAIL: the edge service knows no such weather: {', '.join(no)}. It takes {', '.join(WEATHER_IDS)}")
     rows = {r["id"]: r for r in (settings or {}).get("bindings", [])}
     point = lambda name: {"name": rows[name]["real_point"], **{k: rows[name][k] for k in ("real_unit", "pin") if rows[name].get(k)}}
-    out = {"mode": "shadow", **{key: point(name) for key, name in (("zone", "zone_temp"), ("heat", "heat_call"), ("cool", "cool_call")) if name in rows}}
+    out = {"mode": "shadow", **{key: point(name) for key, name in (("zone", "zone_temp"), ("heat", "heat_call"), ("cool", "cool_call"), ("fan", "fan_call")) if name in rows}}
+    if outputs := (settings or {}).get("outputs"):
+        out |= {"mode": "field", "approval": {k: outputs[k] for k in ("by", "valid_until")}, "limits": outputs.get("limits", {}), "pretend_cooling": "cool_call" not in rows}
     weather = [{"id": name, **point(name)} for name in WEATHER_IDS if name in rows]
     # Under the names of the live predictions of the twin server. A room has the limits of a room sensor.
     sensors = [{**point(name), "id": name.split(":", 1)[1] if name.startswith(("room:", "temp:", "damper:")) else name, **({"room": True} if name.startswith("room:") else {})}
@@ -122,10 +125,13 @@ def edge_defaults(settings: dict | None, link: dict | None = None) -> dict:
     web = (settings or {}).get("web_weather", {})
     if web is not False:
         out["web_weather"] = web or True
-    return {**out, **({"weather": weather} if weather else {}), **({"sensors": sensors} if sensors else {}), **({"twin_url": settings["twin"]} if (settings or {}).get("twin") else {}), **({"link": link} if link else {})}
+    out["at_once"] = True  # a press on the page is done within a second or two
+    out = {**out, **({"weather": weather} if weather else {}), **({"sensors": sensors} if sensors else {}), **({"twin_url": settings["twin"]} if (settings or {}).get("twin") else {}), **({"link": link} if link else {})}
+    # A package with other points or limits starts switched off: whoever switches on names this revision.
+    return {**out, "revision": hashlib.sha256(json.dumps(out, sort_keys=True).encode()).hexdigest()[:12]} if out["mode"] == "field" else out
 
 
-OUTPUT_IDS = ("heat_call", "cool_call")
+OUTPUT_IDS = ("fan_call", "heat_call", "cool_call")
 PIN = ("uuid", "object", "device", "unit")
 OUTPUT_CODE = (r"new_expiration", r"cancel_on_conflict", r"(?i)command_?id", r"(?i)writeproperty", r"\.delete\s*\(\s*['\"`]/api/")
 # The two ways in which these programs list the active commands. The address of the commands in any other place is refused, whatever is done with it there.
@@ -171,6 +177,16 @@ def shadow_problems(settings: dict | None) -> list[str]:
     return no
 
 
+def output_problems(settings: dict | None) -> list[str]:
+    """Why these settings do not fit a package that commands real outputs: every point of them was looked at, and somebody answers for it."""
+    rows, outputs = {r.get("id"): r for r in (settings or {}).get("bindings", [])}, (settings or {}).get("outputs") or {}
+    no = [f"{name} is not linked" for name in ("zone_temp", "heat_call") if name not in rows]
+    if not outputs.get("by") or not outputs.get("valid_until"):
+        no.append('"outputs" says who reviewed them and until when (by, valid_until)')
+    no += [f"{i} is no binary output (bo.<n>)" for i in OUTPUT_IDS if i in rows and not re.fullmatch(r"bo\.\d+", str((rows[i].get("pin") or {}).get("object", "")))]
+    return no + [x for x in shadow_problems(settings) if not x.startswith("it names an output")]
+
+
 def output_code(root: Path) -> list[str]:
     """Every place in the scripts and pages of a package that could command an output. To list the active commands is a read."""
     texts = {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8", errors="replace") for p in sorted(root.rglob("*")) if p.is_file() and p.suffix in (".js", ".mjs", ".html")}
@@ -178,7 +194,7 @@ def output_code(root: Path) -> list[str]:
     return found + [f"{rel}: the address of the commands, and not to list them" for rel, text in texts.items() if re.search(r"(?i)v2/+command", re.sub(OUTPUT_LIST, "", text))]
 
 
-def bundle_edge(hook: Path, settings: dict | None = None, shadow_only: bool = False, link: dict | None = None) -> None:
+def bundle_edge(hook: Path, settings: dict | None = None, shadow_only: bool = False, link: dict | None = None, outputs: bool = False) -> None:
     """Put the files of the edge service into the packaged hook, each as it is, so that the device gets one self-contained file."""
     source = hook.read_text(encoding="utf-8").replace("\r\n", "\n")
     if any(source.count(mark) != 1 for mark in (EDGE_BEGIN, EDGE_END, EDGE_DEFAULTS)):
@@ -194,6 +210,10 @@ def bundle_edge(hook: Path, settings: dict | None = None, shadow_only: bool = Fa
         if source.count(SHADOW_LINE) != 1:
             raise SystemExit("FAIL: edge_twin.js has no line for a package that only watches")
         source = source.replace(SHADOW_LINE, SHADOW_LINE.replace("false", "true"))
+    if outputs:
+        if source.count(FIELD_LINE) != 1:
+            raise SystemExit("FAIL: edge_twin.js has no line for the real outputs")
+        source = source.replace(FIELD_LINE, FIELD_LINE.replace("false", "true"))
     hook.write_text(source.replace(EDGE_DEFAULTS, f"const DEFAULT_CONFIG = {json.dumps(edge_defaults(settings, link), ensure_ascii=True)};"), encoding="utf-8", newline="\n")
 
 
@@ -214,9 +234,10 @@ def point_settings(old: dict, given: dict, bindings: dict | None = None) -> dict
             rows[name] = {"id": name, "real_point": given[flag]}
         elif flag in given:
             rows.pop(name, None)
-    plain = {k: v for k, v in {**old, **given}.items() if k not in POINT_FLAGS and k not in ("bindings", "zoneTempUnit", "devices")}
+    plain = {k: v for k, v in {**old, **given}.items() if k not in POINT_FLAGS and k not in ("bindings", "zoneTempUnit", "devices", "outputs")}
+    review = (bindings or {}).get("outputs") or old.get("outputs")
     names = {**old.get("devices", {}), **(bindings or {}).get("devices", {})}  # BACnet device number -> the name on the page
-    return {**plain, "bindings": list(rows.values()), **({"devices": names} if names else {})}
+    return {**plain, "bindings": list(rows.values()), **({"devices": names} if names else {}), **({"outputs": review} if review else {})}
 
 
 VIEWER_BUILD_INPUTS = ("edge.html", "package.json", "package-lock.json", "tsconfig.json", "vite.config.ts")
@@ -350,24 +371,29 @@ def add_page(out: Path, doc: dict, settings: dict | None) -> None:
     (out / "site.json").write_text(json.dumps({"devices": devices_of(settings)}) + "\n", encoding="utf-8", newline="\n")
 
 
-def package(out: Path | None = None, engine: str = "energyplus", settings: dict | None = None, shadow_only: bool = False, building: Path | None = None) -> list[Path]:
+def package(out: Path | None = None, engine: str = "energyplus", settings: dict | None = None, shadow_only: bool = False, building: Path | None = None, outputs: bool = False) -> list[Path]:
     """Build a package in a fresh folder and give it its name when it is whole. A folder with other files is refused, for every caller.
 
     A build that fails changes nothing. Without a building file it is the house of the lessons; legacy-boptest is BOPTEST + Unity (Lesson 10).
-    shadow_only builds a package that only watches: no code in it commands an output, and only reviewed points are read."""
+    shadow_only builds a package that only watches: no code in it commands an output, and only reviewed points are read.
+    outputs builds one that commands the reviewed relays, after somebody switched it on (action "enable")."""
     doc = None
     if engine == "energyplus":
         doc = read_building(building or HOUSE, settings)
         settings = with_place(settings, doc)
     if shadow_only and (engine != "energyplus" or (no := shadow_problems(settings))):
         raise SystemExit("FAIL: a package that only watches is not built: " + ("; ".join(no) if engine == "energyplus" else "it has no BOPTEST pages"))
+    if outputs and (shadow_only or engine != "energyplus" or (no := output_problems(settings))):
+        raise SystemExit("FAIL: a package with real outputs is not built: " + ("; ".join(no) if engine == "energyplus" and not shadow_only else "it is asked to only watch, or is the BOPTEST one"))
+    if not outputs and (settings or {}).get("outputs"):
+        settings = {k: v for k, v in settings.items() if k != "outputs"}  # the same bindings file also makes a package that has them off
     out = Path(out or folder_of(engine))
     if out.is_dir() and any(out.iterdir()) and out.resolve() not in {p.resolve() for p in (OUT, LEGACY_OUT)}:
         raise SystemExit(f"FAIL: {out} is not empty. Nothing was changed; name a new or an empty folder")
     out.parent.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=".package-", dir=out.parent))
     try:
-        _build(work / "package", engine, settings, shadow_only, doc)
+        _build(work / "package", engine, settings, shadow_only, doc, outputs)
         _claim(out)
         os.rename(work / "package", out)  # fails when a folder with files came there in between
     finally:
@@ -375,11 +401,11 @@ def package(out: Path | None = None, engine: str = "energyplus", settings: dict 
     return sorted(p for p in out.rglob("*") if p.is_file())
 
 
-def _build(out: Path, engine: str, settings: dict | None, shadow_only: bool = False, doc: dict | None = None) -> None:
+def _build(out: Path, engine: str, settings: dict | None, shadow_only: bool = False, doc: dict | None = None, outputs: bool = False) -> None:
     if engine == "energyplus":
         (out / "hooks").mkdir(parents=True)
         shutil.copy2(APP_DIR / "hooks" / "edge_twin.js", out / "hooks")
-        bundle_edge(out / "hooks" / "edge_twin.js", settings, shadow_only, doc["link"])
+        bundle_edge(out / "hooks" / "edge_twin.js", settings, shadow_only, doc["link"], outputs)
         add_page(out / "static", doc, settings)
         (out / "static" / CONFIG).write_text(json.dumps(settings or {}, indent=1) + "\n", encoding="utf-8", newline="\n")
         shutil.copy2(APP_DIR / "app.json", out / "app.json")
@@ -668,6 +694,29 @@ def deploy(base: str, token: str = "", basic: str = "", engine: str = "energyplu
             "viewer": f"{base.rstrip('/')}/api/v1/apps/static/{app_id}/index.html"}
 
 
+def switch_on(base: str, by: str, token: str = "", basic: str = "", wait_s: float = 60) -> str:
+    """Let the thermostat command its outputs. It names the last stop, so that it never lifts one that came in between."""
+    def record(key: str):
+        raw = api(base, "GET", f"/api/v1/point/configkeys?keys=energyplus-twin%2Fedge%2F{key}", token=token, basic=basic).get("values", {}).get(f"energyplus-twin/edge/{key}")
+        return json.loads(base64.b64decode(raw)) if raw else None
+
+    def order(**args: str) -> None:
+        api(base, "POST", f"/api/v1/apps/{EPLUS_APP}/hooks/thermostat", {"action": "enable", "by": by, **args}, token, basic)
+
+    end = time.monotonic() + wait_s
+    if not record("stop"):
+        order()  # refused, and leaves a stop to name
+    while not (stop := record("stop")) and time.monotonic() < end:
+        time.sleep(1)
+    if stop:
+        order(stop=stop["id"])
+    while stop and time.monotonic() < end:
+        if (record("enable") or {}).get("over") == stop["id"]:
+            return f"PASS: switched on by {by}"
+        time.sleep(1)
+    raise SystemExit("FAIL: the thermostat did not take the order. The outputs stay off")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--url", default=os.environ.get("NF_URL", "http://127.0.0.1:8090"))
@@ -687,6 +736,8 @@ def main() -> int:
     ap.add_argument("--memory-command", help=f"command that prints the free memory of the device in MB; the install stops below {MIN_MEMORY_MB}")
     ap.add_argument("--building", type=Path, help="with --package-only: the building file of the EnergyPlus app. It holds the shape of the building, so keep the result private")
     ap.add_argument("--shadow-only", action="store_true", help="with --package-only: a package without any code that commands an output")
+    ap.add_argument("--outputs", action="store_true", help='with --package-only: a package that commands the reviewed relays over BACnet (fan_call, heat_call, cool_call and "outputs" in the bindings file). It starts switched off')
+    ap.add_argument("--switch-on", metavar="NAME", help="with --from-package: after the install, let the thermostat command the relays. NAME is who decided it")
     ap.add_argument("--replace", action="store_true", help="the app is installed already, and this package takes its place. Keep the folder of the package before")
     args = ap.parse_args()
     if args.replaces and not (args.from_package and args.replaces.is_dir()):
@@ -697,6 +748,8 @@ def main() -> int:
         raise SystemExit("FAIL: --from-package sends a package; --package-only builds one")
     settings = {k: getattr(args, k) for k in ("twin", "web_weather", *POINT_FLAGS) if getattr(args, k) is not None}
     bindings = json.loads(args.bindings.read_text(encoding="utf-8")) if args.bindings else None
+    if args.outputs and not args.package_only or args.switch_on and not args.from_package:
+        raise SystemExit("FAIL: --outputs needs --package-only, and --switch-on needs --from-package")
     if args.shadow_only and not args.package_only:
         raise SystemExit("FAIL: --shadow-only builds a package; send it with --from-package")
     if args.out and not args.package_only:
@@ -705,7 +758,7 @@ def main() -> int:
         raise SystemExit("FAIL: --building needs --package-only and the energyplus engine")
     if args.package_only:
         out = args.out or folder_of(args.engine)
-        files = package(out, engine=args.engine, settings=point_settings({}, settings, bindings), shadow_only=args.shadow_only, building=args.building)
+        files = package(out, engine=args.engine, settings=point_settings({}, settings, bindings), shadow_only=args.shadow_only, building=args.building, outputs=args.outputs)
         size = sum(p.stat().st_size for p in files)
         print(f"PASS: packaged {len(files)} files ({size / 1e6:.1f} MB) into {out}")
         return 0
@@ -716,6 +769,8 @@ def main() -> int:
         raise SystemExit(f"REFUSED, nothing was sent: {target} is installed there already. Say --replace to put this package in its place")
     print(json.dumps(deploy(args.url, token, basic, args.engine, settings, bindings, args.from_package, args.replaces,
                             MemoryGuard(args.memory_command) if args.memory_command else lambda last=False: None), indent=2))
+    if args.switch_on:
+        print(switch_on(args.url, args.switch_on, token, basic))
     return 0
 
 

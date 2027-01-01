@@ -55,6 +55,33 @@ class PackageFolderTests(unittest.TestCase):
         self.assertEqual(self.hashes(out), before)
         self.assertEqual(json.loads((deploy_nf.LEGACY_OUT / "app.json").read_text(encoding="utf-8"))["id"], "boptest-twin")
 
+    def test_real_outputs_need_a_flag_and_a_review(self):
+        device = {"id": "11", "mac": "0b0b011"}
+        row = lambda i, name, obj, unit="": {"id": i, "real_point": name, "pin": {"uuid": "u-" + i, "object": obj, "device": device, "unit": unit}}
+        rows = [row("zone_temp", "MADE ZONE", "ai.301", "DEG_F"), row("fan_call", "MADE FAN", "bo.400"), row("heat_call", "MADE HEAT", "bo.401")]
+        review = {"by": "a reviewer", "valid_until": "2099-01-01T00:00:00Z", "limits": {"min_off_s": 0}}
+        file = self.root / "points.json"
+
+        def build(doc, *more):
+            file.write_text(json.dumps(doc), encoding="utf-8")
+            out = Path(tempfile.mkdtemp(dir=self.root)) / "package"
+            self.run_main("--package-only", "--bindings", str(file), "--out", str(out), *more)
+            return (out / "hooks" / "edge_twin.js").read_text(encoding="utf-8")
+        on, off = build({"bindings": rows, "outputs": review}, "--outputs"), build({"bindings": rows, "outputs": review})
+        self.assertIn("\nconst FIELD_OUTPUTS = true;", on)
+        self.assertIn("\nconst FIELD_OUTPUTS = false;", off)
+        config = lambda text: json.loads(re.search(r"^const DEFAULT_CONFIG = (.*?); \/\/", text, re.M)[1])
+        self.assertEqual((config(on)["mode"], config(on)["pretend_cooling"], config(on)["fan"]["name"], config(on)["approval"]["by"]), ("field", True, "MADE FAN", "a reviewer"))
+        self.assertEqual(config(off)["mode"], "shadow")
+        self.assertNotEqual(config(on)["revision"], config(build({"bindings": rows, "outputs": {**review, "limits": {}}}, "--outputs"))["revision"])
+        for doc, why in (({"bindings": rows}, "who reviewed them"), ({"bindings": rows[:2], "outputs": review}, "heat_call is not linked"),
+                         ({"bindings": [*rows[:2], row("heat_call", "MADE HEAT", "av.1")], "outputs": review}, "no binary output"),
+                         ({"bindings": [*rows[:2], {"id": "heat_call", "real_point": "MADE HEAT"}], "outputs": review}, "no binary output")):
+            with self.subTest(why), self.assertRaisesRegex(SystemExit, why):
+                build(doc, "--outputs")
+        with self.assertRaisesRegex(SystemExit, "only watch"):
+            build({"bindings": rows, "outputs": review}, "--outputs", "--shadow-only")
+
     def test_a_folder_with_files_is_refused_for_every_caller(self):
         fixtures = {"notes only": {"notes.txt": "keep"}, "another project": {"app.json": '{"id":"different-project"}', "notes.txt": "keep"},
                     "our app with more in it": {"app.json": '{"id":"energyplus-twin"}', "static/mine.txt": "keep"}}

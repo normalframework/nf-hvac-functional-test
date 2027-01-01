@@ -31,7 +31,7 @@ flowchart LR
 - **The page** reads only what the thermostat stored. If the EnergyPlus server is switched off, the real values stay and the predictions disappear.
 - **The building file** comes from the EnergyPlus app of [Open Building Twin](https://github.com/bbartling/open-building-twin), once its model fits the bills. It holds the rooms, the systems and the points, so this app draws any system without code for it.
 
-Today's package only watches: it decides and stores what it would do, and writes no relay. With a bench or field package the outputs still stay off in the code until a person has reviewed them at the equipment.
+A package only watches or commands relays, and that is decided when it is built. With relays, a press on the arrows switches them within seconds. A package that only watches has no code that could write.
 
 ## Make the package
 
@@ -56,6 +56,22 @@ python deploy_nf.py --package-only --shadow-only --building my.building.json --b
 ```
 
 `devices` are the names in the menu of the page. In a building with several rooms, a room has the id `room:<name>`, a coil or loop temperature `temp:<name>`, a valve `valve:<name>` and a damper `damper:<name>` (both percent), and a running state `status:<name>` (0 or 1). A point that the building does not know is refused. An AI agent can write this file; a person checks it against the device.
+
+## Let it command relays
+
+Add the outputs and the review to `points.json`, each point with its `pin` (UUID, object, device, unit), and build with `--outputs` and not `--shadow-only`:
+
+```json
+"bindings": [
+  {"id": "fan_call", "real_point": "FAN-C", "pin": {"uuid": "...", "object": "bo.1", "device": {"id": "11", "mac": "..."}, "unit": ""}},
+  {"id": "heat_call", "real_point": "HEAT-C", "pin": {"uuid": "...", "object": "bo.2", "device": {"id": "11", "mac": "..."}, "unit": ""}}
+],
+"outputs": {"by": "who reviewed it", "valid_until": "2028-01-01T00:00:00Z"}
+```
+
+Without `cool_call`, cooling is only pretended. `limits` in `outputs` changes the minimum times; only a bench with bare relays may set them to 0. Such a package starts switched off: add `--switch-on <your name>` when you install it. To switch off: `POST /api/v1/apps/energyplus-twin/hooks/thermostat` with `{"action": "disable", "by": "<you>"}`.
+
+The code on the device is in Normal Framework under Applications, energyplus-twin, Hooks, edge-twin, Edit. Change it here and not there: the next install replaces it.
 
 ## Install it
 

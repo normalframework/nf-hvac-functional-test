@@ -124,6 +124,26 @@ class DeployTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             return deploy_nf.deploy(self.nf.url)
 
+    def test_switching_on_names_the_last_stop_and_waits_for_the_answer(self):
+        for had in (True, False):
+            with self.subTest(stopped_before=had):
+                keys, orders = {"stop": {"id": "s1"}} if had else {}, []
+
+                def api(base, method, path, body=None, *_, **__):
+                    if method == "GET":
+                        name = path.rsplit("%2F", 1)[1]
+                        return {"values": {f"energyplus-twin/edge/{name}": base64.b64encode(json.dumps(keys[name]).encode()).decode()} if name in keys else {}}
+                    orders.append(body)
+                    if "stop" in keys:
+                        keys["enable"] = {"over": body.get("stop")}
+                    keys.setdefault("stop", {"id": "s1"})
+                    return {}
+                with mock.patch.object(deploy_nf, "api", api), mock.patch.object(deploy_nf.time, "sleep"):
+                    self.assertIn("switched on by Ann", deploy_nf.switch_on("http://nf", "Ann"))
+                self.assertEqual(orders[-1], {"action": "enable", "by": "Ann", "stop": "s1"})
+        with mock.patch.object(deploy_nf, "api", lambda *_, **__: {"values": {}}), self.assertRaisesRegex(SystemExit, "stay off"):
+            deploy_nf.switch_on("http://nf", "Ann", wait_s=0)
+
     def test_the_order_of_an_install(self):
         self.nf.files["static/unity_bridge_sw.js"] = b"old"
         out = self.deploy()

@@ -134,7 +134,7 @@ const fails = async (args) => { try { await run(args); return 'no error'; } catc
         ):
             self.assertIn(rel, files)
         main = (out / "static" / "index.html").read_text(encoding="utf-8")
-        self.assertIn('name="twin-backend" content="nf"', main)
+        self.assertIn(f'url={deploy_nf.UNITY_DIR}/index.html', main)
         html = (out / "static" / u / "index.html").read_text(encoding="utf-8")
         self.assertNotIn("serviceWorker", html)
         self.assertNotIn("unity_bridge_sw.js", html)

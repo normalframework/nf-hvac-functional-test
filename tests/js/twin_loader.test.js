@@ -65,9 +65,9 @@ function pageWindow() {
   return win;
 }
 
-test('the main index is the R3F twin; legacy Unity lives under unity/', () => {
+test('the main page leads to Unity, which lives under unity/', () => {
   const main = fs.readFileSync(path.join(OUT, 'index.html'), 'utf8');
-  assert.match(main, /name="twin-backend" content="nf"/);
+  assert.match(main, /url=unity\/index\.html/);
   assert.doesNotMatch(main, /webgl\.loader\.js/);
   const html = fs.readFileSync(path.join(OUT, UNITY, 'index.html'), 'utf8');
   assert.match(html, /frameworkUrl: buildUrl \+ "\/webgl\.framework\.js"/);

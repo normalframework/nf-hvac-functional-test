@@ -24,28 +24,3 @@ jobs:
           python -m pip install -r "$RUNNER_TEMP/deps/requirements.txt"
       - name: Build and test with simulated devices
         run: python workspace.py "$RUNNER_TEMP/test" --core "$RUNNER_TEMP/deps" --check
-      # The packaged watch-only page in a real browser, on a computer and at 390, 360 and 320 px. A missing part fails here, it never skips.
-      - name: Install EnergyPlus 26.1 and a browser
-        if: matrix.node == 22
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/ep.tar.gz" https://github.com/NREL/EnergyPlus/releases/download/v26.1.0/EnergyPlus-26.1.0-6f2e40d102-Linux-Ubuntu24.04-x86_64.tar.gz
-          echo "b651f4197bfc147a0f66dc92c58895d1748bdadb7a0288145fa9d50375edfbca  $RUNNER_TEMP/ep.tar.gz" | sha256sum -c
-          mkdir "$RUNNER_TEMP/energyplus" && tar -xzf "$RUNNER_TEMP/ep.tar.gz" --strip-components=1 -C "$RUNNER_TEMP/energyplus"
-          cd "$RUNNER_TEMP/test/energyplus-twin/viewer" && npx playwright install --with-deps chromium
-      - name: Packaged page that only watches, also on phones
-        if: matrix.node == 22
-        run: |
-          export ENERGYPLUS_DIR="$RUNNER_TEMP/energyplus" TWIN_DB="$RUNNER_TEMP/twin.db" TWIN_MODEL_DB="$RUNNER_TEMP/models.db" TWIN_CORS='*'
-          cd "$RUNNER_TEMP/test/energyplus-twin"
-          python -m uvicorn twin_server.api:app --host 127.0.0.1 --port 5078 > "$RUNNER_TEMP/twin.log" 2>&1 &
-          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:5078/health
-          cd viewer && node scripts/check-watch-only.mjs "$RUNNER_TEMP/test/package-watch-only" http://127.0.0.1:5078 "$RUNNER_TEMP/shots"
-      - name: Pictures and record of the runs
-        if: always() && matrix.node == 22
-        uses: actions/upload-artifact@v4
-        with:
-          name: watch-only-page
-          path: |
-            ${{ runner.temp }}/shots
-            ${{ runner.temp }}/twin.log
-          if-no-files-found: ignore

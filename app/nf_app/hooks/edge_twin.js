@@ -5,7 +5,8 @@
 // switched off in the code below: no setting, argument or stored value can switch it on.
 //
 // Trigger:  the schedule in app.json, without arguments: one minute of work.
-//           POST /api/v1/apps/energyplus-twin/hooks/edge-twin  {"action": "status" | "enable" | "disable" | "reset" | "hold" | "resume" | "configure", "by": ...}
+//           POST /api/v1/apps/energyplus-twin/hooks/thermostat (the same file; the platform promises a direct call only for a hook on request)
+//              {"action": "status" | "enable" | "disable" | "reset" | "hold" (setpoint_c, or heat_c and cool_c with hours) | "resume" | "configure", "by": ...}
 //           "enable" also needs "stop": the id of the stop in the status, so that nobody ends a stop that they have not seen.
 'use strict';
 
@@ -56,7 +57,7 @@ function build(sdk, config) {
   const url = String(config.twin_url || '').replace(/\/+$/, '');
   const sender = nf.senderOf(config) || 'nf-edge-' + instance; // without a review: a name for as long as this process lives
   if (url + config.twin_token + sender !== twinFor) {
-    twin = url ? nf.createTwin(fetch, url, config.twin_token || '', undefined, undefined, sender) : null;
+    twin = url ? nf.createTwin(fetch, url, config.twin_token || '', undefined, undefined, sender, config.link) : null;
     twinFor = url + config.twin_token + sender;
   }
   const store = storeOf(http, !!twin);

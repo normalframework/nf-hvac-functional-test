@@ -89,10 +89,10 @@ test('the simulator restarts and knows nothing: the control does not notice, and
   assert.equal(server.of('zone_temp').length, 32);
 });
 
-test('nothing that the simulator says can reach the outputs: it is only written to', async () => {
+test('nothing that the simulator says can reach the outputs: it is written to, and asked only for the page', async () => {
   const { d, server } = await house();
   await d.live(60);
-  assert.deepEqual([...new Set(server.asked.map((a) => a.join(' ')))], ['POST /api/live/readings']);
+  assert.deepEqual([...new Set(server.asked.map((a) => a.join(' ')))], ['POST /api/live/readings', 'GET /api/live/latest']);
 });
 
 test('the platform network is cut for 20 minutes: the lease ends by itself, and afterwards it goes on without help', async () => {

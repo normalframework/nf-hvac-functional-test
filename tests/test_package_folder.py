@@ -19,7 +19,7 @@ sys.path.insert(0, str(LABS / "tutorial10"))
 import deploy_nf  # noqa: E402
 
 
-@unittest.skipUnless(shutil.which("node") or not deploy_nf.twin_viewer_dist_stale(), "the viewer is not built and node is not installed")
+@unittest.skipUnless(shutil.which("npm"), "node is not installed")
 class PackageFolderTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -42,11 +42,13 @@ class PackageFolderTests(unittest.TestCase):
         self.run_main("--package-only", "--twin", "http://twin.example:5010", "--zone-temp", "ZN-T")
         out = deploy_nf.OUT
         manifest = json.loads((out / "app.json").read_text(encoding="utf-8"))
-        self.assertEqual((manifest["id"], [h["id"] for h in manifest["hooks"]][0]), ("energyplus-twin", "eplus-twin"))
+        self.assertEqual((manifest["id"], [h["id"] for h in manifest["hooks"]][0]), ("energyplus-twin", "edge-twin"))
+        self.assertEqual({h["id"]: h["mode"] for h in manifest["hooks"]}, {"edge-twin": "MODE_SCHEDULED", "thermostat": "MODE_ON_REQUEST"})
+        self.assertTrue(any("hooks/" in t and "`thermostat`" in t.replace("'", "`").replace('"', "`") for t in (p.read_text(encoding="utf-8") for p in (out / "static" / "assets").glob("*.js"))), "the page asks a hook that exists")
         self.assertEqual({h["entryPoint"] for h in manifest["hooks"]}, {f"/{p.relative_to(out).as_posix()}" for p in (out / "hooks").iterdir()})
-        self.assertIn('name="twin-backend" content="nf"', (out / "static" / "index.html").read_text(encoding="utf-8"))
+        self.assertEqual(json.loads((out / "static" / "building.json").read_text(encoding="utf-8"))["format"], "building-package/v2")
         self.assertEqual(json.loads((out / "static" / "twin_config.json").read_text(encoding="utf-8")),
-                         {"twin": "http://twin.example:5010", "bindings": [{"id": "zone_temp", "real_point": "ZN-T"}]})
+                         {"twin": "http://twin.example:5010", "bindings": [{"id": "zone_temp", "real_point": "ZN-T"}], "web_weather": {"model": {"latitude": 41.98, "longitude": -87.92}}})
         before = self.hashes(out)
         self.assertIn("nf_app_legacy", self.run_main("--package-only", "--engine", "legacy-boptest"))
         self.run_main("--package-only", "--out", str(self.root / "elsewhere"))
@@ -85,7 +87,7 @@ class PackageFolderTests(unittest.TestCase):
         self.assertTrue(deploy_nf.package(empty))
         self.run_main("--package-only", "--twin", "http://twin.example:5010")
         before = self.hashes(deploy_nf.OUT)
-        with mock.patch.object(deploy_nf, "bundle_controller", side_effect=SystemExit("FAIL: made")), self.assertRaises(SystemExit):
+        with mock.patch.object(deploy_nf, "bundle_edge", side_effect=SystemExit("FAIL: made")), self.assertRaises(SystemExit):
             deploy_nf.package()
         self.assertEqual(self.hashes(deploy_nf.OUT), before)
         with contextlib.redirect_stdout(io.StringIO()):
@@ -94,7 +96,7 @@ class PackageFolderTests(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["empty", "nf_app", "nf_app.before-001"])
 
     def test_no_test_and_no_lesson_runner_packages_into_the_default_folder(self):
-        for path in [*TESTS.glob("*.py"), *(TESTS / "js").glob("*.js"), LABS / "tutorial10" / "run_all.py", LABS / "tutorial10" / "rehearse_deploy.py"]:
+        for path in [*TESTS.glob("*.py"), *(TESTS / "js").glob("*.js"), LABS / "tutorial10" / "run_all.py"]:
             if path.name == Path(__file__).name:
                 continue
             text = path.read_text(encoding="utf-8")

@@ -175,40 +175,27 @@ test('the twin server gets what the relay does, also when somebody else holds it
   });
 });
 
-test('the page asks the hook that takes calls, and only the setpoints reach the edge service', async () => {
-  const hooks = path.resolve(__dirname, '..', '..', 'demystifying-modelica-boptest-cdl', 'labs', 'tutorial10', 'nf_app', 'hooks');
-  const hook = require(path.join(hooks, 'eplus_twin.js'));
-  const nf = createDouble({ clock: { now: () => Date.now() } });
-  const said = [];
-  const ask = (args) => hook({ sdk: { http: nf.http, logEvent: (m) => said.push(JSON.parse(m)) }, args: { request_id: 'r1', by: 'site page', ...args } });
-  const kept = () => { const raw = nf.keys.get('energyplus-twin/edge/hold'); return raw ? JSON.parse(Buffer.from(raw, 'base64').toString()) : null; };
-  await ask({ action: 'hold', heat_c: '23', cool_c: '26', hours: '2' });
-  assert.deepEqual([kept().heat_c, kept().cool_c, kept().by], [23, 26, 'site page']);
-  assert.ok(said.some((m) => m.twin_answer === 'r1'), 'the page gets an answer');
-  for (const bad of [{ heat_c: '26', cool_c: '23' }, { heat_c: '', cool_c: '23' }, { heat_c: '5', cool_c: '23' }, { heat_c: 'x', cool_c: '23' }]) await assert.rejects(ask({ action: 'hold', ...bad }), /below cooling/);
-  await assert.rejects(ask({ action: 'hold', heat_c: '20', cool_c: '24', hours: '25' }), /at most 24/);
-  await assert.rejects(ask({ action: 'hold', heat_c: '20', cool_c: '24', by: '' }), /who asks/);
-  assert.equal(kept().heat_c, 23);
-  await ask({ action: 'hold', heat_c: '22', cool_c: '25', hold_id: 'mine' });
-  assert.equal(kept().id, 'mine'); // by this the page finds its order again
-  nf.faults['GET /api/v1/point/configkeys'] = 503; // the order is stored, and its line in the list can not be written
-  said.length = 0;
-  assert.deepEqual(await ask({ action: 'hold', heat_c: '21', cool_c: '25', hold_id: 'mine too' }).then((r) => [r.ok, r.audited]), [true, false]);
-  assert.equal(JSON.parse(said[0].data).ok, true);
-  nf.faults = {};
-  assert.deepEqual([kept().id, kept().heat_c], ['mine too', 21]);
-  await ask({ action: 'resume' });
-  assert.equal(kept().until, undefined);
-  for (const action of ['enable', 'configure', 'disable', 'reset']) await assert.rejects(ask({ action }), /unknown action/);
-  assert.equal(nf.writes().length, 0); // no command went to the platform
-
-  const d = device(); // and the edge service finds it: same records, same form
+test('the page sets one temperature, and the deadband around it is the work of the edge service', async () => {
+  const hook = require(path.resolve(__dirname, '..', '..', 'demystifying-modelica-boptest-cdl', 'labs', 'tutorial10', 'nf_app', 'hooks', 'edge_twin.js'));
+  const d = device();
   await d.ready();
-  d.zone = 21.5;
-  await d.minute(12);
-  assert.equal(d.on().heat, false);
-  await hook({ sdk: { http: d.nf.http }, args: { action: 'hold', by: 'site page', heat_c: '24', cool_c: '27' } });
+  const said = [];
+  const ask = (args) => hook({ sdk: { http: d.nf.http, logEvent: (m) => said.push(JSON.parse(m)) }, args: { request_id: 'r1', by: 'page', ...args } });
+  const kept = () => JSON.parse(Buffer.from(d.nf.keys.get('energyplus-twin/edge/hold'), 'base64').toString());
+  const f = (x) => (x - 32) / 1.8;
+  await ask({ action: 'hold', setpoint_c: String(f(75)) });
+  assert.ok(Math.abs(kept().heat_c - f(74)) < 1e-9 && Math.abs(kept().cool_c - f(76)) < 1e-9);
+  assert.equal(kept().until ?? null, null); // like a thermostat on a wall: until somebody changes it
+  assert.ok(said.some((m) => m.twin_answer === 'r1'), 'the page gets an answer');
+  for (const bad of ['', 'x', '2', '60']) await assert.rejects(ask({ action: 'hold', setpoint_c: bad }), /setpoint/);
+  await assert.rejects(ask({ action: 'hold', setpoint_c: '20', by: '' }), /who asks/);
+  d.zone = f(71);
   await d.minute(12);
   assert.deepEqual(d.on(), { heat: true, cool: false });
-  assert.ok((await d.edge.operate({ action: 'status' })).audit.some((r) => r.what === 'hold' && r.by === 'site page' && r.why === '24 / 27 °C'));
+  await ask({ action: 'hold', setpoint_c: String(f(68)) });
+  await d.minute(12);
+  assert.deepEqual(d.on(), { heat: false, cool: true });
+  await d.minute(60 * 30);
+  const { setpoints } = (await d.edge.operate({ action: 'status' })).status;
+  assert.ok(Math.abs(setpoints.heat_c - f(67)) < 1e-9, 'it still holds on the next day');
 });

@@ -5,6 +5,7 @@ import base64
 import contextlib
 import io
 import json
+import re
 import sys
 import tempfile
 import threading
@@ -68,14 +69,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, json.dumps({"applications": apps}).encode())
         if path == "/api/v1/apps" and method == "POST":
             body = json.loads(raw) if raw else {}
-            app_id = deploy_nf.nf_slug_from_name(body.get("name", body.get("id", "")))
+            app_id = re.sub(r"[^a-z0-9]+", "-", body.get("name", body.get("id", "")).strip().lower()).strip("-")  # as Normal Framework 3.10.9 does
             nf.apps[app_id] = "STATUS_INSTALLED"
             return self.answer(200)
-        if path == APP + "/hooks/eplus-twin" and method == "POST":
-            nf.stop = json.loads(raw)
-            return self.answer(200, b'{"pid": "5"}')
-        if path == APP + "/hooks/eplus-twin/runs":
-            return self.answer(200, b'{"runs": [{"pid": "5", "state": "STATE_SUCCESS"}]}')
         if path.startswith(APP + "/files/"):
             rel = path[len(APP + "/files/"):]
             if method == "DELETE":
@@ -109,7 +105,7 @@ class DeployTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         out = Path(tmp.name)
-        self.files = {"hooks/eplus_twin.js": b"hook", "static/index.html": b"page"}
+        self.files = {"hooks/edge_twin.js": b"hook", "static/index.html": b"page"}
 
         def package(**_kwargs):
             self.package_options = _kwargs
@@ -128,32 +124,31 @@ class DeployTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             return deploy_nf.deploy(self.nf.url)
 
-    def test_stops_the_session_before_it_uploads_and_restarts(self):
+    def test_the_order_of_an_install(self):
         self.nf.files["static/unity_bridge_sw.js"] = b"old"
         out = self.deploy()
         steps = [(m, p) for m, p in self.nf.log if m != "GET" and m != "HEAD"]
-        self.assertEqual(steps[0], ("POST", APP + "/hooks/eplus-twin"))
-        self.assertEqual(self.nf.stop, {"action": "stop", "takeover": "true"})
         self.assertIn(("POST", APP + "/hooks"), steps)
+        self.assertLess(steps.index(("POST", APP + "/hooks")), steps.index(("DELETE", APP + "/hooks/eplus-twin")), "the hook of an older version goes when the new one is there")
         self.assertEqual(steps[-1], ("PATCH", APP + "/restart"))
-        self.assertEqual((out["files_uploaded"], out["session_stop"]), (2, "STATE_SUCCESS"))
+        self.assertEqual(out["files_uploaded"], 2)
         self.assertEqual(out["old_files_removed"], ["static/unity_bridge_sw.js"])
 
     def test_a_redeploy_uploads_only_what_changed_and_drops_old_files(self):
         self.deploy()
-        self.files["hooks/eplus_twin.js"] = b"new hook"
+        self.files["hooks/edge_twin.js"] = b"new hook"
         del self.files["static/index.html"]
         self.nf.log.clear()
         out = self.deploy()
         self.assertEqual((out["files_uploaded"], out["files_unchanged"], out["old_files_removed"]), (1, 0, ["static/index.html"]))
-        self.assertEqual(self.nf.files["hooks/eplus_twin.js"], b"new hook")
+        self.assertEqual(self.nf.files["hooks/edge_twin.js"], b"new hook")
         self.assertEqual(self.deploy()["files_uploaded"], 0)
 
     def test_short_errors_are_retried_and_lasting_ones_are_not_hidden(self):
         self.nf.fail = [{"path": "index.html", "code": 403, "times": 2}, {"path": "/restart", "code": 503, "times": 1}]
         self.assertEqual(self.deploy()["files_uploaded"], 2)
         self.nf.fail = [{"path": "/files/hooks", "code": 403, "times": 99}]
-        self.files["hooks/eplus_twin.js"] = b"hook 2"
+        self.files["hooks/edge_twin.js"] = b"hook 2"
         with self.assertRaises(deploy_nf.urllib.error.HTTPError):
             self.deploy()
         self.assertEqual(json.loads(self.nf.files[deploy_nf.MANIFEST]), {}, "the file list must not outlive a broken deploy")
@@ -166,14 +161,12 @@ class DeployTests(unittest.TestCase):
             self.deploy()
         self.assertNotIn(("PATCH", APP + "/restart"), self.nf.log)
 
-    def test_a_first_install_and_a_hook_that_cannot_stop_do_not_block(self):
+    def test_a_first_install(self):
         self.nf.apps.clear()
         out = self.deploy()
         self.assertEqual(out["session_stop"], "installed")
         self.assertIn("energyplus-twin", self.nf.apps)
         self.assertEqual(out["app_id"], "energyplus-twin")
-        self.nf.fail = [{"path": APP + "/hooks/eplus-twin", "code": 500, "times": 3}]
-        self.assertIn("not stopped", self.deploy()["session_stop"])
 
     def test_a_fresh_install_uses_energyplus_twin_not_a_slug_from_the_old_display_name(self):
         self.nf.apps.clear()
@@ -209,6 +202,7 @@ class DeployTests(unittest.TestCase):
         with self.assertRaises(deploy_nf.urllib.error.HTTPError):
             self.deploy()
         self.assertTrue(all(m in ("GET", "HEAD") for m, _ in self.nf.log))
+
     def test_the_description_names_what_is_deployed(self):
         manifest = json.loads((deploy_nf.APP_DIR / "app.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["name"], "energyplus-twin")
@@ -219,23 +213,17 @@ class DeployTests(unittest.TestCase):
         self.assertNotIn("Unity", text)
 
 
-class TwinViewerBuildTests(unittest.TestCase):
-    def test_stale_dist_detects_newer_viewer_sources(self):
-        dist = deploy_nf.TWIN / "dist"
-        index = dist / "index.html"
-        if not index.is_file():
-            self.skipTest("energyplus-twin/viewer/dist missing (run npm run build once)")
+class PageBuildTests(unittest.TestCase):
+    def test_a_build_that_is_older_than_its_sources_is_made_again(self):
         import os
-
-        # An older copy of the build, and not a newer source: a test beside this one may be packaging these files.
         with tempfile.TemporaryDirectory() as tmp:
-            copy = Path(tmp) / "index.html"
-            copy.write_bytes(index.read_bytes())
-            newest = deploy_nf._viewer_source_mtime()
-            os.utime(copy, (newest + 1, newest + 1))
-            self.assertFalse(deploy_nf.twin_viewer_dist_stale(Path(tmp)))
-            os.utime(copy, (newest - 120, newest - 120))
-            self.assertTrue(deploy_nf.twin_viewer_dist_stale(Path(tmp)))
+            self.assertTrue(deploy_nf.page_is_stale(Path(tmp)))
+            page = Path(tmp) / "edge.html"
+            page.write_text("page")
+            os.utime(page, (4e9, 4e9))
+            self.assertFalse(deploy_nf.page_is_stale(Path(tmp)))
+            os.utime(page, (1, 1))
+            self.assertTrue(deploy_nf.page_is_stale(Path(tmp)))
 
 
 class PointSettingsTests(unittest.TestCase):

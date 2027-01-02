@@ -25,10 +25,9 @@ class PackageFolderTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
-        for name, value in (("OUT", self.root / "nf_app"), ("LEGACY_OUT", self.root / "nf_app_legacy")):
-            patch = mock.patch.object(deploy_nf, name, value)
-            patch.start()
-            self.addCleanup(patch.stop)
+        patch = mock.patch.object(deploy_nf, "OUT", self.root / "nf_app")
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def run_main(self, *args):
         with mock.patch.object(sys, "argv", ["deploy_nf.py", *args]), contextlib.redirect_stdout(io.StringIO()) as said:
@@ -47,13 +46,13 @@ class PackageFolderTests(unittest.TestCase):
         self.assertTrue(any("hooks/" in t and "`thermostat`" in t.replace("'", "`").replace('"', "`") for t in (p.read_text(encoding="utf-8") for p in (out / "static" / "assets").glob("*.js"))), "the page asks a hook that exists")
         self.assertEqual({h["entryPoint"] for h in manifest["hooks"]}, {f"/{p.relative_to(out).as_posix()}" for p in (out / "hooks").iterdir()})
         self.assertEqual(json.loads((out / "static" / "building.json").read_text(encoding="utf-8"))["format"], "building-package/v2")
-        self.assertEqual(json.loads((out / "static" / "twin_config.json").read_text(encoding="utf-8")),
-                         {"twin": "http://twin.example:5010", "bindings": [{"id": "zone_temp", "real_point": "ZN-T"}], "web_weather": {"model": {"latitude": 41.98, "longitude": -87.92}}})
+        settings = json.loads((out / "lib" / "settings.json").read_text(encoding="utf-8"))
+        self.assertEqual((settings["twin_url"], settings["zone"], settings["web_weather"]), ("http://twin.example:5010", {"name": "ZN-T"}, {"model": {"latitude": 41.98, "longitude": -87.92}}))
+        for page in (p for p in (out / "static").rglob("*") if p.is_file()):  # addresses and points of a site stay with the hook
+            self.assertNotIn(b"twin.example", page.read_bytes(), page.name)
         before = self.hashes(out)
-        self.assertIn("nf_app_legacy", self.run_main("--package-only", "--engine", "legacy-boptest"))
         self.run_main("--package-only", "--out", str(self.root / "elsewhere"))
         self.assertEqual(self.hashes(out), before)
-        self.assertEqual(json.loads((deploy_nf.LEGACY_OUT / "app.json").read_text(encoding="utf-8"))["id"], "boptest-twin")
 
     def test_real_outputs_need_a_flag_and_a_review(self):
         device = {"id": "11", "mac": "0b0b011"}
@@ -95,7 +94,7 @@ class PackageFolderTests(unittest.TestCase):
                 (mine / rel).parent.mkdir(parents=True, exist_ok=True)
                 (mine / rel).write_text(content)
             before = self.hashes(mine)
-            for call in (lambda: self.run_main("--package-only", "--out", str(mine)), lambda: deploy_nf.package(mine), lambda: deploy_nf.package(mine, engine="legacy-boptest")):
+            for call in (lambda: self.run_main("--package-only", "--out", str(mine)), lambda: deploy_nf.package(mine)):
                 with self.subTest(name), self.assertRaisesRegex(SystemExit, "not empty"):
                     call()
                 self.assertEqual(self.hashes(mine), before)
@@ -126,12 +125,12 @@ class PackageFolderTests(unittest.TestCase):
         self.assertEqual(self.hashes(self.root / "nf_app.before-001"), before)
         self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["empty", "nf_app", "nf_app.before-001"])
 
-    def test_no_test_and_no_lesson_runner_packages_into_the_default_folder(self):
-        for path in [*TESTS.glob("*.py"), *(TESTS / "js").glob("*.js"), LABS / "tutorial10" / "run_all.py"]:
+    def test_no_test_packages_into_the_default_folder(self):
+        for path in [*TESTS.glob("*.py"), *(TESTS / "js").glob("*.js")]:
             if path.name == Path(__file__).name:
                 continue
             text = path.read_text(encoding="utf-8")
-            self.assertEqual(re.findall(r"(?<!\")deploy_nf\.package\((?:\)|engine|settings)", text), [], path.name)
+            self.assertEqual(re.findall(r"(?<!\")deploy_nf\.package\((?:\)|settings)", text), [], path.name)
             if "--package-only" in text:
                 self.assertIn("--out", text, path.name)
 

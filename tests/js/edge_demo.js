@@ -12,7 +12,8 @@ const { createDouble, point } = require('./nf_edge_double.js');
 
 const root = path.resolve(process.argv[2]), port = Number(process.argv[3] || 5400), APP = '/api/v1/apps/energyplus-twin/hooks/thermostat', PAGE = '/api/v1/apps/static/energyplus-twin/';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
-const rows = JSON.parse(fs.readFileSync(path.join(root, 'static', 'twin_config.json'), 'utf8')).bindings || [];
+const s = JSON.parse(fs.readFileSync(path.join(root, 'lib', 'settings.json'), 'utf8'));
+const rows = [['zone_temp', s.zone], ['fan_call', s.fan], ['heat_call', s.heat], ['cool_call', s.cool], ...[...(s.weather || []), ...(s.sensors || [])].map((b) => [b.room ? 'room:' + b.id : b.id, b])].filter(([, b]) => b).map(([id, b]) => ({ id, real_point: b.name, real_unit: b.real_unit, pin: b.pin }));
 const hook = require(path.join(root, 'hooks', 'edge_twin.js'));
 
 const nf = createDouble({ points: rows.map((r, i) => ({ ...point((r.pin || {}).uuid || 'u' + i, r.real_point, (r.pin || {}).object || 'ai.' + i, 1, (r.pin || {}).unit || r.real_unit || ''), hpldata: { deviceAddress: { net: 0, adr: '', portId: 1, ...(r.pin ? { mac: r.pin.device.mac, deviceId: Number(r.pin.device.id) } : {}) } }, attrs: { device_id: String(r.pin ? r.pin.device.id : 1) } })) });

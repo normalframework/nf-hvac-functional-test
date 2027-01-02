@@ -46,12 +46,13 @@ function createTwin(fetcher, url, token, timeoutMs = 5000, now = () => Date.now(
   return {
     call,
     /** What EnergyPlus says to the newest minute, by point, or null while it says nothing. `at` is the minute that it is for, on the clock of this
-     *  device: a server that answers while its simulation stands still gives old values, and the page has to see that they are old. */
+     *  device: a server that answers while its simulation stands still gives old values, and the page has to see that they are old.
+     *  A link of another building, or one that does not name the same building, says nothing about this one. */
     answers: async () => {
       const got = await call('GET', '/api/live/latest');
       const values = Object.fromEntries((got.points || []).filter((p) => typeof p.simulated === 'number' && Number.isFinite(p.simulated)).map((p) => [p.point, p.simulated]));
-      const age = got.simulated_age_s, other = link && link.building && got.building && got.building !== link.building;
-      return got.session && !other && Number.isFinite(age) && Object.keys(values).length ? { at: Math.round(now() - age * 1000), values } : null;
+      const age = got.simulated_age_s, mine = (link && link.building) || '';
+      return got.session && (got.building || '') === mine && Number.isFinite(age) && Object.keys(values).length ? { at: Math.round(now() - age * 1000), values } : null;
     },
     /** What became of the readings. `sent` was delivered, and that proves nothing: `accepted` and `duplicates` are in the live link, the others are
      *  not. `usable` is counted by the twin server: what it refused or marked before is none, however often it is sent. ok is true only when something is.

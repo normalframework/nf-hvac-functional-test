@@ -109,6 +109,6 @@ The [edge service](https://github.com/bbartling/open-building-twin/blob/main/ene
 
 `python workspace.py ../nf-check --check` prepares a clean folder, builds the package and runs all tests on doubles. No device and no credentials are needed. To see the page with made readings: `node tests/js/edge_demo.js <package>` in that folder.
 
-[core.lock](core.lock) pins the revision of Open Building Twin, which owns the page, the thermostat and the EnergyPlus server. This repository owns what knows Normal Framework: [`platform/`](platform/energyplus-twin/edge/nf_ports.js), the [hook](app/nf_app/hooks/edge_twin.js) and the [packager](app/deploy_nf.py). The older [BOPTEST lesson](app/README.md) is here too.
+[core.lock](core.lock) pins the revision of Open Building Twin, which owns the page, the thermostat and the EnergyPlus server. This repository owns what knows Normal Framework: [`platform/`](platform/energyplus-twin/edge/nf_ports.js), the [hook](app/nf_app/hooks/edge_twin.js) and the [packager](app/deploy_nf.py).
 
 A building file and the built package hold the shape and the names of the rooms: keep them out of Git. See [LICENSE](LICENSE) and the [MIT license for imported Open Building Twin sources](LICENSE-MIT).

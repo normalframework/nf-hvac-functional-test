@@ -2,7 +2,6 @@
 
   python deploy_nf.py --package-only --shadow-only --building house.building.json --bindings points.json --twin http://<twin-host>:5010 --out PACKAGE
   NF_URL=http://<edge>:8090 python deploy_nf.py --from-package PACKAGE --replace
-  python deploy_nf.py --package-only --engine legacy-boptest   # Lesson 10, BOPTEST + Unity, for teaching
 
 The building file comes from the EnergyPlus app (Guideline 14 tab, or GET /api/pages/building-file). It holds the 3D model, the HVAC schematic and the
 names of all points. The bindings file says which BACnet point each name is. --shadow-only leaves out all code that could command an output.
@@ -10,7 +9,7 @@ names of all points. The bindings file says which BACnet point each name is. --s
 Normal Framework serves an app's static/ folder at /api/v1/apps/static/<app-id>/ on the console origin.
 Credentials come from NF_TOKEN or NF_USER / NF_PASS; nothing is stored in the repository.
 
-Only files that changed are sent, and every static file is compared by its SHA-256 afterwards. Keep the folder of every package that was
+Every file is sent, and every static file is compared by its SHA-256 afterwards. Keep the folder of every package that was
 installed: --from-package sends it again as it is, which is the way back.
 """
 from __future__ import annotations
@@ -18,7 +17,6 @@ from __future__ import annotations
 import argparse
 import base64
 import contextlib
-import gzip
 import hashlib
 import json
 import math
@@ -35,61 +33,19 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent.parent
 APP_DIR = HERE / "nf_app"
-WEBGL = HERE.parent / "tutorial05" / "webgl"
 TWIN = REPO / "energyplus-twin" / "viewer"
-SHARED_UI = HERE.parent / "tutorial09" / "twin_ui.js"  # overlay on the legacy Unity viewer only
-UNITY_DIR = "unity"  # static/unity/ — Lesson 5 WebGL + twin_ui + bridge (learning path)
 OUT = HERE / "results" / "nf_app"  # the package that you mean to install
 HOUSE = REPO / "energyplus-twin" / "examples" / "house.building.json"
-LEGACY_OUT = HERE / "results" / "nf_app_legacy"  # apart, so that the teaching package never takes the place of the other
-# The bridge must run before the inline script that starts loading webgl.loader.js, so it goes in <head>, not deferred.
-# {v} is a hash of the three scripts, so a browser never keeps an older one after a redeploy.
-PAGE_SCRIPTS = ("twin_ui.js", "twin_points.js", "unity_bridge.js", "twin_bar.js")
-HEAD_INJECT = '<script src="twin_points.js?v={v}"></script>\n<script src="unity_bridge.js?v={v}"></script>\n</head>'
-INJECT = '<script src="twin_ui.js?v={v}" defer></script>\n<script src="twin_bar.js?v={v}" defer></script>\n</body>'
 MANIFEST = "static/deployed_files.json"  # file -> sha256 of the version on Normal Framework, written last
 # Every name that this script put there and has not removed yet. Only there while a deploy runs, or after one that
 # did not finish or could not delete a file.
 OWNED = "static/owned_files.json"
-# Files of the first Lesson 10 releases, which kept no list.
-LEFTOVERS = (
-    "static/Build/webgl.framework.js.gz",
-    "static/unity_bridge_sw.js",
-    "static/twin_ui.js",
-    "static/twin_bar.js",
-    "static/twin_points.js",
-    "static/unity_bridge.js",
-    "static/Build/webgl.framework.js",
-    "static/Build/webgl.wasm.gz",
-    "static/Build/webgl.data.gz",
-    "static/Build/webgl.loader.js",
-)
 RETRIES = 3
 RETRY_S = 2.0
-FRAMEWORK_GZ = 'frameworkUrl: buildUrl + "/webgl.framework.js.gz"'
-# Unity asks the framework for the page address and refuses its own web requests when that is plain http on anything
-# but localhost ("Insecure connection not allowed", player setting insecureHttpOption). See unityUrl in unity_bridge.js.
-DOCUMENT_URL = "document.URL"
-UNITY_URL = "TwinUnityUrl(document.URL)"
-STREAMING = 'streamingAssetsUrl: "StreamingAssets"'
-LEGACY_MANIFEST = APP_DIR / "app.legacy-boptest.json"
-LEGACY_APP = "boptest-twin"
-EPLUS_APP, BOPTEST_HOOK, EDGE_HOOK = "energyplus-twin", "boptest-twin", "edge-twin"
-OLD_HOOKS = ("eplus-twin",)  # of versions before 2027, taken off the device
+EPLUS_APP = "energyplus-twin"
+OLD_HOOKS = ("eplus-twin", "boptest-twin")  # of versions before 2027, taken off the device
 EPLUS_APP_SLUG_MISTAKE = "energyplus-digital-twin"  # NF 3.10.9 derived this from the old display name
 POINT_FLAGS = {"zoneTemp": "zone_temp", "ductTemp": "supply_air_temp", "heatRelay": "heat_call", "coolRelay": "cool_call"}  # flag -> id in energyplus-twin/bindings
-CONFIG = "twin_config.json"  # the settings of the package, for the next deploy
-REVISION_LINE = "const HOOK_REVISION = 'source';"
-def hook_revision(source: str) -> str:
-    """SHA-256 of the tracked hook, with LF line ends so that Windows and Linux agree."""
-    return hashlib.sha256(source.replace("\r\n", "\n").encode("utf-8")).hexdigest()[:12]
-
-
-def script_version(unity_static: Path) -> str:
-    """Hash of the control scripts of the Unity page, for the ?v= part of their addresses."""
-    text = "".join((unity_static / name).read_text(encoding="utf-8") for name in PAGE_SCRIPTS)
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
-
 
 # What the device gets in lib/, as it is in the sources. The entry hooks/edge_twin.js only connects it.
 EDGE_FILES = (
@@ -231,16 +187,10 @@ def pack_edge(out: Path, settings: dict | None = None, shadow_only: bool = False
     (out / "hooks" / "edge_twin.js").write_text(source.replace(EDGE_SOURCES, "../lib/"), encoding="utf-8", newline="\n")
 
 
-def point_settings(old: dict, given: dict, bindings: dict | None = None) -> dict:
-    """Settings of the page with every device point under "bindings". Later wins: earlier deploy, bindings file, flags.
-
-    Files of earlier versions name zoneTemp, heatRelay and coolRelay at the top; they are moved into the list.
-    An empty flag takes a point out.
-    """
-    rows = {POINT_FLAGS[k]: {"id": POINT_FLAGS[k], "real_point": v} for k, v in old.items() if k in POINT_FLAGS and v}
-    if old.get("zoneTempUnit") and "zone_temp" in rows:
-        rows["zone_temp"]["real_unit"] = old["zoneTempUnit"]
-    for row in [*old.get("bindings", []), *(bindings or {}).get("bindings", [])]:
+def point_settings(given: dict, bindings: dict | None = None) -> dict:
+    """Every device point under "bindings", from the bindings file and the flags. A flag wins, and an empty one takes a point out."""
+    rows = {}
+    for row in (bindings or {}).get("bindings", []):
         if row.get("real_point"):
             rows[row["id"]] = {k: row[k] for k in ("id", "real_point", "real_unit", "pin") if row.get(k)}  # pin: the reviewed point and device
     for flag, name in POINT_FLAGS.items():
@@ -248,9 +198,8 @@ def point_settings(old: dict, given: dict, bindings: dict | None = None) -> dict
             rows[name] = {"id": name, "real_point": given[flag]}
         elif flag in given:
             rows.pop(name, None)
-    plain = {k: v for k, v in {**old, **given}.items() if k not in POINT_FLAGS and k not in ("bindings", "zoneTempUnit", "devices", "outputs")}
-    review = (bindings or {}).get("outputs") or old.get("outputs")
-    names = {**old.get("devices", {}), **(bindings or {}).get("devices", {})}  # BACnet device number -> the name on the page
+    plain = {k: v for k, v in given.items() if k not in POINT_FLAGS}
+    review, names = (bindings or {}).get("outputs"), (bindings or {}).get("devices", {})  # BACnet device number -> the name on the page
     return {**plain, "bindings": list(rows.values()), **({"devices": names} if names else {}), **({"outputs": review} if review else {})}
 
 
@@ -306,10 +255,6 @@ def page_built() -> Path:
     return dist
 
 
-def folder_of(engine: str) -> Path:
-    return LEGACY_OUT if engine == "legacy-boptest" else OUT
-
-
 def _claim(out: Path) -> None:
     """Make the name of a package free without deleting anything. Raises when somebody else's files are there."""
     if not os.path.lexists(out):
@@ -319,9 +264,9 @@ def _claim(out: Path) -> None:
     if not any(out.iterdir()):
         out.rmdir()  # works on an empty folder only
         return
-    if out.resolve() not in {p.resolve() for p in (OUT, LEGACY_OUT)}:
+    if out.resolve() != OUT.resolve():
         raise SystemExit(f"FAIL: {out} is not empty. Nothing was changed; name a new or an empty folder")
-    # The two folders of this script are used again. The package before is kept beside the new one: it is what a rollback sends.
+    # The folder of this script is used again. The package before is kept beside the new one: it is what a rollback sends.
     kept = next(p for n in range(1, 10000) if not os.path.lexists(p := out.with_name(f"{out.name}.before-{n:03}")))
     os.rename(out, kept)
     print(f"note: the package before is in {kept}")
@@ -385,29 +330,27 @@ def add_page(out: Path, doc: dict, settings: dict | None) -> None:
     (out / "site.json").write_text(json.dumps({"devices": devices_of(settings)}) + "\n", encoding="utf-8", newline="\n")
 
 
-def package(out: Path | None = None, engine: str = "energyplus", settings: dict | None = None, shadow_only: bool = False, building: Path | None = None, outputs: bool = False) -> list[Path]:
+def package(out: Path | None = None, settings: dict | None = None, shadow_only: bool = False, building: Path | None = None, outputs: bool = False) -> list[Path]:
     """Build a package in a fresh folder and give it its name when it is whole. A folder with other files is refused, for every caller.
 
-    A build that fails changes nothing. Without a building file it is the house of the lessons; legacy-boptest is BOPTEST + Unity (Lesson 10).
+    A build that fails changes nothing. Without a building file it is the house of the lessons.
     shadow_only builds a package that only watches: no code in it commands an output, and only reviewed points are read.
     outputs builds one that commands the reviewed relays, after somebody switched it on (action "enable")."""
-    doc = None
-    if engine == "energyplus":
-        doc = read_building(building or HOUSE, settings)
-        settings = with_place(settings, doc)
-    if shadow_only and (engine != "energyplus" or (no := shadow_problems(settings))):
-        raise SystemExit("FAIL: a package that only watches is not built: " + ("; ".join(no) if engine == "energyplus" else "it has no BOPTEST pages"))
-    if outputs and (shadow_only or engine != "energyplus" or (no := output_problems(settings))):
-        raise SystemExit("FAIL: a package with real outputs is not built: " + ("; ".join(no) if engine == "energyplus" and not shadow_only else "it is asked to only watch, or is the BOPTEST one"))
+    doc = read_building(building or HOUSE, settings)
+    settings = with_place(settings, doc)
+    if shadow_only and (no := shadow_problems(settings)):
+        raise SystemExit("FAIL: a package that only watches is not built: " + "; ".join(no))
+    if outputs and (shadow_only or (no := output_problems(settings))):
+        raise SystemExit("FAIL: a package with real outputs is not built: " + ("it is asked to only watch" if shadow_only else "; ".join(no)))
     if not outputs and (settings or {}).get("outputs"):
         settings = {k: v for k, v in settings.items() if k != "outputs"}  # the same bindings file also makes a package that has them off
-    out = Path(out or folder_of(engine))
-    if out.is_dir() and any(out.iterdir()) and out.resolve() not in {p.resolve() for p in (OUT, LEGACY_OUT)}:
+    out = Path(out or OUT)
+    if out.is_dir() and any(out.iterdir()) and out.resolve() != OUT.resolve():
         raise SystemExit(f"FAIL: {out} is not empty. Nothing was changed; name a new or an empty folder")
     out.parent.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=".package-", dir=out.parent))
     try:
-        _build(work / "package", engine, settings, shadow_only, doc, outputs)
+        _build(work / "package", settings, shadow_only, doc, outputs)
         _claim(out)
         os.rename(work / "package", out)  # fails when a folder with files came there in between
     finally:
@@ -415,52 +358,12 @@ def package(out: Path | None = None, engine: str = "energyplus", settings: dict 
     return sorted(p for p in out.rglob("*") if p.is_file())
 
 
-def _build(out: Path, engine: str, settings: dict | None, shadow_only: bool = False, doc: dict | None = None, outputs: bool = False) -> None:
-    if engine == "energyplus":
-        pack_edge(out, settings, shadow_only, doc["link"], outputs)
-        add_page(out / "static", doc, settings)
-        (out / "static" / CONFIG).write_text(json.dumps(settings or {}, indent=1) + "\n", encoding="utf-8", newline="\n")
-        shutil.copy2(APP_DIR / "app.json", out / "app.json")
-        if shadow_only and (found := output_code(out)):
-            raise SystemExit(f"FAIL: the package that only watches has code that commands an output: {'; '.join(found)}")
-        return
-    if not (WEBGL / "index.html").is_file():
-        raise SystemExit(f"FAIL: Lesson 5 viewer missing at {WEBGL}")
-    (out / "hooks").mkdir(parents=True)
-    shutil.copy2(APP_DIR / "hooks" / "boptest_twin.js", out / "hooks")
-    (out / "static").mkdir()
-    (out / "static" / "index.html").write_text('<!doctype html><meta http-equiv="refresh" content="0;url=unity/index.html">\n', encoding="utf-8", newline="\n")
-    (out / "static" / CONFIG).write_text(json.dumps(settings or {}, indent=1) + "\n", encoding="utf-8", newline="\n")
-    unity_root = out / "static" / UNITY_DIR
-    shutil.copytree(WEBGL, unity_root)
-    hook = out / "hooks" / "boptest_twin.js"
-    source = hook.read_text(encoding="utf-8")
-    if source.count(REVISION_LINE) != 1:
-        raise SystemExit("FAIL: boptest_twin.js has no revision line to stamp")
-    hook.write_text(source.replace(REVISION_LINE, f"const HOOK_REVISION = 'sha256:{hook_revision(source)}';"),
-                    encoding="utf-8", newline="\n")
-    for name in PAGE_SCRIPTS:
-        src = SHARED_UI if name == "twin_ui.js" else APP_DIR / "static" / name
-        shutil.copy2(src, unity_root / name)
-    framework_gz = unity_root / "Build" / "webgl.framework.js.gz"
-    framework = gzip.decompress(framework_gz.read_bytes()).decode("utf-8")
-    if framework.count(DOCUMENT_URL) != 2:
-        raise SystemExit("FAIL: the Unity framework does not read document.URL where expected; check a new Lesson 5 build")
-    framework_gz.with_suffix("").write_bytes(framework.replace(DOCUMENT_URL, UNITY_URL).encode("utf-8"))
-    framework_gz.unlink()
-    unity_index = unity_root / "index.html"
-    html = (WEBGL / "index.html").read_text(encoding="utf-8")
-    if html.count(FRAMEWORK_GZ) != 1:
-        raise SystemExit(f"FAIL: Lesson 5 index.html does not set {FRAMEWORK_GZ} exactly once")
-    html = html.replace(FRAMEWORK_GZ, 'frameworkUrl: buildUrl + "/webgl.framework.js"')
-    if html.count(STREAMING) != 1:
-        raise SystemExit(f"FAIL: Lesson 5 index.html does not set {STREAMING} exactly once")
-    html = html.replace(STREAMING, 'streamingAssetsUrl: TwinUnityUrl(new URL("StreamingAssets", document.URL).href)')
-    if "</head>" not in html:
-        raise SystemExit("FAIL: Lesson 5 index.html has no </head> for the bridge scripts")
-    v = script_version(unity_root)
-    unity_index.write_text(html.replace("</head>", HEAD_INJECT.format(v=v), 1).replace("</body>", INJECT.format(v=v), 1), encoding="utf-8")
-    shutil.copy2(LEGACY_MANIFEST, out / "app.json")
+def _build(out: Path, settings: dict | None, shadow_only: bool, doc: dict, outputs: bool) -> None:
+    pack_edge(out, settings, shadow_only, doc["link"], outputs)
+    add_page(out / "static", doc, settings)
+    shutil.copy2(APP_DIR / "app.json", out / "app.json")
+    if shadow_only and (found := output_code(out)):
+        raise SystemExit(f"FAIL: the package that only watches has code that commands an output: {'; '.join(found)}")
 
 
 def request(base: str, method: str, path: str, body=None, token: str = "", basic: str = "", tries: int = RETRIES):
@@ -493,25 +396,9 @@ def api(base: str, method: str, path: str, body=None, token: str = "", basic: st
     return json.loads(raw) if raw.strip() else {}
 
 
-def load_twin_settings(base: str, app_id: str, token: str = "", basic: str = "") -> dict:
-    try:
-        value = json.loads(request(base, "GET", f"/api/v1/apps/static/{app_id}/{CONFIG}", None, token, basic)[1])
-    except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            return {}  # older installs may have no settings file
-        raise
-    if not isinstance(value, dict):
-        raise ValueError(f"invalid settings for {app_id}")
-    return value
-
-
 def ensure_eplus_app(call, manifest: dict) -> tuple[str, str]:
-    """Install or reuse energyplus-twin. NF may ignore manifest id and slug the display name instead."""
+    """Install energyplus-twin. NF may ignore manifest id and slug the display name instead."""
     want = manifest["id"]
-    apps = call("GET", "/api/v1/apps").get("applications", [])
-    ids = {a.get("id") for a in apps}
-    if want in ids:
-        return want, "existing"
     stray = EPLUS_APP_SLUG_MISTAKE
     payload = {k: manifest[k] for k in ("id", "name", "description", "runtime", "auth")}
     call("POST", "/api/v1/apps", payload)
@@ -527,23 +414,6 @@ def ensure_eplus_app(call, manifest: dict) -> tuple[str, str]:
             )
         time.sleep(2)
     raise SystemExit(f"FAIL: app {want!r} did not reach STATUS_INSTALLED within 60s")
-
-
-def stop_session(call, app_id: str, hook: str = BOPTEST_HOOK, wait_s: float = 90.0) -> str:
-    """Ask a running hook to stop its simulation, which a restart would leave on the server. Best effort."""
-    path = f"/api/v1/apps/{app_id}/hooks/{hook}"
-    try:
-        pid = str(call("POST", path, {"action": "stop", "takeover": "true"}).get("pid") or "")
-        deadline = time.monotonic() + wait_s
-        while pid and time.monotonic() < deadline:
-            runs = call("GET", path + "/runs?page_size=5").get("runs") or []
-            state = next((r.get("state") for r in runs if str(r.get("pid")) == pid), "")
-            if state and state not in ("STATE_ENQUEUED", "STATE_SCHEDULED", "STATE_RUNNING"):
-                return state
-            time.sleep(1)
-        return "no answer"
-    except (OSError, ValueError) as exc:
-        return f"not stopped ({exc})"
 
 
 MIN_MEMORY_MB = 120
@@ -573,32 +443,18 @@ class MemoryGuard:
                              "Nothing more is sent. If files were already sent, send the package before with --from-package")
 
 
-def deploy(base: str, token: str = "", basic: str = "", engine: str = "energyplus", settings: dict | None = None,
-           bindings: dict | None = None, from_dir: Path | None = None, replaces: Path | None = None, room=lambda last=False: None) -> dict:
-    """With from_dir, send that retained package unchanged and in full, without trusting the server's file list.
+def deploy(base: str, root: Path, token: str = "", basic: str = "", replaces: Path | None = None, room=lambda last=False: None) -> dict:
+    """Send the package `root` unchanged and in full, without trusting the server's file list.
 
     replaces names the package whose install did not finish, so that the files only it has are removed too.
     room is asked before the first change, before every file and after the restart; it ends the install when the device has too little memory.
     """
-    if from_dir and (settings or bindings):
-        raise SystemExit("FAIL: a retained package is sent as it is; it takes no new settings or bindings")
     room()
-    if from_dir and not (from_dir / "app.json").is_file():
-        raise SystemExit(f"FAIL: {from_dir} is not a package folder (no app.json)")
-    root = from_dir or folder_of(engine)
-    target_id = EPLUS_APP if engine == "energyplus" else LEGACY_APP
-    if from_dir:
-        files = sorted(p for p in root.rglob("*") if p.is_file())
-    else:
-        apps = api(base, "GET", "/api/v1/apps", token=token, basic=basic).get("applications", [])
-        old = load_twin_settings(base, target_id, token, basic) if any(a.get("id") == target_id for a in apps) else {}
-        options: dict = {"engine": engine}
-        if old or settings or bindings:
-            options["settings"] = point_settings(old, settings or {}, bindings) if settings or bindings else old
-        files = package(**options)
+    if not (root / "app.json").is_file():
+        raise SystemExit(f"FAIL: {root} is not a package folder (no app.json)")
+    files = sorted(p for p in root.rglob("*") if p.is_file())
     manifest = json.loads((root / "app.json").read_text(encoding="utf-8"))
     app_id = manifest["id"]
-    eplus = app_id == EPLUS_APP and engine == "energyplus"
     call = lambda m, p, b=None: api(base, m, p, b, token, basic)
     static = f"/api/v1/apps/static/{app_id}/"
 
@@ -639,37 +495,25 @@ def deploy(base: str, token: str = "", basic: str = "", engine: str = "energyplu
         return empty
 
     apps = call("GET", "/api/v1/apps").get("applications", [])
-    stopped, before, owned = "new app", {}, []
+    app, before, owned = "updated", {}, []
     if any(a.get("id") == app_id for a in apps):
         before = listed(MANIFEST, {})  # none after an earlier version of this script: everything is uploaded
         owned = listed(OWNED, [])
-        stopped = "nothing to stop" if eplus else stop_session(call, app_id)
     else:
-        if eplus:
-            app_id, stopped = ensure_eplus_app(call, manifest)
-        else:
-            call("POST", "/api/v1/apps", {k: manifest[k] for k in ("id", "name", "description", "runtime", "auth")})
-            for _ in range(30):
-                apps = call("GET", "/api/v1/apps").get("applications", [])
-                if any(a.get("id") == app_id and a.get("status") == "STATUS_INSTALLED" for a in apps):
-                    break
-                time.sleep(2)
-            stopped = "installed"
+        app_id, app = ensure_eplus_app(call, manifest)
     local = {p.relative_to(root).as_posix(): p for p in files if p.name != "app.json"}
     digest = {rel: hashlib.sha256(p.read_bytes()).hexdigest() for rel, p in local.items()}
     extra = [p.relative_to(replaces).as_posix() for p in replaces.rglob("*") if p.is_file() and p.name != "app.json"] if replaces else []
     served = [rel for rel in local if rel.startswith("static/")]
-    changed = [rel for rel in local if from_dir or before.get(rel) != digest[rel] or (rel in served and differs(rel))]
     known = set(before) | set(owned) | set(extra)
     stale = sorted(known - set(local))
-    if changed or stale:
-        upload(OWNED, json.dumps(sorted(known | set(local))).encode("utf-8"))  # before anything changes
-        upload(MANIFEST, b"{}")  # an interrupted deploy must not leave a list that claims more than is there
-    for rel in sorted(changed, key=lambda r: r.startswith("hooks/")):  # the entry last, so that it never starts before its parts are there
+    upload(OWNED, json.dumps(sorted(known | set(local))).encode("utf-8"))  # before anything changes
+    upload(MANIFEST, b"{}")  # an interrupted deploy must not leave a list that claims more than is there
+    for rel in sorted(local, key=lambda r: r.startswith("hooks/")):  # the entry last, so that it never starts before its parts are there
         room()
         upload(rel, local[rel].read_bytes())
     for rel in served:
-        if rel in changed and differs(rel):
+        if differs(rel):
             upload(rel, local[rel].read_bytes())  # once more, then give up
             if problem := differs(rel):
                 raise SystemExit(f"FAIL: Normal Framework serves {rel} {problem}; run deploy_nf.py again")
@@ -677,15 +521,14 @@ def deploy(base: str, token: str = "", basic: str = "", engine: str = "energyplu
         print(f"note: Normal Framework did not hand out {len(by_size)} file(s); they were compared by size only")
     for hook in manifest["hooks"]:
         call("POST", f"/api/v1/apps/{app_id}/hooks", hook)
-    if eplus:  # a hook of ours that this package does not have. Before its file goes
-        for old_hook in sorted({BOPTEST_HOOK, EDGE_HOOK, *OLD_HOOKS} - {h["id"] for h in manifest["hooks"]}):
-            try:
-                call("DELETE", f"/api/v1/apps/{app_id}/hooks/{old_hook}")
-            except urllib.error.HTTPError as exc:
-                if exc.code not in (400, 404):
-                    raise
+    for old_hook in OLD_HOOKS:  # before its file goes
+        try:
+            call("DELETE", f"/api/v1/apps/{app_id}/hooks/{old_hook}")
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (400, 404):
+                raise
     removed, left = [], []
-    for rel in sorted(set(stale) | (set(LEFTOVERS) - set(local))):
+    for rel in stale:
         try:
             call("DELETE", f"/api/v1/apps/{app_id}/files/{rel}")
             removed.append(rel)
@@ -693,15 +536,14 @@ def deploy(base: str, token: str = "", basic: str = "", engine: str = "energyplu
             if exc.code not in (400, 404):  # Normal Framework answers 400 for a file that is not there
                 print(f"note: could not delete the old file {rel}: HTTP {exc.code}")
                 left.append(rel)
-    if changed or stale:
-        upload(MANIFEST, json.dumps(digest, indent=1).encode("utf-8"))
-        if left:
-            upload(OWNED, json.dumps(sorted(set(local) | set(left))).encode("utf-8"))  # for the next deploy
-        else:
-            call("DELETE", f"/api/v1/apps/{app_id}/files/{OWNED}")
+    upload(MANIFEST, json.dumps(digest, indent=1).encode("utf-8"))
+    if left:
+        upload(OWNED, json.dumps(sorted(set(local) | set(left))).encode("utf-8"))  # for the next deploy
+    else:
+        call("DELETE", f"/api/v1/apps/{app_id}/files/{OWNED}")
     call("PATCH", f"/api/v1/apps/{app_id}/restart", {})
     room(True)
-    return {"app_id": app_id, "session_stop": stopped, "files_uploaded": len(changed), "files_unchanged": len(local) - len(changed),
+    return {"app_id": app_id, "app": app, "files_uploaded": len(local),
             "old_files_removed": removed, "checked_by_size_only": by_size,
             "viewer": f"{base.rstrip('/')}/api/v1/apps/static/{app_id}/index.html"}
 
@@ -734,8 +576,6 @@ def main() -> int:
     ap.add_argument("--url", default=os.environ.get("NF_URL", "http://127.0.0.1:8090"))
     ap.add_argument("--package-only", action="store_true")
     ap.add_argument("--out", type=Path, help="with --package-only: build into this folder, which must be new or empty")
-    ap.add_argument("--engine", choices=("energyplus", "legacy-boptest"), default="energyplus",
-                    help="legacy-boptest packages BOPTEST + Unity for Lesson 10")
     ap.add_argument("--twin", help="address of the EnergyPlus app as the edge device sees it")
     ap.add_argument("--zone-temp", dest="zoneTemp", help="real zone sensor: point name, ai.<n> or UUID")
     ap.add_argument("--duct-temp", dest="ductTemp", help="real discharge air sensor, shown on the HVAC schematic")
@@ -754,7 +594,7 @@ def main() -> int:
     args = ap.parse_args()
     if args.replaces and not (args.from_package and args.replaces.is_dir()):
         raise SystemExit("FAIL: --replaces needs --from-package and an existing folder")
-    if args.engine == "energyplus" and not args.package_only and not args.from_package:
+    if not args.package_only and not args.from_package:
         raise SystemExit("FAIL: build the package first (--package-only --building FILE --out FOLDER), then send it (--from-package FOLDER)")
     if args.from_package and args.package_only:
         raise SystemExit("FAIL: --from-package sends a package; --package-only builds one")
@@ -766,20 +606,20 @@ def main() -> int:
         raise SystemExit("FAIL: --shadow-only builds a package; send it with --from-package")
     if args.out and not args.package_only:
         raise SystemExit("FAIL: --out needs --package-only")
-    if args.building and (not args.package_only or args.engine != "energyplus"):
-        raise SystemExit("FAIL: --building needs --package-only and the energyplus engine")
+    if args.building and not args.package_only:
+        raise SystemExit("FAIL: --building needs --package-only")
     if args.package_only:
-        out = args.out or folder_of(args.engine)
-        files = package(out, engine=args.engine, settings=point_settings({}, settings, bindings), shadow_only=args.shadow_only, building=args.building, outputs=args.outputs)
+        out = args.out or OUT
+        files = package(out, settings=point_settings(settings, bindings), shadow_only=args.shadow_only, building=args.building, outputs=args.outputs)
         size = sum(p.stat().st_size for p in files)
         print(f"PASS: packaged {len(files)} files ({size / 1e6:.1f} MB) into {out}")
         return 0
     user, pw = os.environ.get("NF_USER", ""), os.environ.get("NF_PASS", "")
-    target = json.loads((args.from_package / "app.json").read_text(encoding="utf-8"))["id"] if args.from_package else EPLUS_APP if args.engine == "energyplus" else LEGACY_APP
+    target = json.loads((args.from_package / "app.json").read_text(encoding="utf-8"))["id"]
     token, basic = os.environ.get("NF_TOKEN", ""), f"{user}:{pw}" if user and pw else ""
     if not args.replace and any(a.get("id") == target for a in api(args.url, "GET", "/api/v1/apps", token=token, basic=basic).get("applications", [])):
         raise SystemExit(f"REFUSED, nothing was sent: {target} is installed there already. Say --replace to put this package in its place")
-    print(json.dumps(deploy(args.url, token, basic, args.engine, settings, bindings, args.from_package, args.replaces,
+    print(json.dumps(deploy(args.url, args.from_package, token, basic, args.replaces,
                             MemoryGuard(args.memory_command) if args.memory_command else lambda last=False: None), indent=2))
     if args.switch_on:
         print(switch_on(args.url, args.switch_on, token, basic))

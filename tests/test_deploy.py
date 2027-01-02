@@ -1,4 +1,4 @@
-"""Lesson 10 deployer against a small Normal Framework stand-in: retries, stop first, size check, changed files only."""
+"""Lesson 10 deployer against a small Normal Framework stand-in: retries, size check, old files removed."""
 from __future__ import annotations
 
 import base64
@@ -104,25 +104,21 @@ class DeployTests(unittest.TestCase):
         self.addCleanup(self.nf.shutdown)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        out = Path(tmp.name)
+        self.out = Path(tmp.name)
         self.files = {"hooks/edge_twin.js": b"hook", "static/index.html": b"page"}
 
-        def package(**_kwargs):
-            self.package_options = _kwargs
-            for rel, body in self.files.items():
-                (out / rel).parent.mkdir(parents=True, exist_ok=True)
-                (out / rel).write_bytes(body)
-            (out / "app.json").write_bytes((deploy_nf.APP_DIR / "app.json").read_bytes())
-            return [out / rel for rel in self.files] + [out / "app.json"]
-
-        for name, value in (("OUT", out), ("package", package), ("RETRY_S", 0)):
-            patch = mock.patch.object(deploy_nf, name, value)
-            patch.start()
-            self.addCleanup(patch.stop)
+        patch = mock.patch.object(deploy_nf, "RETRY_S", 0)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def deploy(self):
+        """Packs the files as they are now, and sends them."""
+        root = Path(tempfile.mkdtemp(dir=self.out))
+        for rel, body in {**self.files, "app.json": (deploy_nf.APP_DIR / "app.json").read_bytes()}.items():
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_bytes(body)
         with contextlib.redirect_stdout(io.StringIO()):
-            return deploy_nf.deploy(self.nf.url)
+            return deploy_nf.deploy(self.nf.url, root)
 
     def test_switching_on_names_the_last_stop_and_waits_for_the_answer(self):
         for had in (True, False):
@@ -145,24 +141,24 @@ class DeployTests(unittest.TestCase):
             deploy_nf.switch_on("http://nf", "Ann", wait_s=0)
 
     def test_the_order_of_an_install(self):
-        self.nf.files["static/unity_bridge_sw.js"] = b"old"
+        self.nf.files |= {"static/twin_config.json": b"old", deploy_nf.MANIFEST: b'{"static/twin_config.json": "x"}'}
         out = self.deploy()
         steps = [(m, p) for m, p in self.nf.log if m != "GET" and m != "HEAD"]
         self.assertIn(("POST", APP + "/hooks"), steps)
         self.assertLess(steps.index(("POST", APP + "/hooks")), steps.index(("DELETE", APP + "/hooks/eplus-twin")), "the hook of an older version goes when the new one is there")
         self.assertEqual(steps[-1], ("PATCH", APP + "/restart"))
         self.assertEqual(out["files_uploaded"], 2)
-        self.assertEqual(out["old_files_removed"], ["static/unity_bridge_sw.js"])
+        self.assertEqual(out["old_files_removed"], ["static/twin_config.json"])
 
-    def test_a_redeploy_uploads_only_what_changed_and_drops_old_files(self):
+    def test_another_package_takes_the_place_of_the_one_before(self):
         self.deploy()
         self.files["hooks/edge_twin.js"] = b"new hook"
         del self.files["static/index.html"]
         self.nf.log.clear()
         out = self.deploy()
-        self.assertEqual((out["files_uploaded"], out["files_unchanged"], out["old_files_removed"]), (1, 0, ["static/index.html"]))
+        self.assertEqual((out["files_uploaded"], out["old_files_removed"]), (1, ["static/index.html"]))
         self.assertEqual(self.nf.files["hooks/edge_twin.js"], b"new hook")
-        self.assertEqual(self.deploy()["files_uploaded"], 0)
+        self.assertEqual(self.deploy()["old_files_removed"], [])
 
     def test_short_errors_are_retried_and_lasting_ones_are_not_hidden(self):
         self.nf.fail = [{"path": "index.html", "code": 403, "times": 2}, {"path": "/restart", "code": 503, "times": 1}]
@@ -184,7 +180,7 @@ class DeployTests(unittest.TestCase):
     def test_a_first_install(self):
         self.nf.apps.clear()
         out = self.deploy()
-        self.assertEqual(out["session_stop"], "installed")
+        self.assertEqual(out["app"], "installed")
         self.assertIn("energyplus-twin", self.nf.apps)
         self.assertEqual(out["app_id"], "energyplus-twin")
 
@@ -197,31 +193,12 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(set(self.nf.apps), {"energyplus-twin"})
         self.nf.apps.clear()
         self.nf.apps["energyplus-digital-twin"] = "STATUS_INSTALLED"
-        self.nf.apps["boptest-twin"] = "STATUS_INSTALLED"
+        self.nf.apps["another-twin"] = "STATUS_INSTALLED"
         self.nf.apps["unrelated"] = "STATUS_INSTALLED"
-        self.nf.files["static/twin_config.json"] = b'{"twin":"http://saved:5010"}'
         out = self.deploy()
         self.assertEqual(out["app_id"], "energyplus-twin")
-        self.assertEqual(set(self.nf.apps), {"energyplus-twin", "energyplus-digital-twin", "boptest-twin", "unrelated"})
+        self.assertEqual(set(self.nf.apps), {"energyplus-twin", "energyplus-digital-twin", "another-twin", "unrelated"})
         self.assertFalse(any(m == "DELETE" and p.count("/") == 4 for m, p in self.nf.log))
-
-    def test_existing_settings_are_preserved_verbatim_without_flags(self):
-        saved = {"twin": "http://saved:5010", "future": {"mode": "test"},
-                 "bindings": [{"id": "zone_temp", "real_point": "ai.1", "future": 42}]}
-        self.nf.files["static/twin_config.json"] = json.dumps(saved).encode()
-        self.deploy()
-        self.assertEqual(self.package_options["settings"], saved)
-
-    def test_unreadable_settings_abort_before_mutation(self):
-        self.nf.files["static/twin_config.json"] = b"broken json"
-        with self.assertRaises(ValueError):
-            self.deploy()
-        self.assertTrue(all(m in ("GET", "HEAD") for m, _ in self.nf.log))
-        self.nf.log.clear()
-        self.nf.fail = [{"path": "twin_config.json", "code": 503, "times": 3}]
-        with self.assertRaises(deploy_nf.urllib.error.HTTPError):
-            self.deploy()
-        self.assertTrue(all(m in ("GET", "HEAD") for m, _ in self.nf.log))
 
     def test_the_description_names_what_is_deployed(self):
         manifest = json.loads((deploy_nf.APP_DIR / "app.json").read_text(encoding="utf-8"))
@@ -229,8 +206,6 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(manifest["id"], "energyplus-twin")
         text = manifest["description"]
         self.assertIn("EnergyPlus", text)
-        self.assertNotIn("BOPTEST", text)
-        self.assertNotIn("Unity", text)
 
 
 class PageBuildTests(unittest.TestCase):
@@ -247,23 +222,14 @@ class PageBuildTests(unittest.TestCase):
 
 
 class PointSettingsTests(unittest.TestCase):
-    def test_an_earlier_file_keeps_its_points_and_new_flags_add_to_them(self):
-        old = {"twin": "http://x:5010", "zoneTemp": "ai.1", "heatRelay": "bo.1"}
-        out = deploy_nf.point_settings(old, {"ductTemp": "av.2"})
-        self.assertEqual(out["twin"], "http://x:5010")
-        self.assertEqual({b["id"]: b["real_point"] for b in out["bindings"]},
-                         {"zone_temp": "ai.1", "heat_call": "bo.1", "supply_air_temp": "av.2"})
-        self.assertNotIn("zoneTemp", out)
-        self.assertEqual(deploy_nf.point_settings(out, {}), out, "a plain redeploy changes nothing")
-
     def test_a_bindings_file_fills_in_and_flags_win(self):
         template = json.loads((ROOT / "energyplus-twin/bindings/house_bindings.json").read_text(encoding="utf-8"))
-        self.assertEqual(deploy_nf.point_settings({}, {}, template)["bindings"], [], "the example is not wired")
+        self.assertEqual(deploy_nf.point_settings({}, template)["bindings"], [], "the example is not wired")
         template["bindings"][0].update(real_point="ZN-T", real_unit="degF")
-        out = deploy_nf.point_settings({}, {}, template)
+        out = deploy_nf.point_settings({}, template)
         self.assertEqual(out["bindings"], [{"id": "zone_temp", "real_point": "ZN-T", "real_unit": "degF"}])
-        self.assertEqual(deploy_nf.point_settings({}, {"zoneTemp": "ai.9"}, template)["bindings"], [{"id": "zone_temp", "real_point": "ai.9"}])
-        self.assertEqual(deploy_nf.point_settings(out, {"zoneTemp": ""})["bindings"], [])
+        self.assertEqual(deploy_nf.point_settings({"zoneTemp": "ai.9"}, template)["bindings"], [{"id": "zone_temp", "real_point": "ai.9"}])
+        self.assertEqual(deploy_nf.point_settings({"zoneTemp": ""}, template)["bindings"], [])
 
 
 if __name__ == "__main__":

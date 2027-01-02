@@ -183,7 +183,8 @@ test('an old answer of EnergyPlus keeps its age, and the answer of another build
   assert.deepEqual(await twin(mine).answers(), { at: START + 20000, values: { zone_temp: 21.5 } });
   said.simulated_age_s = 1800; // the server answers, and its simulation stood still
   assert.equal((await twin(mine).answers()).at, START - 1800000);
-  for (const wrong of [{ simulated_age_s: null }, { simulated_age_s: undefined }, { building: 'house_b-2' }, { session: null }]) assert.equal(await (async (keep) => { said = { ...said, ...wrong }; const got = await twin(mine).answers(); said = keep; return got; })(said), null);
+  for (const wrong of [{ simulated_age_s: null }, { simulated_age_s: undefined }, { building: 'house_b-2' }, { building: '' }, { building: undefined }, { session: null }]) assert.equal(await (async (keep) => { said = { ...said, ...wrong }; const got = await twin(mine).answers(); said = keep; return got; })(said), null);
   said.building = null; // a link that was started without a name
-  assert.ok(await twin(mine).answers());
+  assert.ok(await twin({ points: [] }).answers());
+  assert.equal(await twin(mine).answers(), null);
 });

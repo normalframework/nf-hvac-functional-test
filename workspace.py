@@ -35,7 +35,7 @@ def prepare(dest: Path, source: str):
         out = bases[base].joinpath(*tail)
         if src.is_symlink() or not src.is_file() or not out.resolve().is_relative_to(dest):
             raise SystemExit(f"Invalid workspace input {name}")
-        if out.exists() and name != "app/README.md":
+        if out.exists():
             raise SystemExit(f"Core already owns {name}. Review the dependency before upgrading.")
         out.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, out)
@@ -57,7 +57,7 @@ def main():
             raise SystemExit("Install Node.js and npm")
         for args in (["ci"], ["test"], ["run", "build"]):
             run(viewer, npm, *args)
-        run(dest / LESSON, sys.executable, "deploy_nf.py", "--engine", "energyplus", "--package-only",
+        run(dest / LESSON, sys.executable, "deploy_nf.py", "--package-only",
             "--out", dest / "package")
         run(dest / LESSON, sys.executable, "deploy_nf.py", "--package-only", "--shadow-only", "--bindings", dest / "tests" / "made_points.json",
             "--out", dest / "package-watch-only")
